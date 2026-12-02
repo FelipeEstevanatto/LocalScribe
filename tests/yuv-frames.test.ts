@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { i420Size, planesToI420, scalePlane } from '../src/yuv-frames';
+import { blendOverlay, i420Size, planesToI420, prepareOverlay, scalePlane } from '../src/yuv-frames';
 
 describe('YUV plane scaling', () => {
   test('same size copies the visible rows (planar and interleaved)', () => {
@@ -65,5 +65,29 @@ describe('YUV plane scaling', () => {
 
   test('I420 size', () => {
     expect(i420Size(1280, 720)).toBe(1280 * 720 * 1.5);
+  });
+
+  test('an overlay blends only where it is visible, with the frame matrix', () => {
+    const width = 8;
+    const height = 4;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    // Opaque white 2x2 block at (2, 0) and a half-transparent black pixel at (6, 2).
+    for (const [x, y] of [[2, 0], [3, 0], [2, 1], [3, 1]]) rgba.set([255, 255, 255, 255], (y * width + x) * 4);
+    rgba.set([0, 0, 0, 128], (2 * width + 6) * 4);
+    const overlay = prepareOverlay(rgba, width, height, { matrix: 'bt709', fullRange: false })!;
+    expect([overlay.x, overlay.y, overlay.width, overlay.height]).toEqual([2, 0, 6, 4]);
+    const frame = new Uint8Array(i420Size(width, height)).fill(100);
+    blendOverlay(frame, width, height, overlay);
+    // Limited-range white is Y 235 with neutral chroma.
+    expect(frame[2]).toBe(235);
+    expect(frame[width + 3]).toBe(235);
+    expect(frame[width * 4 + 1]).toBe(128);
+    // Half-transparent black over 100: about halfway to 16.
+    expect(frame[2 * width + 6]).toBe(58);
+    // Untouched pixels keep their values.
+    expect(frame[0]).toBe(100);
+    expect(frame[3 * width + 7]).toBe(100);
+    expect(frame[width * height]).toBe(100);
+    expect(prepareOverlay(new Uint8ClampedArray(16), 2, 2)).toBeNull();
   });
 });

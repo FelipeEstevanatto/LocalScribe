@@ -79,6 +79,8 @@ for (const tool of tools) {
         // Defaults are used except where the default is a no-op.
         if (tool === 'rotate-video') await page.selectOption('#q-rotation', '90').catch(() => undefined);
         if (tool === 'change-speed') { await page.fill('#q-speed', '2').catch(() => undefined); await page.dispatchEvent('#q-speed', 'change').catch(() => undefined); }
+        // The watermark text starts empty; the tool asks for it before running.
+        if (tool === 'video-watermark') { await page.fill('#q-text', 'LocalScribe'); await page.dispatchEvent('#q-text', 'input'); }
         const t0 = Date.now();
         await page.click('#quick-run');
         // Done when a result link appears, or the run stops with an error. FFmpeg

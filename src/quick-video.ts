@@ -454,6 +454,16 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
       console.warn('Browser speed change unavailable; using FFmpeg.', error);
     }
   }
+  if (operation === 'video-watermark' && options.overlay) {
+    try {
+      const { watermarkInBrowser } = await import('./quick-video-browser');
+      const fast = await watermarkInBrowser(ffmpeg, file, probe, options, run);
+      if (fast) return one(fast, 'mp4', 'Re-encoded in the browser.');
+    } catch (error) {
+      run.signal?.throwIfAborted();
+      console.warn('Browser watermark unavailable; using FFmpeg.', error);
+    }
+  }
   const filters: string[] = [];
   if (operation === 'rotate-video') {
     if (angle === 90) filters.push('transpose=clock');

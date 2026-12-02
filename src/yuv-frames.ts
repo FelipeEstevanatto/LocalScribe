@@ -410,6 +410,8 @@ export async function transcodeRawFrames(track: InputVideoTrack, job: {
   bitrate: ConstructorParameters<typeof VideoSampleSource>[0]['bitrate'];
   signal?: AbortSignal;
   onProgress?: (ratio: number) => void;
+  /** Changes each I420 frame in place before it is encoded. */
+  edit?: (frame: Uint8Array) => void;
 }): Promise<Blob | null> {
   const { width, height, start, end } = job;
   const sink = new VideoSampleSink(track, { hardwareAcceleration: await rawFrameDecoding(track) });
@@ -423,7 +425,9 @@ export async function transcodeRawFrames(track: InputVideoTrack, job: {
   let started = false;
   const encodeNext = async (): Promise<void> => {
     const { pending, timestamp, duration } = queue.shift()!;
-    const frame = new VideoSample(await pending.result, {
+    const data = await pending.result;
+    job.edit?.(data);
+    const frame = new VideoSample(data, {
       format: 'I420', codedWidth: width, codedHeight: height, timestamp, duration, colorSpace,
     });
     try {
@@ -465,4 +469,126 @@ export async function transcodeRawFrames(track: InputVideoTrack, job: {
   if (!started) return null;
   await output.finalize();
   return target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
+}
+
+/**
+ * An RGBA overlay converted once to I420 values and alpha, cropped to the box
+ * it covers (even-aligned), for blending into frames of the same size.
+ */
+export interface YuvOverlay {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  luma: Uint8Array;
+  lumaAlpha: Uint8Array;
+  /** U and V interleaved per 2x2 block, with the block's mean alpha. */
+  chroma: Uint8Array;
+  chromaAlpha: Uint8Array;
+}
+
+/** Luma coefficients (Kr, Kb) for a colour matrix; BT.601 when unknown. */
+function lumaWeights(matrix: string | null | undefined): [number, number] {
+  if (matrix === 'bt709') return [0.2126, 0.0722];
+  if (matrix === 'bt2020-ncl') return [0.2627, 0.0593];
+  return [0.299, 0.114];
+}
+
+/**
+ * Convert an RGBA overlay (unpremultiplied, as getImageData gives it) to I420
+ * values with the frame's colour matrix and range. An untagged frame uses
+ * BT.601, as FFmpeg's overlay filter does. Null when nothing is visible.
+ */
+export function prepareOverlay(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, colorSpace: VideoColorSpaceInit = {}): YuvOverlay | null {
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (rgba[(y * width + x) * 4 + 3] === 0) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < 0) return null;
+  const x0 = left & ~1;
+  const y0 = top & ~1;
+  const boxWidth = Math.min(width, (right + 2) & ~1) - x0;
+  const boxHeight = Math.min(height, (bottom + 2) & ~1) - y0;
+  const [kr, kb] = lumaWeights(colorSpace.matrix);
+  const kg = 1 - kr - kb;
+  const full = colorSpace.fullRange === true;
+  const lumaScale = full ? 255 : 219;
+  const lumaBase = full ? 0 : 16;
+  const chromaScale = full ? 255 : 224;
+  const luma = new Uint8Array(boxWidth * boxHeight);
+  const lumaAlpha = new Uint8Array(boxWidth * boxHeight);
+  const chroma = new Uint8Array((boxWidth / 2) * (boxHeight / 2) * 2);
+  const chromaAlpha = new Uint8Array((boxWidth / 2) * (boxHeight / 2));
+  const clamp = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));
+  for (let by = 0; by < boxHeight; by += 2) {
+    for (let bx = 0; bx < boxWidth; bx += 2) {
+      let alphaSum = 0;
+      let uSum = 0;
+      let vSum = 0;
+      for (let dy = 0; dy < 2; dy += 1) {
+        for (let dx = 0; dx < 2; dx += 1) {
+          const sx = x0 + bx + dx;
+          const sy = y0 + by + dy;
+          const at = (sy * width + sx) * 4;
+          const alpha = sx < width && sy < height ? rgba[at + 3] : 0;
+          const r = rgba[at] / 255;
+          const g = rgba[at + 1] / 255;
+          const b = rgba[at + 2] / 255;
+          const yValue = kr * r + kg * g + kb * b;
+          const index = (by + dy) * boxWidth + bx + dx;
+          luma[index] = clamp(lumaBase + lumaScale * yValue);
+          lumaAlpha[index] = alpha;
+          // Chroma is the alpha-weighted mean of the block's colours.
+          alphaSum += alpha;
+          uSum += alpha * ((b - yValue) / (2 * (1 - kb)));
+          vSum += alpha * ((r - yValue) / (2 * (1 - kr)));
+        }
+      }
+      const block = (by / 2) * (boxWidth / 2) + bx / 2;
+      chromaAlpha[block] = Math.round(alphaSum / 4);
+      chroma[block * 2] = alphaSum ? clamp(128 + chromaScale * (uSum / alphaSum)) : 128;
+      chroma[block * 2 + 1] = alphaSum ? clamp(128 + chromaScale * (vSum / alphaSum)) : 128;
+    }
+  }
+  return { x: x0, y: y0, width: boxWidth, height: boxHeight, luma, lumaAlpha, chroma, chromaAlpha };
+}
+
+/** Alpha-blend a prepared overlay into an I420 frame of the given size, in place. */
+export function blendOverlay(frame: Uint8Array, width: number, height: number, overlay: YuvOverlay): void {
+  const { x, y, width: boxWidth, height: boxHeight, luma, lumaAlpha, chroma, chromaAlpha } = overlay;
+  for (let row = 0; row < boxHeight; row += 1) {
+    const out = (y + row) * width + x;
+    const from = row * boxWidth;
+    for (let column = 0; column < boxWidth; column += 1) {
+      const alpha = lumaAlpha[from + column];
+      if (alpha === 0) continue;
+      const at = out + column;
+      frame[at] = (frame[at] * (255 - alpha) + luma[from + column] * alpha + 127) / 255 | 0;
+    }
+  }
+  const halfWidth = width / 2;
+  const uPlane = width * height;
+  const vPlane = uPlane + halfWidth * (height / 2);
+  const blockWidth = boxWidth / 2;
+  for (let row = 0; row < boxHeight / 2; row += 1) {
+    const out = (y / 2 + row) * halfWidth + x / 2;
+    const from = row * blockWidth;
+    for (let column = 0; column < blockWidth; column += 1) {
+      const alpha = chromaAlpha[from + column];
+      if (alpha === 0) continue;
+      const u = uPlane + out + column;
+      const v = vPlane + out + column;
+      frame[u] = (frame[u] * (255 - alpha) + chroma[(from + column) * 2] * alpha + 127) / 255 | 0;
+      frame[v] = (frame[v] * (255 - alpha) + chroma[(from + column) * 2 + 1] * alpha + 127) / 255 | 0;
+    }
+  }
 }

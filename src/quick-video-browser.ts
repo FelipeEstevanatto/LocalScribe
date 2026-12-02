@@ -26,7 +26,7 @@ import {
   VideoSampleSource,
   type InputVideoTrack,
 } from 'mediabunny';
-import { createYuvScaler, i420Size, rawFrameDecoding, type PendingI420 } from './yuv-frames';
+import { blendOverlay, createYuvScaler, i420Size, prepareOverlay, rawFrameDecoding, transcodeRawFrames, type PendingI420 } from './yuv-frames';
 import { audioInputName, type AudioFfmpeg, type MediaProbe } from './audio-ffmpeg';
 import { fitVideo, seconds, tempoFilters, type QuickVideoRun, type VideoOptions } from './quick-video';
 
@@ -515,4 +515,73 @@ export async function reverseInBrowser(
   return ffmpeg.run([video, audio], ['-i', audioInputName(0), '-i', audioInputName(1), '-map', '0:v:0', '-map', '1:a:0',
     '-c', 'copy', ...untagVideo, '-shortest', '-movflags', '+faststart', 'reverse.mp4'],
   'reverse.mp4', 'video/mp4', { ...run, duration: outputDuration, onProgress: undefined });
+}
+
+/** Audio codecs an MP4 can carry as they are (copied instead of re-encoded). */
+const MP4_AUDIO = new Set(['aac', 'mp3', 'opus', 'flac', 'alac', 'ac3', 'eac3']);
+
+/**
+ * Watermark with the browser decoder and encoder. The overlay is converted to
+ * YUV once and blended into the decoded frames, so every pixel outside it keeps
+ * the source's value (and an untagged source stays untagged). The sound is
+ * copied. FFmpeg WASM re-encoded on the CPU: 13 s for 10 s of 1080p, and 4K
+ * did not finish in 300 s. Returns null when this browser or file cannot take
+ * the path (rotated sources, formats the YUV path does not read).
+ */
+export async function watermarkInBrowser(
+  ffmpeg: AudioFfmpeg,
+  file: File,
+  probe: MediaProbe,
+  options: VideoOptions,
+  run: QuickVideoRun,
+): Promise<Blob | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined') return null;
+  if (!options.overlay) return null;
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  let video: Blob | null = null;
+  let untagged = false;
+  let duration = probe.duration;
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track || !(await track.canDecode()) || (await track.getRotation()) !== 0) return null;
+    const width = track.displayWidth & ~1;
+    const height = track.displayHeight & ~1;
+    if (width < 2 || height < 2) return null;
+    // The overlay is drawn at the preview's size: put it on the frame grid.
+    const bitmap = await createImageBitmap(options.overlay);
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    const colorSpace = await track.getColorSpace();
+    const overlay = prepareOverlay(context.getImageData(0, 0, width, height).data, width, height, colorSpace);
+    untagged = await hasNoColourTags(track);
+    duration = await track.computeDuration();
+    const withAudio = probe.hasAudio && options.audio !== 'mute';
+    video = await transcodeRawFrames(track, {
+      start: 0,
+      end: duration,
+      width,
+      height,
+      bitrate: bitrateFor(width, height, probe.fps || 30, options.quality),
+      signal: run.signal,
+      onProgress: (ratio) => run.onProgress?.({ ratio: (withAudio || untagged ? 0.95 : 1) * ratio, time: ratio * duration }),
+      edit: overlay ? (frame) => blendOverlay(frame, width, height, overlay) : undefined,
+    });
+  } finally {
+    input.dispose();
+  }
+  if (!video) return null;
+  run.signal?.throwIfAborted();
+  const withAudio = probe.hasAudio && options.audio !== 'mute';
+  if (!withAudio && !untagged) return video;
+  const untag = untagged ? UNTAG_VIDEO : [];
+  const audio = withAudio
+    ? ['-map', '1:a:0', '-c:a', MP4_AUDIO.has(probe.audioCodec ?? '') ? 'copy' : 'aac', ...(MP4_AUDIO.has(probe.audioCodec ?? '') ? [] : ['-b:a', '192k'])]
+    : [];
+  const inputs = withAudio ? [video, file] : [video];
+  const sources = inputs.flatMap((_, index) => ['-i', audioInputName(index)]);
+  return ffmpeg.run(inputs, [...sources, '-map', '0:v:0', '-c:v', 'copy', ...untag, ...audio, '-shortest', '-movflags', '+faststart', 'watermark.mp4'],
+    'watermark.mp4', 'video/mp4', { ...run, duration, onProgress: undefined });
 }
