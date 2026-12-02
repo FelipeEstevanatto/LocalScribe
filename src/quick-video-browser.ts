@@ -65,6 +65,100 @@ function bitrateFor(width: number, height: number, fps: number, quality: number)
   return Math.max(250_000, Math.round(width * height * fps * bpp));
 }
 
+/** Downscale factor from which change-speed reads raw frames (see retimedVideo). */
+const YUV_RETIME_MIN_SCALE = 2.5;
+
+interface RetimeJob {
+  width: number;
+  height: number;
+  sourceFrame: number;
+  totalSlots: number;
+  outputFps: number;
+  options: VideoOptions;
+  signal: AbortSignal | undefined;
+  onProgress: (ratio: number) => void;
+}
+
+/**
+ * Change-speed from raw I420 frames: decoded planes are copied and scaled as
+ * they are (no canvas), so the output keeps the source's colour values at any
+ * output size, and the encoder gets the source file's colour description.
+ * Returns null when the decoder hands out a format this path does not read.
+ */
+async function retimedVideoYuv(track: InputVideoTrack, job: RetimeJob): Promise<Blob | null> {
+  const { width, height, outputFps, totalSlots, options, signal } = job;
+  const { start, end } = options.range;
+  const sink = new VideoSampleSink(track, { hardwareAcceleration: await rawFrameDecoding(track) });
+  const scaler = createYuvScaler(width, height);
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const source = new VideoSampleSource({
+    codec: 'avc',
+    bitrate: bitrateFor(width, height, outputFps, options.quality),
+    keyFrameInterval: 2,
+    hardwareAcceleration: 'prefer-hardware',
+  });
+  output.addVideoTrack(source, { frameRate: outputFps });
+  const colorSpace = await track.getColorSpace();
+  // Frames being scaled while earlier ones are encoded.
+  const queue: { pending: PendingI420; first: number; last: number }[] = [];
+  let started = false;
+  let nextSlot = 0;
+  const encodeNext = async (): Promise<void> => {
+    const { pending, first, last } = queue.shift()!;
+    const data = await pending.result;
+    for (let slot = first; slot < last; slot += 1) {
+      const frame = new VideoSample(data, {
+        format: 'I420',
+        codedWidth: width,
+        codedHeight: height,
+        timestamp: slot / outputFps,
+        duration: 1 / outputFps,
+        colorSpace,
+      });
+      try {
+        await source.add(frame);
+      } finally {
+        frame.close();
+      }
+    }
+    job.onProgress(Math.min(1, last / totalSlots));
+  };
+  try {
+    for await (const sample of sink.samples(start, end)) {
+      try {
+        signal?.throwIfAborted();
+        const time = Math.max(0, sample.timestamp - start);
+        const [first, last] = retimeSlots(time, sample.duration || job.sourceFrame, options.speed, outputFps, nextSlot, totalSlots);
+        if (first >= last) continue;
+        const pending = await scaler.add(sample);
+        if (!pending) {
+          if (started) throw new Error(`Unsupported decoded frame format ${sample.format}.`);
+          return null;
+        }
+        if (!started) {
+          await output.start();
+          started = true;
+        }
+        nextSlot = last;
+        queue.push({ pending, first, last });
+      } finally {
+        sample.close();
+      }
+      if (queue.length > 8) await encodeNext();
+    }
+    while (queue.length) await encodeNext();
+  } catch (error) {
+    if (started) await output.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    scaler.close();
+  }
+  if (!started) return null;
+  await output.finalize();
+  return target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
+}
+
 async function retimedVideo(
   file: Blob,
   probe: MediaProbe,
@@ -81,6 +175,13 @@ async function retimedVideo(
     const { width, height } = fitVideo(probe, options.resolution);
     const sourceFrame = 1 / (probe.fps || 30);
     const totalSlots = Math.max(1, Math.round(((options.range.end - options.range.start) / speed) * outputFps));
+    // Large downscales (4K to 720p) run faster from raw frames: 3.3 s to 2.7 s
+    // for 10 s of 4K at 2x. Smaller ones measured 3 to 14% slower that way, so
+    // they stay on the Conversion below.
+    if (track.displayWidth >= width * YUV_RETIME_MIN_SCALE && (await track.getRotation()) === 0) {
+      const blob = await retimedVideoYuv(track, { width, height, sourceFrame, totalSlots, outputFps, options, signal, onProgress });
+      if (blob) return { blob, untagged: await hasNoColourTags(track) };
+    }
     let nextSlot = 0;
     const target = new BufferTarget();
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
