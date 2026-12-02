@@ -41,6 +41,8 @@ import {
   type TileMask,
 } from './yuv-frames';
 import type { Layer } from './quick-canvas';
+import { gifHeader, yuvToRgbFor } from './gif-encoder';
+import type { GifReply, GifRequest } from './gif-worker';
 import { audioInputName, type AudioFfmpeg, type MediaProbe } from './audio-ffmpeg';
 import { fitVideo, seconds, tempoFilters, type QuickVideoRun, type VideoOptions } from './quick-video';
 import { retimeSlots } from './video-merge-args';
@@ -773,5 +775,162 @@ export async function collageInBrowser(
       void entry.samples.return(undefined);
       entry.input.dispose();
     }
+  }
+}
+
+/** Decoded GIF frames kept for the second step; above this they are decoded twice. */
+const GIF_FRAME_BUDGET = 320_000_000;
+
+/**
+ * Video to GIF without FFmpeg, with the same graph as before (frame rate,
+ * size, one palette from changed pixels, Sierra-2-4A dithering, changed
+ * rectangles with transparency). Frames come from the raw-frame path and are
+ * converted to RGB with the file's colour matrix (BT.601 when untagged), as
+ * FFmpeg converted them. Palette statistics and encoding run in workers.
+ * FFmpeg WASM took 6 to 7 s for 10 s of 1080p and 9 to 10 s for 4K. Returns
+ * null for what this path does not cover (rotated sources, unreadable frame
+ * formats).
+ */
+export async function gifInBrowser(file: File, probe: MediaProbe, options: VideoOptions, run: QuickVideoRun): Promise<Blob | null> {
+  if (typeof VideoDecoder === 'undefined' || typeof Worker === 'undefined') return null;
+  const { start, end } = options.range;
+  const fps = options.fps || 15;
+  const count = Math.max(1, Math.round((end - start) * fps));
+  const { width, height } = fitVideo(probe, options.resolution);
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  const workerCount = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
+  const workers: Worker[] = [];
+  const newWorker = (): Worker => {
+    const worker = new Worker(new URL('./gif-worker.ts', import.meta.url), { type: 'module', name: 'gif' });
+    workers.push(worker);
+    return worker;
+  };
+  const ask = (worker: Worker, message: GifRequest, transfer: Transferable[] = []): Promise<GifReply> => new Promise((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<GifReply>) => resolve(event.data);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      reject(new Error(event.message || 'The GIF worker failed.'));
+    };
+    worker.postMessage(message, transfer);
+  });
+  const report = (ratio: number): void => run.onProgress?.({ ratio, time: ratio * (end - start) });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track || !(await track.canDecode()) || (await track.getRotation()) !== 0) return null;
+    const convert = yuvToRgbFor(await track.getColorSpace());
+    const times = (): number[] => Array.from({ length: count }, (_, k) => Math.min(end - 1e-4, start + k / fps + 1e-4));
+    /** Decode every GIF frame at the output size, in order. False for an unreadable format. */
+    const decode = async (onFrame: (frame: Uint8Array, index: number) => void | Promise<void>, share: number, offset: number): Promise<boolean> => {
+      const sink = new VideoSampleSink(track, { hardwareAcceleration: await rawFrameDecoding(track) });
+      const scaler = createYuvScaler(width, height);
+      const pending: Promise<Uint8Array>[] = [];
+      let index = 0;
+      const flush = async (keep: number): Promise<void> => {
+        while (pending.length > keep) {
+          await onFrame(await pending.shift()!, index);
+          index += 1;
+          report(offset + share * (index / count));
+        }
+      };
+      try {
+        let last: PendingI420 | null = null;
+        for await (const sample of sink.samplesAtTimestamps(times())) {
+          run.signal?.throwIfAborted();
+          if (sample) {
+            try {
+              const next = await scaler.add(sample);
+              if (!next) return false;
+              last = next;
+            } finally {
+              sample.close();
+            }
+          }
+          if (!last) return false;
+          pending.push(last.result);
+          await flush(8);
+        }
+        await flush(0);
+        return true;
+      } finally {
+        scaler.close();
+      }
+    };
+
+    // Step 1: palette statistics, keeping the frames when they fit in memory.
+    const statsWorker = newWorker();
+    statsWorker.onerror = (event) => event.preventDefault();
+    const frameBytes = i420Size(width, height);
+    const keep = count * frameBytes <= GIF_FRAME_BUDGET;
+    const kept: Uint8Array[] = [];
+    const readable = await decode((frame) => {
+      statsWorker.postMessage({ type: 'stats', frame, width, height, convert } satisfies GifRequest);
+      if (keep) kept.push(frame);
+    }, keep ? 0.5 : 0.35, 0);
+    if (!readable) return null;
+    const paletteReply = await ask(statsWorker, { type: 'palette', id: 0 });
+    if ('error' in paletteReply) throw new Error(paletteReply.error);
+    if (!('palette' in paletteReply)) throw new Error('The GIF palette is missing.');
+    const palette = paletteReply.palette;
+
+    // Step 2: encode runs of frames in parallel. Each run also gets the frame
+    // before it, so its first frame can store only what changed.
+    const encoders = Array.from({ length: workerCount }, (_, i) => (i === 0 ? statsWorker : newWorker()));
+    const runLength = Math.max(6, Math.ceil(count / (workerCount * 4)));
+    const encoded: Uint8Array<ArrayBuffer>[][] = [];
+    const free = [...encoders];
+    const waiting: ((worker: Worker) => void)[] = [];
+    const jobs: Promise<void>[] = [];
+    let done = 0;
+    const takeWorker = (): Promise<Worker> => free.length ? Promise.resolve(free.pop()!) : new Promise((resolve) => waiting.push(resolve));
+    const releaseWorker = (worker: Worker): void => {
+      const next = waiting.shift();
+      if (next) next(worker);
+      else free.push(worker);
+    };
+    const encodeRun = async (first: number, frames: Uint8Array[], previous: Uint8Array | null): Promise<void> => {
+      const worker = await takeWorker();
+      try {
+        const reply = await ask(worker, { type: 'encode', id: first, frames, previous, first, width, height, fps, convert, palette });
+        if ('error' in reply) throw new Error(reply.error);
+        if (!('frames' in reply)) throw new Error('A GIF frame run is missing.');
+        encoded[first / runLength] = reply.frames;
+        done += frames.length;
+        report((keep ? 0.5 : 0.7) + (keep ? 0.5 : 0.3) * (done / count));
+      } finally {
+        releaseWorker(worker);
+      }
+    };
+    const queueRuns = async (frames: Uint8Array[], previous: Uint8Array | null, first: number): Promise<void> => {
+      jobs.push(encodeRun(first, frames, previous));
+      // Keep a few runs in flight when frames stream in from a second decode.
+      if (jobs.length >= workerCount * 2) await Promise.race(jobs.slice(-workerCount * 2));
+    };
+    if (keep) {
+      for (let first = 0; first < count; first += runLength) {
+        jobs.push(encodeRun(first, kept.slice(first, first + runLength), first > 0 ? kept[first - 1] : null));
+      }
+    } else {
+      let batch: Uint8Array[] = [];
+      let previous: Uint8Array | null = null;
+      const ok = await decode(async (frame, index) => {
+        batch.push(frame);
+        if (batch.length === runLength || index === count - 1) {
+          const first = index + 1 - batch.length;
+          await queueRuns(batch, previous, first);
+          previous = batch[batch.length - 1];
+          batch = [];
+        }
+      }, 0.35, 0.35);
+      if (!ok) throw new Error('The video could not be decoded a second time.');
+    }
+    await Promise.all(jobs);
+    run.signal?.throwIfAborted();
+    const parts: BlobPart[] = [gifHeader(width, height, palette, options.loop)];
+    for (const frames of encoded) for (const frame of frames) parts.push(frame);
+    parts.push(new Uint8Array([0x3b]));
+    return new Blob(parts, { type: 'image/gif' });
+  } finally {
+    for (const worker of workers) worker.terminate();
+    input.dispose();
   }
 }

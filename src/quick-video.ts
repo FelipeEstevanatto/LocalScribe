@@ -380,6 +380,14 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
         (frames.length < requested ? ' · Use a shorter range or a longer interval to export the remainder.' : '') };
   }
   if (operation === 'video-to-gif') {
+    try {
+      const { gifInBrowser } = await import('./quick-video-browser');
+      const fast = await gifInBrowser(file, probe, options, run);
+      if (fast) return one(fast, 'gif', 'Made in the browser.');
+    } catch (error) {
+      run.signal?.throwIfAborted();
+      console.warn('Browser GIF unavailable; using FFmpeg.', error);
+    }
     const filters = [`fps=${options.fps || 15}`, ...transformFilter(probe, options)];
     const graph = `[0:v]${filters.join(',')},split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a[v]`;
     return one(await command(file, [...seek, '-i', src, '-filter_complex', graph, '-map', '[v]', '-an', '-loop', String(options.loop)],
