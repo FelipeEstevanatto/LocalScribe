@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { retimeSlots, reverseBlockFrames } from '../src/quick-video-browser';
+import { reverseBlockFrames } from '../src/quick-video-browser';
+import { retimeSlots } from '../src/video-merge-args';
 
 function picked(speed: number, sourceFps: number, outputFps: number, seconds: number): number[][] {
   const total = Math.round((seconds / speed) * outputFps);

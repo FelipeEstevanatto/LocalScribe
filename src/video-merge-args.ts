@@ -277,6 +277,18 @@ function clipRates(clip: MergeVideo | MergeAudio): PlaybackRates | undefined {
   return 'offset' in clip ? clip.retime : clip.effects;
 }
 
+/**
+ * Output frame slots [first, last) that a source frame covers after its time
+ * is divided by `speed`, on a grid of `fps`, never before `nextSlot`.
+ */
+export function retimeSlots(timestamp: number, duration: number, speed: number, fps: number, nextSlot: number, totalSlots: number): [number, number] {
+  const from = timestamp / speed;
+  const to = (timestamp + duration) / speed;
+  const first = Math.max(nextSlot, Math.ceil(from * fps - 1e-6));
+  const last = Math.min(Math.ceil(to * fps - 1e-6), totalSlots);
+  return [first, Math.max(first, last)];
+}
+
 export function clipPlaybackTime(clip: MergeVideo | MergeAudio, source: number): number {
   const rates = clipRates(clip);
   return playbackTime(rates, source) - playbackTime(rates, clip.trimStart ?? 0);

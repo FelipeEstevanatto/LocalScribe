@@ -30,6 +30,7 @@ import {
   QUALITY_HIGH,
   StreamTarget,
   TextSubtitleSource,
+  VideoSample,
   WebMOutputFormat,
   type EncodedPacket,
   type InputAudioTrack,
@@ -62,6 +63,7 @@ import {
   hasClipTransform,
   isSequentialVideo,
   MERGE_FORMATS,
+  retimeSlots,
   targetSize,
   totalLength,
   videoClipLength,
@@ -843,6 +845,32 @@ async function exportWithWebCodecs(
       const canvas = overlay || transformed || styled ? new OffscreenCanvas(size.width, size.height) : null;
       const ctx = canvas?.getContext('2d') ?? null;
       const getLayer = clipFrameLayer(size.width, size.height);
+      // A retimed clip is placed on the output frame grid: each source frame
+      // fills the slots its retimed span covers (repeated in slow motion,
+      // skipped when sped up). Keeping each frame's own retimed time made the
+      // file declare the slowest segment's rate (7.5 fps for 0.25x) and run
+      // 60 to 120 fps in fast ones, which tools that trust the rate misread.
+      const requestedFps = Number(settings.frameRate);
+      const gridFps = Number.isFinite(requestedFps) && requestedFps >= 1 && requestedFps <= 240
+        ? requestedFps
+        : clip.probe.fps > 0 ? clip.probe.fps : 30;
+      const totalSlots = Math.max(1, Math.round(length * gridFps));
+      let nextSlot = 0;
+      const render = (sample: VideoSample, time: number): void | Promise<void> => {
+        if (!canvas || !ctx) return;
+        let rendered: void | Promise<void> = undefined;
+        if (styled) {
+          rendered = renderClipFrame(ctx, sample.displayWidth, sample.displayHeight, size, frameClip, time, zoomTiming, getLayer, (target, x, y, w, h) => {
+            sample.draw(target, x, y, w, h);
+          });
+        } else {
+          drawPicture(ctx, sample.displayWidth, sample.displayHeight, size, clip.transform, (target, x, y, w, h) => {
+            sample.draw(target, x, y, w, h);
+          });
+        }
+        if (rendered) return rendered.then(() => overlay?.(ctx, time));
+        return overlay?.(ctx, time);
+      };
       const conversion = await Conversion.init({
         input,
         output: intermediate,
@@ -864,31 +892,34 @@ async function exportWithWebCodecs(
           ...(canvas && ctx ? { processedWidth: size.width, processedHeight: size.height } : {}),
           ...(canvas || retimed
             ? {
-              process: (sample) => {
+              process: async (sample) => {
                 // Conversion has already rebased and clamped the sample to the source trim.
                 if (retimed) {
-                  const start = clipPlaybackTime(clip, sourceStart + sample.timestamp);
-                  const end = clipPlaybackTime(clip, Math.min(sourceEnd, sourceStart + sample.timestamp + sample.duration));
-                  sample.setTimestamp(Math.max(0, start - localStart));
-                  sample.setDuration(Math.max(0.000001, end - start));
+                  const start = clipPlaybackTime(clip, sourceStart + sample.timestamp) - localStart;
+                  const end = clipPlaybackTime(clip, Math.min(sourceEnd, sourceStart + sample.timestamp + sample.duration)) - localStart;
+                  const [first, last] = retimeSlots(start, end - start, 1, gridFps, nextSlot, totalSlots);
+                  if (first >= last) return null;
+                  nextSlot = last;
+                  const frames: VideoSample[] = [];
+                  for (let slot = first; slot < last; slot += 1) {
+                    const time = slot / gridFps;
+                    if (canvas) {
+                      // Rendered per slot, so animations and overlays move
+                      // during slow motion; the canvas is copied each time.
+                      await render(sample, time);
+                      frames.push(new VideoSample(canvas, { timestamp: time, duration: 1 / gridFps }));
+                    } else {
+                      const frame = slot === first ? sample : sample.clone();
+                      frame.setTimestamp(time);
+                      frame.setDuration(1 / gridFps);
+                      frames.push(frame);
+                    }
+                  }
+                  return frames;
                 }
                 if (!canvas || !ctx) return sample;
-                let rendered: void | Promise<void> = undefined;
-                if (styled) {
-                  rendered = renderClipFrame(ctx, sample.displayWidth, sample.displayHeight, size, frameClip, sample.timestamp, zoomTiming, getLayer, (target, x, y, w, h) => {
-                    sample.draw(target, x, y, w, h);
-                  });
-                } else {
-                  drawPicture(ctx, sample.displayWidth, sample.displayHeight, size, clip.transform, (target, x, y, w, h) => {
-                    sample.draw(target, x, y, w, h);
-                  });
-                }
-                if (rendered) {
-                  const at = sample.timestamp;
-                  return rendered.then(() => overlay?.(ctx, at)).then(() => canvas);
-                }
-                const combined = overlay?.(ctx, sample.timestamp);
-                return combined ? combined.then(() => canvas) : canvas;
+                await render(sample, sample.timestamp);
+                return canvas;
               },
             }
             : {}),

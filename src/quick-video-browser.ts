@@ -43,18 +43,7 @@ import {
 import type { Layer } from './quick-canvas';
 import { audioInputName, type AudioFfmpeg, type MediaProbe } from './audio-ffmpeg';
 import { fitVideo, seconds, tempoFilters, type QuickVideoRun, type VideoOptions } from './quick-video';
-
-/**
- * Output frame slots [first, last) that a source frame covers after its time
- * is divided by `speed`, on a grid of `fps`, never before `nextSlot`.
- */
-export function retimeSlots(timestamp: number, duration: number, speed: number, fps: number, nextSlot: number, totalSlots: number): [number, number] {
-  const from = timestamp / speed;
-  const to = (timestamp + duration) / speed;
-  const first = Math.max(nextSlot, Math.ceil(from * fps - 1e-6));
-  const last = Math.min(Math.ceil(to * fps - 1e-6), totalSlots);
-  return [first, Math.max(first, last)];
-}
+import { retimeSlots } from './video-merge-args';
 
 /**
  * FFmpeg output options that clear the colour tags of an H.264 stream and
