@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { blendOverlay, i420Size, planesToI420, prepareOverlay, scalePlane } from '../src/yuv-frames';
+import { blendOverlay, blitI420, fillI420, i420Size, planesToI420, prepareOverlay, rgbToYuv, roundedMask, scalePlane } from '../src/yuv-frames';
 
 describe('YUV plane scaling', () => {
   test('same size copies the visible rows (planar and interleaved)', () => {
@@ -89,5 +89,45 @@ describe('YUV plane scaling', () => {
     expect(frame[3 * width + 7]).toBe(100);
     expect(frame[width * height]).toBe(100);
     expect(prepareOverlay(new Uint8ClampedArray(16), 2, 2)).toBeNull();
+  });
+
+  test('background colours follow the matrix and range', () => {
+    expect(rgbToYuv(255, 255, 255, { matrix: 'bt709' })).toEqual([235, 128, 128]);
+    expect(rgbToYuv(0, 0, 0)).toEqual([16, 128, 128]);
+    expect(rgbToYuv(255, 0, 0)).toEqual([81, 90, 240]);
+    expect(rgbToYuv(255, 0, 0, { matrix: 'bt709' })).toEqual([63, 102, 240]);
+    expect(rgbToYuv(0, 0, 0, { fullRange: true })).toEqual([0, 128, 128]);
+  });
+
+  test('tiles are clipped at the frame edges and keep their values', () => {
+    const frame = new Uint8Array(i420Size(8, 4));
+    fillI420(frame, 8, 4, [10, 20, 30]);
+    const tile = new Uint8Array(i420Size(4, 2));
+    fillI420(tile, 4, 2, [200, 100, 50]);
+    // Two columns hang off the left edge.
+    blitI420(frame, 8, 4, tile, 4, 2, -2, 2);
+    expect([...frame.subarray(16, 24)]).toEqual([200, 200, 10, 10, 10, 10, 10, 10]);
+    expect([...frame.subarray(0, 8)].every((value) => value === 10)).toBe(true);
+    // Chroma lands on the block at (-1, 1): one block visible.
+    expect([...frame.subarray(32, 40)]).toEqual([20, 20, 20, 20, 100, 20, 20, 20]);
+    expect(frame[44]).toBe(50);
+    // Entirely outside: nothing changes.
+    const before = frame.slice();
+    blitI420(frame, 8, 4, tile, 4, 2, 9, 0);
+    expect(frame).toEqual(before);
+  });
+
+  test('rounded masks are opaque inside and fade at the corners', () => {
+    expect(roundedMask(8, 8, 0)).toBeNull();
+    const mask = roundedMask(20, 20, 6)!;
+    expect(mask.luma[10 * 20 + 10]).toBe(255);
+    expect(mask.luma[0]).toBe(0);
+    expect(mask.luma[19 * 20 + 19]).toBe(0);
+    expect(mask.luma[10]).toBe(255);
+    const corner = mask.luma[1 * 20 + 2];
+    expect(corner).toBeGreaterThan(0);
+    expect(corner).toBeLessThan(255);
+    expect(mask.chroma.length).toBe(100);
+    expect(mask.chroma[5 * 10 + 5]).toBe(255);
   });
 });

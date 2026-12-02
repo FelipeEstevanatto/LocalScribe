@@ -155,6 +155,16 @@ const pixel = (value: number) => Math.round(value);
 export async function renderVideoCollage(ffmpeg: AudioFfmpeg, layers: Layer[], size: Size, color: string, transparent: boolean,
   audio: Layer | undefined, signal: AbortSignal, onProgress: RunOptions['onProgress']): Promise<Blob> {
   if (!layers.length) throw new Error('Add a video first.');
+  if (!transparent) {
+    try {
+      const { collageInBrowser } = await import('./quick-video-browser');
+      const fast = await collageInBrowser(ffmpeg, layers, size, color, audio, signal, onProgress);
+      if (fast) return fast;
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn('Browser collage unavailable; using FFmpeg.', error);
+    }
+  }
   const duration = Math.max(...layers.map(layer => layer.probe!.duration));
   const fps = Math.min(30, Math.max(15, Math.round(Math.max(...layers.map(layer => layer.probe!.fps || 24)))));
   const args: string[] = [];

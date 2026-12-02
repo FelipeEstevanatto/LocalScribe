@@ -26,7 +26,21 @@ import {
   VideoSampleSource,
   type InputVideoTrack,
 } from 'mediabunny';
-import { blendOverlay, createYuvScaler, i420Size, prepareOverlay, rawFrameDecoding, transcodeRawFrames, type PendingI420 } from './yuv-frames';
+import {
+  blendOverlay,
+  blitI420,
+  createYuvScaler,
+  fillI420,
+  i420Size,
+  prepareOverlay,
+  rawFrameDecoding,
+  rgbToYuv,
+  roundedMask,
+  transcodeRawFrames,
+  type PendingI420,
+  type TileMask,
+} from './yuv-frames';
+import type { Layer } from './quick-canvas';
 import { audioInputName, type AudioFfmpeg, type MediaProbe } from './audio-ffmpeg';
 import { fitVideo, seconds, tempoFilters, type QuickVideoRun, type VideoOptions } from './quick-video';
 
@@ -584,4 +598,191 @@ export async function watermarkInBrowser(
   const sources = inputs.flatMap((_, index) => ['-i', audioInputName(index)]);
   return ffmpeg.run(inputs, [...sources, '-map', '0:v:0', '-c:v', 'copy', ...untag, ...audio, '-shortest', '-movflags', '+faststart', 'watermark.mp4'],
     'watermark.mp4', 'video/mp4', { ...run, duration, onProgress: undefined });
+}
+
+const evenSize = (value: number): number => Math.max(2, Math.round(value / 2) * 2);
+
+/** Same colour description (or both untagged). */
+function sameColour(a: VideoColorSpaceInit, b: VideoColorSpaceInit): boolean {
+  return (a.matrix ?? null) === (b.matrix ?? null) && (a.primaries ?? null) === (b.primaries ?? null)
+    && (a.transfer ?? null) === (b.transfer ?? null) && Boolean(a.fullRange) === Boolean(b.fullRange);
+}
+
+interface CollageLayer {
+  input: Input;
+  samples: AsyncGenerator<VideoSample | null>;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  crop: { x: number; y: number; width: number; height: number };
+  mask: TileMask | null;
+  /** The tile for the source frame shown last, reused while it is held. */
+  last: { timestamp: number; pending: PendingI420 } | null;
+}
+
+/** A layer's decoder hands out a frame format the YUV path does not read. */
+class UnreadableFrames extends Error {}
+
+/**
+ * Opaque video collage with the browser decoder and encoder, with the same
+ * layout as the FFmpeg graph (crop, scale, rounded corners, freeze or loop,
+ * sound from one layer). Each layer is cropped while it is copied out of the
+ * decoded frame, scaled in the worker pool and blended into an I420 frame, so
+ * the source values are kept as FFmpeg's overlay kept them. FFmpeg WASM took
+ * 14.4 s for four 1080p tiles and 30.5 s for four 4K ones. Returns null for
+ * what this path does not cover (rotated sources, unreadable frame formats).
+ */
+export async function collageInBrowser(
+  ffmpeg: AudioFfmpeg,
+  layers: Layer[],
+  size: { width: number; height: number },
+  color: string,
+  audio: Layer | undefined,
+  signal: AbortSignal,
+  onProgress?: (progress: { ratio: number | null; time: number }) => void,
+): Promise<Blob | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return null;
+  const { width, height } = size;
+  if (width % 2 || height % 2 || width < 2 || height < 2 || !layers.length) return null;
+  const duration = Math.max(...layers.map((layer) => layer.probe!.duration));
+  const fps = Math.min(30, Math.max(15, Math.round(Math.max(...layers.map((layer) => layer.probe!.fps || 24)))));
+  const total = Math.max(1, Math.round(duration * fps));
+  const opened: CollageLayer[] = [];
+  const scaler = createYuvScaler(width, height);
+  try {
+    const colours: VideoColorSpaceInit[] = [];
+    for (const layer of layers) {
+      const input = new Input({ source: new BlobSource(layer.file), formats: ALL_FORMATS });
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode()) || (await track.getRotation()) !== 0) {
+        input.dispose();
+        return null;
+      }
+      colours.push(await track.getColorSpace());
+      const layerDuration = await track.computeDuration();
+      const loop = layer.end === 'loop' && layerDuration < duration;
+      // Source time for each output frame: looped, or held on the last frame.
+      const times = function* (): Generator<number> {
+        for (let k = 0; k < total; k += 1) {
+          const time = k / fps;
+          yield loop ? time % layerDuration : Math.min(time, Math.max(0, layerDuration - 1e-4));
+        }
+      };
+      const sink = new VideoSampleSink(track, { hardwareAcceleration: await rawFrameDecoding(track) });
+      const sourceWidth = track.codedWidth;
+      const sourceHeight = track.codedHeight;
+      const cropX = Math.floor((sourceWidth * layer.left) / 2) * 2;
+      const cropY = Math.floor((sourceHeight * layer.top) / 2) * 2;
+      const tileWidth = evenSize(layer.width * width);
+      const tileHeight = evenSize(layer.height * height);
+      opened.push({
+        input,
+        samples: sink.samplesAtTimestamps(times()),
+        width: tileWidth,
+        height: tileHeight,
+        x: Math.round(layer.x * width),
+        y: Math.round(layer.y * height),
+        crop: {
+          x: cropX,
+          y: cropY,
+          width: Math.max(2, Math.min(sourceWidth - cropX, Math.floor((sourceWidth * (1 - layer.left - layer.right)) / 2) * 2)),
+          height: Math.max(2, Math.min(sourceHeight - cropY, Math.floor((sourceHeight * (1 - layer.top - layer.bottom)) / 2) * 2)),
+        },
+        mask: roundedMask(tileWidth, tileHeight, Math.min(tileWidth, tileHeight) * layer.radius),
+        last: null,
+      });
+    }
+    // Sources with one shared description keep it; mixed ones are copied as
+    // they are and the output is untagged, as FFmpeg's overlay did.
+    const shared = colours.every((colour) => sameColour(colour, colours[0]));
+    const colorSpace: VideoColorSpaceInit = shared ? colours[0] : {};
+    const untagged = !colorSpace.matrix && !colorSpace.primaries && !colorSpace.transfer;
+    const hex = /^#?([0-9a-f]{6})$/i.exec(color)?.[1] ?? '000000';
+    const background = rgbToYuv(parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16), colorSpace);
+
+    const target = new BufferTarget();
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+    const source = new VideoSampleSource({
+      codec: 'avc',
+      bitrate: bitrateFor(width, height, fps, 80),
+      keyFrameInterval: 2,
+      hardwareAcceleration: 'prefer-hardware',
+    });
+    output.addVideoTrack(source, { frameRate: fps });
+    await output.start();
+    // Frames whose tiles are being scaled while earlier frames are encoded.
+    const queue: { index: number; tiles: (PendingI420 | null)[] }[] = [];
+    const encodeNext = async (): Promise<void> => {
+      const { index, tiles } = queue.shift()!;
+      const frame = new Uint8Array(i420Size(width, height));
+      fillI420(frame, width, height, background);
+      for (const [layerIndex, entry] of opened.entries()) {
+        const tile = tiles[layerIndex];
+        if (tile) blitI420(frame, width, height, await tile.result, entry.width, entry.height, entry.x, entry.y, entry.mask);
+      }
+      const sample = new VideoSample(frame, {
+        format: 'I420', codedWidth: width, codedHeight: height, timestamp: index / fps, duration: 1 / fps, colorSpace,
+      });
+      try {
+        await source.add(sample);
+      } finally {
+        sample.close();
+      }
+      onProgress?.({ ratio: 0.95 * ((index + 1) / total), time: (index + 1) / fps });
+    };
+    try {
+      for (let index = 0; index < total; index += 1) {
+        signal.throwIfAborted();
+        const tiles: (PendingI420 | null)[] = [];
+        for (const entry of opened) {
+          const next = await entry.samples.next();
+          const sample = next.done ? null : next.value;
+          if (!sample) {
+            tiles.push(entry.last?.pending ?? null);
+            continue;
+          }
+          try {
+            if (entry.last && entry.last.timestamp === sample.timestamp) {
+              tiles.push(entry.last.pending);
+              continue;
+            }
+            const pending = await scaler.add(sample, { width: entry.width, height: entry.height, crop: entry.crop });
+            if (!pending) throw new UnreadableFrames();
+            entry.last = { timestamp: sample.timestamp, pending };
+            tiles.push(pending);
+          } finally {
+            sample.close();
+          }
+        }
+        queue.push({ index, tiles });
+        if (queue.length > 4) await encodeNext();
+      }
+      while (queue.length) await encodeNext();
+      await output.finalize();
+    } catch (error) {
+      await output.cancel().catch(() => undefined);
+      if (error instanceof UnreadableFrames) return null;
+      throw error;
+    }
+    if (!target.buffer) return null;
+    const video = new Blob([target.buffer], { type: 'video/mp4' });
+    const withAudio = Boolean(audio?.probe?.hasAudio);
+    if (!withAudio && !untagged) return video;
+    const loopAudio = Boolean(audio && audio.end === 'loop' && audio.probe!.duration < duration);
+    const inputs = withAudio ? [video, audio!.file] : [video];
+    return await ffmpeg.run(inputs, [
+      '-i', audioInputName(0),
+      ...(withAudio
+        ? [...(loopAudio ? ['-stream_loop', '-1'] : []), '-i', audioInputName(1), '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac']
+        : ['-map', '0:v:0']),
+      '-c:v', 'copy', ...(untagged ? UNTAG_VIDEO : []), '-t', seconds(duration), '-movflags', '+faststart', 'collage.mp4',
+    ], 'collage.mp4', 'video/mp4', { signal, duration });
+  } finally {
+    scaler.close();
+    for (const entry of opened) {
+      void entry.samples.return(undefined);
+      entry.input.dispose();
+    }
+  }
 }

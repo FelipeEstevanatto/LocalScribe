@@ -250,7 +250,12 @@ export function planesToI420(planes: YuvPlanes, width: number, height: number): 
 }
 
 /** Copy a decoded I420 or NV12 sample's planes out of the frame. */
-async function copyPlanes(sample: VideoSample, format: YuvFormat): Promise<YuvPlanes> {
+async function copyPlanes(sample: VideoSample, format: YuvFormat, rect?: CropRect): Promise<YuvPlanes> {
+  if (rect) {
+    const buffer = new Uint8Array(sample.allocationSize({ rect }));
+    const layout = await sample.copyTo(buffer, { rect });
+    return { buffer, layout, format, width: rect.width, height: rect.height };
+  }
   const buffer = new Uint8Array(sample.allocationSize());
   const layout = await sample.copyTo(buffer);
   return { buffer, layout, format, width: sample.visibleRect.width, height: sample.visibleRect.height };
@@ -267,6 +272,21 @@ export async function sampleToI420(sample: VideoSample, width: number, height: n
   return planesToI420(await copyPlanes(sample, format), width, height);
 }
 
+/** A region of a decoded frame, in coded pixels; even for 4:2:0 frames. */
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Output size (and source crop) for one scaler call, when not the scaler's own. */
+export interface ScaleTarget {
+  width: number;
+  height: number;
+  crop?: CropRect;
+}
+
 /** A frame handed to the scaler: its I420 bytes arrive in `result`. */
 export interface PendingI420 {
   result: Promise<Uint8Array>;
@@ -280,9 +300,10 @@ export interface PendingI420 {
 export interface YuvScaler {
   /**
    * Copy the sample's planes (the sample may be closed once this resolves) and
-   * start scaling them. Null for a format this module does not read.
+   * start scaling them. Null for a format this module does not read. A
+   * target gives this call its own output size and source crop.
    */
-  add(sample: VideoSample): Promise<PendingI420 | null>;
+  add(sample: VideoSample, target?: ScaleTarget): Promise<PendingI420 | null>;
   close(): void;
 }
 
@@ -301,11 +322,11 @@ function scalerWorkerCount(): number {
 export function createYuvScaler(width: number, height: number): YuvScaler {
   if (typeof Worker === 'undefined') {
     return {
-      async add(sample) {
+      async add(sample, target) {
         const format = sample.format;
         if (!isYuvFormat(format)) return null;
-        const planes = await copyPlanes(sample, format);
-        return { result: Promise.resolve(planesToI420(planes, width, height)) };
+        const planes = await copyPlanes(sample, format, target?.crop);
+        return { result: Promise.resolve(planesToI420(planes, target?.width ?? width, target?.height ?? height)) };
       },
       close() {},
     };
@@ -347,28 +368,30 @@ export function createYuvScaler(width: number, height: number): YuvScaler {
     workers.push(worker);
   }
   return {
-    async add(sample) {
+    async add(sample, target) {
       if (failure) throw failure;
       const format = sample.format;
       if (!isYuvFormat(format)) return null;
-      if (format === 'I420' && sample.visibleRect.width === width && sample.visibleRect.height === height) {
+      const outWidth = target?.width ?? width;
+      const outHeight = target?.height ?? height;
+      if (format === 'I420' && !target?.crop && sample.visibleRect.width === outWidth && sample.visibleRect.height === outHeight) {
         // Same size: copy straight into a packed I420 buffer, no scaling.
-        const out = new Uint8Array(i420Size(width, height));
-        const half = (width / 2) * (height / 2);
+        const out = new Uint8Array(i420Size(outWidth, outHeight));
+        const half = (outWidth / 2) * (outHeight / 2);
         await sample.copyTo(out, { layout: [
-          { offset: 0, stride: width },
-          { offset: width * height, stride: width / 2 },
-          { offset: width * height + half, stride: width / 2 },
+          { offset: 0, stride: outWidth },
+          { offset: outWidth * outHeight, stride: outWidth / 2 },
+          { offset: outWidth * outHeight + half, stride: outWidth / 2 },
         ] });
         return { result: Promise.resolve(out) };
       }
       while (pending.size >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
-      const planes = await copyPlanes(sample, format);
+      const planes = await copyPlanes(sample, format, target?.crop);
       const id = ++nextId;
       const result = new Promise<Uint8Array>((resolve, reject) => pending.set(id, { resolve, reject }));
       // Frames dropped after a failure or cancel are never awaited.
       result.catch(() => undefined);
-      workers[nextWorker].postMessage({ id, planes, width, height }, [planes.buffer.buffer]);
+      workers[nextWorker].postMessage({ id, planes, width: outWidth, height: outHeight }, [planes.buffer.buffer]);
       nextWorker = (nextWorker + 1) % workers.length;
       return { result };
     },
@@ -591,4 +614,121 @@ export function blendOverlay(frame: Uint8Array, width: number, height: number, o
       frame[v] = (frame[v] * (255 - alpha) + chroma[(from + column) * 2 + 1] * alpha + 127) / 255 | 0;
     }
   }
+}
+
+/** One RGB colour (0 to 255 each) as I420 values with a frame's matrix and range. */
+export function rgbToYuv(red: number, green: number, blue: number, colorSpace: VideoColorSpaceInit = {}): [number, number, number] {
+  const [kr, kb] = lumaWeights(colorSpace.matrix);
+  const r = red / 255;
+  const g = green / 255;
+  const b = blue / 255;
+  const y = kr * r + (1 - kr - kb) * g + kb * b;
+  const full = colorSpace.fullRange === true;
+  const clamp = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));
+  return [
+    clamp((full ? 0 : 16) + (full ? 255 : 219) * y),
+    clamp(128 + (full ? 255 : 224) * ((b - y) / (2 * (1 - kb)))),
+    clamp(128 + (full ? 255 : 224) * ((r - y) / (2 * (1 - kr)))),
+  ];
+}
+
+/** Fill an I420 frame with one colour. */
+export function fillI420(frame: Uint8Array, width: number, height: number, [y, u, v]: [number, number, number]): void {
+  const luma = width * height;
+  const chroma = (width / 2) * (height / 2);
+  frame.fill(y, 0, luma);
+  frame.fill(u, luma, luma + chroma);
+  frame.fill(v, luma + chroma, luma + 2 * chroma);
+}
+
+/** Coverage masks for a tile: per luma pixel and per 2x2 chroma block (0 to 255). */
+export interface TileMask {
+  luma: Uint8Array;
+  chroma: Uint8Array;
+}
+
+/**
+ * Anti-aliased rounded-rectangle mask for a tile of even size (4x4 samples a
+ * pixel). Null when the radius is zero (the tile is fully opaque).
+ */
+export function roundedMask(width: number, height: number, radius: number): TileMask | null {
+  const r = Math.min(radius, width / 2, height / 2);
+  if (r <= 0) return null;
+  const luma = new Uint8Array(width * height);
+  const inside = (px: number, py: number): boolean => {
+    const cx = Math.min(Math.max(px, r), width - r);
+    const cy = Math.min(Math.max(py, r), height - r);
+    return (px - cx) ** 2 + (py - cy) ** 2 <= r * r;
+  };
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      // Only the corner squares can be partly covered.
+      if ((x >= r && x < width - r) || (y >= r && y < height - r)) {
+        luma[y * width + x] = 255;
+        continue;
+      }
+      let hits = 0;
+      for (let sy = 0; sy < 4; sy += 1) for (let sx = 0; sx < 4; sx += 1) if (inside(x + (sx + 0.5) / 4, y + (sy + 0.5) / 4)) hits += 1;
+      luma[y * width + x] = Math.round((hits * 255) / 16);
+    }
+  }
+  const chroma = new Uint8Array((width / 2) * (height / 2));
+  for (let y = 0; y < height / 2; y += 1) {
+    for (let x = 0; x < width / 2; x += 1) {
+      const at = 2 * y * width + 2 * x;
+      chroma[y * (width / 2) + x] = (luma[at] + luma[at + 1] + luma[at + width] + luma[at + width + 1] + 2) >> 2;
+    }
+  }
+  return { luma, chroma };
+}
+
+/** Blend one plane of a tile into a frame plane at (x, y), clipped to the frame. */
+function blitPlane(
+  frame: Uint8Array, frameOffset: number, frameWidth: number, frameHeight: number,
+  tile: Uint8Array, tileOffset: number, tileWidth: number, tileHeight: number,
+  x: number, y: number, mask: Uint8Array | null,
+): void {
+  const left = Math.max(0, -x);
+  const top = Math.max(0, -y);
+  const right = Math.min(tileWidth, frameWidth - x);
+  const bottom = Math.min(tileHeight, frameHeight - y);
+  if (right <= left || bottom <= top) return;
+  for (let row = top; row < bottom; row += 1) {
+    const from = tileOffset + row * tileWidth;
+    const to = frameOffset + (y + row) * frameWidth + x;
+    if (!mask) {
+      frame.set(tile.subarray(from + left, from + right), to + left);
+      continue;
+    }
+    const maskRow = row * tileWidth;
+    for (let column = left; column < right; column += 1) {
+      const alpha = mask[maskRow + column];
+      if (alpha === 255) frame[to + column] = tile[from + column];
+      else if (alpha !== 0) frame[to + column] = (frame[to + column] * (255 - alpha) + tile[from + column] * alpha + 127) / 255 | 0;
+    }
+  }
+}
+
+/**
+ * Draw an I420 tile into an I420 frame with its top-left corner at (x, y),
+ * which may lie partly outside the frame. Chroma lands at (x / 2, y / 2)
+ * rounded down. The mask, when given, blends the tile's edges.
+ */
+export function blitI420(
+  frame: Uint8Array, width: number, height: number,
+  tile: Uint8Array, tileWidth: number, tileHeight: number,
+  x: number, y: number, mask: TileMask | null = null,
+): void {
+  blitPlane(frame, 0, width, height, tile, 0, tileWidth, tileHeight, x, y, mask?.luma ?? null);
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
+  const tileHalfWidth = tileWidth / 2;
+  const tileHalfHeight = tileHeight / 2;
+  const cx = Math.floor(x / 2);
+  const cy = Math.floor(y / 2);
+  const chroma = mask?.chroma ?? null;
+  const frameU = width * height;
+  const tileU = tileWidth * tileHeight;
+  blitPlane(frame, frameU, halfWidth, halfHeight, tile, tileU, tileHalfWidth, tileHalfHeight, cx, cy, chroma);
+  blitPlane(frame, frameU + halfWidth * halfHeight, halfWidth, halfHeight, tile, tileU + tileHalfWidth * tileHalfHeight, tileHalfWidth, tileHalfHeight, cx, cy, chroma);
 }
