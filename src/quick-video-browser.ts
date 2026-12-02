@@ -26,7 +26,7 @@ import {
   VideoSampleSource,
   type InputVideoTrack,
 } from 'mediabunny';
-import { createYuvScaler, i420Size, type PendingI420 } from './yuv-frames';
+import { createYuvScaler, i420Size, rawFrameDecoding, type PendingI420 } from './yuv-frames';
 import { audioInputName, type AudioFfmpeg, type MediaProbe } from './audio-ffmpeg';
 import { fitVideo, seconds, tempoFilters, type QuickVideoRun, type VideoOptions } from './quick-video';
 
@@ -310,23 +310,6 @@ function reverseTimes(job: ReverseJob, first: number, last: number): number[] {
   const times: number[] = [];
   for (let j = first; j < last; j += 1) times.push(Math.min(job.end - 1e-4, job.start + (j * job.speed) / job.fps + 1e-4));
   return times;
-}
-
-/**
- * Decoder preference for reading raw frames. A hardware decoder hands out GPU
- * frames, and copying those to memory took 6 ms a 1080p frame and 33 ms a 4K
- * frame; a software decoder's frames are already in memory. Software decoding
- * is used when the browser has it for the codec (Chrome has none for HEVC).
- */
-async function rawFrameDecoding(track: InputVideoTrack): Promise<HardwareAcceleration> {
-  try {
-    const config = await track.getDecoderConfig();
-    if (!config) return 'no-preference';
-    const support = await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-software' });
-    return support.supported ? 'prefer-software' : 'no-preference';
-  } catch {
-    return 'no-preference';
-  }
 }
 
 /**

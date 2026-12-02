@@ -37,6 +37,16 @@ describe('YUV plane scaling', () => {
     for (const value of small.subarray(1, 99)) expect(Math.abs(value - 85)).toBeLessThanOrEqual(15);
   });
 
+  test('a 4x downscale (halved first) keeps a flat plane flat and averages detail', () => {
+    const flat = new Uint8Array(400 * 8).fill(90);
+    const small = new Uint8Array(100 * 2);
+    scalePlane(flat, 0, 400, 1, 400, 8, small, 0, 100, 2);
+    expect(small.every((value) => value === 90)).toBe(true);
+    const stripes = Uint8Array.from({ length: 400 * 8 }, (_, i) => (i % 400) % 4 === 0 ? 255 : 0);
+    scalePlane(stripes, 0, 400, 1, 400, 8, small, 0, 100, 2);
+    for (const value of small) expect(Math.abs(value - 64)).toBeLessThanOrEqual(2);
+  });
+
   test('NV12 and I420 planes give the same I420 frame', () => {
     const width = 8;
     const height = 4;

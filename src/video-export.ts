@@ -95,6 +95,7 @@ import {
 import { runPixelPassParallel } from './pixel-effects-pool';
 import { gpuPixelPassEnabled, runPixelPassGpu } from './pixel-effects-gpu';
 import { sharedMedia } from './media-router';
+import { transcodeRawFrames } from './yuv-frames';
 
 export interface ExportVideoClip extends MergeVideo {
   blob: Blob;
@@ -750,6 +751,36 @@ async function exportWithWebCodecs(
     await subtitleSurface.draw(ctx, track.sourceStart + (at - track.start) * track.speed, size.width, size.height);
   }
 
+  /**
+   * A plain clip (no effects, transform, speed or overlay) shrunk 2.5x or
+   * more, such as 4K to 720p, encodes faster from raw frames (10 s of 4K: 2.6 s
+   * to 2.4 s) and skips the Conversion's canvas resize (a YUV to RGB round
+   * trip). Null when the clip does not qualify.
+   */
+  async function rawSegment(clip: ExportVideoClip, segment: WorkSegment, onProgress: (part: number) => void): Promise<Blob | null> {
+    if (encodeCodec !== 'avc' || segment.index === null) return null;
+    if (hasClipTransform(clip.transform) || hasSpeed(clip.effects) || hasVisualEffects(clip.effects)) return null;
+    if (hasAnimation(clip.animation) || clip.transition) return null;
+    const track = opened[segment.index]!.video;
+    const scale = track.displayWidth / size.width;
+    if (scale < 2.5 || Math.abs(track.displayHeight / size.height - scale) > 0.01) return null;
+    if ((await track.getRotation()) !== 0) return null;
+    // The encoder labels frames without a colour description BT.601, which
+    // browsers would show differently from the untagged source (they guess
+    // BT.709 for HD). Untagged sources keep the Conversion.
+    const colorSpace = await track.getColorSpace();
+    if (!colorSpace.matrix || !colorSpace.primaries || !colorSpace.transfer) return null;
+    return transcodeRawFrames(track, {
+      start: segment.sourceStart,
+      end: clipSourceTime(clip, clipPlaybackTime(clip, segment.sourceStart) + segment.length),
+      width: size.width,
+      height: size.height,
+      bitrate: encodeRate ?? QUALITY_HIGH,
+      signal,
+      onProgress,
+    });
+  }
+
   async function prepareSegment(index: number, segment: WorkSegment, copyIt: boolean): Promise<Prepared> {
     const clip = segment.clip;
     const length = segment.length;
@@ -785,7 +816,10 @@ async function exportWithWebCodecs(
     }
 
     let blob: Blob;
-    if (!clip) {
+    const raw = clip && !clip.image && !overlay ? await rawSegment(clip, segment, (part) => progress(index, part, label)) : null;
+    if (raw) {
+      blob = raw;
+    } else if (!clip) {
       blob = await blackClip(
         length, size, encodeRate, signal, (part) => progress(index, part, label),
         encodeCodec, overlay, settings.frameRate,

@@ -8,7 +8,15 @@
  * Y, U and V planes and scaling them as they are keeps the source's own values
  * (and, passed on to the encoder, its colour description, or its lack of one).
  */
-import type { VideoSample } from 'mediabunny';
+import {
+  BufferTarget,
+  Mp4OutputFormat,
+  Output,
+  VideoSample,
+  VideoSampleSink,
+  VideoSampleSource,
+  type InputVideoTrack,
+} from 'mediabunny';
 
 /** Fixed-point weight scale for the scaling taps. */
 const WEIGHT_BITS = 14;
@@ -98,6 +106,30 @@ export function scalePlane(
       if (step === 1) target.set(source.subarray(row, row + targetWidth), out);
       else for (let x = 0; x < targetWidth; x += 1) target[out + x] = source[row + x * step];
     }
+    return;
+  }
+  if (sourceWidth >= targetWidth * 4 && sourceHeight >= targetHeight * 4) {
+    // Large downscales: halve with an exact 2x2 average first. The area filter
+    // below then needs a third of the taps; the result differs from a direct
+    // area filter by rounding only.
+    const halfWidth = sourceWidth >> 1;
+    const halfHeight = sourceHeight >> 1;
+    const reduced = new Uint8Array(halfWidth * halfHeight);
+    for (let y = 0; y < halfHeight; y += 1) {
+      const top = offset + 2 * y * stride;
+      const bottom = top + stride;
+      const out = y * halfWidth;
+      if (step === 1) {
+        for (let x = 0, i = 0; x < halfWidth; x += 1, i += 2) {
+          reduced[out + x] = (source[top + i] + source[top + i + 1] + source[bottom + i] + source[bottom + i + 1] + 2) >> 2;
+        }
+      } else {
+        for (let x = 0, i = 0; x < halfWidth; x += 1, i += 2 * step) {
+          reduced[out + x] = (source[top + i] + source[top + i + step] + source[bottom + i] + source[bottom + i + step] + 2) >> 2;
+        }
+      }
+    }
+    scalePlane(reduced, 0, halfWidth, 1, halfWidth, halfHeight, target, targetOffset, targetWidth, targetHeight);
     return;
   }
   const across = filterTaps(sourceWidth, targetWidth);
@@ -345,4 +377,92 @@ export function createYuvScaler(width: number, height: number): YuvScaler {
       fail(new Error('The scaler was closed.'));
     },
   };
+}
+
+/**
+ * Decoder preference for reading raw frames. A hardware decoder hands out GPU
+ * frames, and copying those to memory took 6 ms a 1080p frame and 33 ms a 4K
+ * frame; a software decoder's frames are already in memory. Software decoding
+ * is used when the browser has it for the codec (Chrome has none for HEVC).
+ */
+export async function rawFrameDecoding(track: InputVideoTrack): Promise<HardwareAcceleration> {
+  try {
+    const config = await track.getDecoderConfig();
+    if (!config) return 'no-preference';
+    const support = await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-software' });
+    return support.supported ? 'prefer-software' : 'no-preference';
+  } catch {
+    return 'no-preference';
+  }
+}
+
+/**
+ * Re-encode [start, end) of a track to H.264 in MP4 at the given size from raw
+ * frames (software decode, worker scaling, no canvas). Frame times are rebased
+ * to the start. Returns null when the decoder hands out a format this module
+ * does not read.
+ */
+export async function transcodeRawFrames(track: InputVideoTrack, job: {
+  start: number;
+  end: number;
+  width: number;
+  height: number;
+  bitrate: ConstructorParameters<typeof VideoSampleSource>[0]['bitrate'];
+  signal?: AbortSignal;
+  onProgress?: (ratio: number) => void;
+}): Promise<Blob | null> {
+  const { width, height, start, end } = job;
+  const sink = new VideoSampleSink(track, { hardwareAcceleration: await rawFrameDecoding(track) });
+  const scaler = createYuvScaler(width, height);
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const source = new VideoSampleSource({ codec: 'avc', bitrate: job.bitrate, keyFrameInterval: 2, hardwareAcceleration: 'prefer-hardware' });
+  output.addVideoTrack(source);
+  const colorSpace = await track.getColorSpace();
+  const queue: { pending: PendingI420; timestamp: number; duration: number }[] = [];
+  let started = false;
+  const encodeNext = async (): Promise<void> => {
+    const { pending, timestamp, duration } = queue.shift()!;
+    const frame = new VideoSample(await pending.result, {
+      format: 'I420', codedWidth: width, codedHeight: height, timestamp, duration, colorSpace,
+    });
+    try {
+      await source.add(frame);
+    } finally {
+      frame.close();
+    }
+    job.onProgress?.(Math.min(1, (timestamp + duration) / (end - start)));
+  };
+  try {
+    for await (const sample of sink.samples(start, end)) {
+      try {
+        job.signal?.throwIfAborted();
+        const from = Math.max(start, sample.timestamp);
+        const to = Math.min(end, sample.timestamp + sample.duration);
+        if (to <= from) continue;
+        const pending = await scaler.add(sample);
+        if (!pending) {
+          if (started) throw new Error(`Unsupported decoded frame format ${sample.format}.`);
+          return null;
+        }
+        if (!started) {
+          await output.start();
+          started = true;
+        }
+        queue.push({ pending, timestamp: from - start, duration: to - from });
+      } finally {
+        sample.close();
+      }
+      if (queue.length > 8) await encodeNext();
+    }
+    while (queue.length) await encodeNext();
+  } catch (error) {
+    if (started) await output.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    scaler.close();
+  }
+  if (!started) return null;
+  await output.finalize();
+  return target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
 }
