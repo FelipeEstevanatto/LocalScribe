@@ -18,6 +18,9 @@ import {
   CanvasSink,
   CanvasSource,
   Conversion,
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
   Input,
   Mp4OutputFormat,
   Output,
@@ -522,6 +525,68 @@ export async function reverseInBrowser(
   'reverse.mp4', 'video/mp4', { ...run, duration: outputDuration, onProgress: undefined });
 }
 
+/**
+ * Put a browser-encoded video and another file's sound into one MP4 by
+ * copying packets, without FFmpeg (its WASM core took 1 to 1.5 s to load on a
+ * first run). The sound stops at the video's end, like FFmpeg's -shortest.
+ * Null when the sound's codec cannot go into an MP4 as it is.
+ */
+async function muxWithSound(video: Blob, sound: Blob, signal?: AbortSignal): Promise<Blob | null> {
+  const videoInput = new Input({ source: new BlobSource(video), formats: ALL_FORMATS });
+  const soundInput = new Input({ source: new BlobSource(sound), formats: ALL_FORMATS });
+  try {
+    const videoTrack = await videoInput.getPrimaryVideoTrack();
+    const soundTrack = await soundInput.getPrimaryAudioTrack();
+    const format = new Mp4OutputFormat({ fastStart: 'in-memory' });
+    const videoCodec = await videoTrack?.getCodec();
+    const soundCodec = await soundTrack?.getCodec();
+    if (!videoTrack || !soundTrack || !videoCodec || !soundCodec || !format.getSupportedAudioCodecs().includes(soundCodec)) return null;
+    const end = await videoTrack.computeDuration();
+    const target = new BufferTarget();
+    const output = new Output({ format, target });
+    const videoSource = new EncodedVideoPacketSource(videoCodec);
+    const soundSource = new EncodedAudioPacketSource(soundCodec);
+    output.addVideoTrack(videoSource, { rotation: await videoTrack.getRotation() });
+    output.addAudioTrack(soundSource);
+    await output.start();
+    const videoConfig = await videoTrack.getDecoderConfig();
+    const soundConfig = await soundTrack.getDecoderConfig();
+    const videoPackets = new EncodedPacketSink(videoTrack).packets();
+    const soundPackets = new EncodedPacketSink(soundTrack).packets();
+    let nextVideo = await videoPackets.next();
+    let nextSound = await soundPackets.next();
+    let firstVideo = true;
+    let firstSound = true;
+    // Interleaved by time so the muxer can write as it goes.
+    while (!nextVideo.done || !nextSound.done) {
+      signal?.throwIfAborted();
+      // Source times are kept, including a negative start (encoder priming
+      // that players skip), so the sound stays in sync with the picture.
+      const soundTime = nextSound.done ? Infinity : nextSound.value.timestamp;
+      if (!nextSound.done && soundTime >= end - 1e-6) {
+        nextSound = { done: true, value: undefined };
+        continue;
+      }
+      if (!nextVideo.done && (nextSound.done || nextVideo.value.timestamp <= soundTime)) {
+        await videoSource.add(nextVideo.value, firstVideo ? { decoderConfig: videoConfig ?? undefined } : undefined);
+        firstVideo = false;
+        nextVideo = await videoPackets.next();
+      } else if (!nextSound.done) {
+        await soundSource.add(nextSound.value, firstSound ? { decoderConfig: soundConfig ?? undefined } : undefined);
+        firstSound = false;
+        nextSound = await soundPackets.next();
+      }
+    }
+    await videoPackets.return(undefined);
+    await soundPackets.return(undefined);
+    await output.finalize();
+    return target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
+  } finally {
+    videoInput.dispose();
+    soundInput.dispose();
+  }
+}
+
 /** Audio codecs an MP4 can carry as they are (copied instead of re-encoded). */
 const MP4_AUDIO = new Set(['aac', 'mp3', 'opus', 'flac', 'alac', 'ac3', 'eac3']);
 
@@ -581,6 +646,10 @@ export async function watermarkInBrowser(
   run.signal?.throwIfAborted();
   const withAudio = probe.hasAudio && options.audio !== 'mute';
   if (!withAudio && !untagged) return video;
+  if (withAudio && !untagged) {
+    const muxed = await muxWithSound(video, file, run.signal);
+    if (muxed) return muxed;
+  }
   const untag = untagged ? UNTAG_VIDEO : [];
   const audio = withAudio
     ? ['-map', '1:a:0', '-c:a', MP4_AUDIO.has(probe.audioCodec ?? '') ? 'copy' : 'aac', ...(MP4_AUDIO.has(probe.audioCodec ?? '') ? [] : ['-b:a', '192k'])]
@@ -761,6 +830,10 @@ export async function collageInBrowser(
     const withAudio = Boolean(audio?.probe?.hasAudio);
     if (!withAudio && !untagged) return video;
     const loopAudio = Boolean(audio && audio.end === 'loop' && audio.probe!.duration < duration);
+    if (withAudio && !untagged && !loopAudio) {
+      const muxed = await muxWithSound(video, audio!.file, signal);
+      if (muxed) return muxed;
+    }
     const inputs = withAudio ? [video, audio!.file] : [video];
     return await ffmpeg.run(inputs, [
       '-i', audioInputName(0),
