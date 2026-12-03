@@ -15,8 +15,91 @@ import {
   splitWoofText,
 } from './woof';
 import type { WoofWorkerRequest, WoofWorkerResponse } from './woof-tts';
+import type { WoofDecoderRequest, WoofDecoderResponse } from './woof-decoder-worker';
 
 let engine: WoofEngine | null = null;
+
+/**
+ * Audio decoding in a pool of decoder workers. The SEANet decoder was two
+ * thirds of Woof's time on one thread (17.5 of 26 s for 8.2 s of speech);
+ * each piece's frames are split into ranges decoded in parallel, while this
+ * worker generates the next piece. Null when workers cannot start here.
+ */
+interface DecoderPool {
+  decode(hidden: Float32Array, frames: number, dim: number, context: number): Promise<Float32Array>;
+}
+
+let pool: DecoderPool | null = null;
+
+async function startDecoderPool(buffer: ArrayBuffer): Promise<DecoderPool | null> {
+  if (typeof Worker === 'undefined') return null;
+  const count = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
+  const workers: Worker[] = [];
+  const pending = new Map<number, { resolve: (samples: Float32Array) => void; reject: (error: Error) => void }>();
+  let nextId = 0;
+  let nextWorker = 0;
+  try {
+    await Promise.all(Array.from({ length: count }, () => new Promise<void>((resolve, reject) => {
+      const worker = new Worker(new URL('./woof-decoder-worker.ts', import.meta.url), { type: 'module', name: 'woof-decoder' });
+      workers.push(worker);
+      worker.onmessage = (event: MessageEvent<WoofDecoderResponse>) => {
+        const message = event.data;
+        if (message.type === 'ready') {
+          resolve();
+          return;
+        }
+        if (message.id === undefined) {
+          reject(new Error(message.type === 'error' ? message.message : 'Woof decoder failed.'));
+          return;
+        }
+        const request = pending.get(message.id);
+        if (!request) return;
+        pending.delete(message.id);
+        if (message.type === 'range') request.resolve(message.samples);
+        else request.reject(new Error(message.message));
+      };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        const error = new Error(event.message || 'A Woof decoder worker failed.');
+        reject(error);
+        for (const request of pending.values()) request.reject(error);
+        pending.clear();
+      };
+      worker.postMessage({ type: 'init', buffer: buffer.slice(0) } satisfies WoofDecoderRequest);
+    })));
+  } catch {
+    for (const worker of workers) worker.terminate();
+    return null;
+  }
+  return {
+    async decode(hidden, frames, dim, context) {
+      // Ranges of at least 16 frames, so the 8-frame context stays small.
+      const ranges = Math.max(1, Math.min(workers.length, Math.floor(frames / 16)));
+      const step = Math.ceil(frames / ranges);
+      const parts: Promise<Float32Array>[] = [];
+      for (let start = 0; start < frames; start += step) {
+        const end = Math.min(frames, start + step);
+        const from = Math.max(0, start - context);
+        const slice = hidden.slice(from * dim, end * dim);
+        const id = ++nextId;
+        parts.push(new Promise((resolve, reject) => pending.set(id, { resolve, reject })));
+        workers[nextWorker].postMessage(
+          { type: 'range', id, hidden: slice, start: start - from, end: end - from } satisfies WoofDecoderRequest,
+          [slice.buffer],
+        );
+        nextWorker = (nextWorker + 1) % workers.length;
+      }
+      const samples = await Promise.all(parts);
+      const out = new Float32Array(samples.reduce((sum, part) => sum + part.length, 0));
+      let offset = 0;
+      for (const part of samples) {
+        out.set(part, offset);
+        offset += part.length;
+      }
+      return out;
+    },
+  };
+}
 
 const CACHE_NAME = 'localscribe-woof-v1';
 
@@ -100,16 +183,17 @@ async function handleLoad(id: number): Promise<void> {
   post({ id, type: 'progress', phase: 'prepare', loaded: 0, total: 0 });
   const buffer = await loadWeights(id);
   post({ id, type: 'progress', phase: 'prepare', loaded: buffer.byteLength, total: buffer.byteLength });
+  pool = await startDecoderPool(buffer);
   engine = WoofEngine.load(buffer);
   post({ id, type: 'loaded' });
 }
 
-function handleSynthesize(
+async function handleSynthesize(
   id: number,
   text: string,
   voice: string,
   seed: number,
-): void {
+): Promise<void> {
   if (!engine) throw new Error('Woof is not loaded yet.');
 
   const rng = new TorchRandn();
@@ -117,7 +201,8 @@ function handleSynthesize(
 
   const pieces = splitWoofText(text);
   const queue = pieces.length > 0 ? pieces : [text];
-  const chunks: Float32Array[] = [];
+  // Each piece is decoded in the pool while the next piece is generated here.
+  const chunks: Promise<Float32Array>[] = [];
 
   for (let index = 0; index < queue.length; index += 1) {
     const piece = queue[index];
@@ -131,15 +216,23 @@ function handleSynthesize(
       loaded: 0,
       total: 0,
     });
-    chunks.push(engine.synthesizePiece(piece, voice, rng));
+    if (!pool) {
+      chunks.push(Promise.resolve(engine.synthesizePiece(piece, voice, rng)));
+      continue;
+    }
+    const lat = engine.generateLatents(piece, voice, rng);
+    const frames = lat.length / engine.mean.length;
+    const hidden = engine.dec.hidden(lat, frames, engine.mean, engine.std);
+    chunks.push(pool.decode(hidden, frames, engine.dec.D, engine.dec.seanetContext));
   }
 
-  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const decoded = await Promise.all(chunks);
+  const length = decoded.reduce((sum, chunk) => sum + chunk.length, 0);
   if (length === 0) throw new Error('Woof returned empty audio.');
 
   const samples = new Float32Array(length);
   let offset = 0;
-  for (const chunk of chunks) {
+  for (const chunk of decoded) {
     samples.set(chunk, offset);
     offset += chunk.length;
   }
@@ -163,14 +256,12 @@ self.onmessage = (event: MessageEvent<WoofWorkerRequest>) => {
   }
 
   if (request.type === 'synthesize') {
-    try {
-      handleSynthesize(request.id, request.text, request.voice, request.seed ?? 0);
-    } catch (error) {
+    void handleSynthesize(request.id, request.text, request.voice, request.seed ?? 0).catch((error: unknown) => {
       post({
         id: request.id,
         type: 'error',
         message: error instanceof Error ? error.message : String(error),
       });
-    }
+    });
   }
 };

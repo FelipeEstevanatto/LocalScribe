@@ -1046,7 +1046,7 @@ export interface DecoderTree {
 	seanetStrides: number[];
 }
 
-class WoofDecoder {
+export class WoofDecoder {
 	readonly heads: number;
 	readonly headDim: number;
 	readonly window: number;
@@ -1364,7 +1364,8 @@ class WoofDecoder {
 		return cur;
 	}
 
-	decode(
+	/** Input projection and transformer: (frames, D) hidden states for the SEANet. */
+	hidden(
 		lat: Float32Array,
 		frames: number,
 		mean: Float32Array,
@@ -1383,9 +1384,63 @@ class WoofDecoder {
 			for (let i = 0; i < this.D; i++) h[t * this.D + i] += this.inpB[i];
 		}
 		this.transformer(h);
+		return h;
+	}
+
+	/** Output samples per hidden frame (the product of the SEANet strides). */
+	get samplesPerFrame(): number {
+		let up = 1;
+		for (const op of this.ops) if (op.kind === "convt") up *= op.stride;
+		return up;
+	}
+
+	/**
+	 * Hidden frames of left context the SEANet needs so that the samples of a
+	 * frame range are the same as when the whole utterance is decoded. Every
+	 * op is causal: a conv reads k-1 earlier rows, a residual block two convs'
+	 * worth, and a transposed conv (kernel 2*stride) the previous input row.
+	 */
+	get seanetContext(): number {
+		let rows = 0;
+		for (let i = this.ops.length - 1; i >= 0; i--) {
+			const op = this.ops[i];
+			if (op.kind === "conv") rows += op.k - 1;
+			else if (op.kind === "res") rows += op.a.k - 1 + op.b.k - 1;
+			else if (op.kind === "convt") rows = Math.ceil(rows / op.stride) + 1;
+		}
+		return rows;
+	}
+
+	/**
+	 * Samples for hidden frames [start, end), computed from that range plus its
+	 * left context. Each output value is summed in the same order as in a
+	 * whole-utterance pass, so the samples are identical; the ranges can be
+	 * decoded in parallel.
+	 */
+	seanetRange(h: Float32Array, start: number, end: number): Float32Array {
+		const from = Math.max(0, start - this.seanetContext);
+		const x = h.slice(from * this.D, end * this.D);
+		const out = this.runOps(x, end - from, this.ops);
+		const up = this.samplesPerFrame;
+		return out.slice((start - from) * up, (end - from) * up);
+	}
+
+	decode(
+		lat: Float32Array,
+		frames: number,
+		mean: Float32Array,
+		std: Float32Array,
+	): Float32Array {
+		const h = this.hidden(lat, frames, mean, std);
 		// The final SEANet conv has cout=1, so the output is flat samples.
 		return this.runOps(h, frames, this.ops);
 	}
+}
+
+/** Only the audio decoder, for decoder workers. */
+export function loadWoofDecoder(buffer: ArrayBuffer): WoofDecoder {
+	const { entries, tree, meta } = loadWoofNpz(buffer);
+	return new WoofDecoder(entries, buildDecoderTree(tree), meta);
 }
 
 // ---------------------------------------------------------------------------
@@ -1556,5 +1611,24 @@ export class WoofEngine {
 		);
 		const frames = lat.length / this.mean.length;
 		return this.dec.decode(lat, frames, this.mean, this.std);
+	}
+
+	/** Speech model only: the latents for one piece (frames x latent). */
+	generateLatents(
+		text: string,
+		voiceId: string,
+		rng: TorchRandn = this.rng,
+	): Float32Array {
+		const voice = this.voices[voiceId];
+		if (!voice) throw new Error(`Woof: unknown voice "${voiceId}"`);
+		return this.speech.generate(
+			voice,
+			encodeText(text),
+			this.maxFrames,
+			TEMP,
+			EOS_THRESHOLD,
+			MIN_SECONDS_PER_CHAR * (this.fps / 12.5),
+			rng,
+		);
 	}
 }
