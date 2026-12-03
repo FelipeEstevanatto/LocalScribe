@@ -255,6 +255,14 @@ Model download: https://huggingface.co/StemSplitio/htdemucs-onnx
   — MIT License
 Model weights are downloaded on demand and run in the browser.
 
+DeepFilterNet3 speech noise removal
+-----------------------------------
+Architecture and weights: Hendrik Schröter et al., MIT OR Apache-2.0
+Source: https://github.com/Rikorose/DeepFilterNet
+ONNX export (torchDF): https://github.com/grazder/DeepFilterNet
+Model download: https://huggingface.co/kimtos-labs/denoiser-dfn3
+Model weights are downloaded on demand and run in the browser.
+
 dizione (English phonemizer)
 ----------------------------
 Package: dizione by Muhammed Nazeem

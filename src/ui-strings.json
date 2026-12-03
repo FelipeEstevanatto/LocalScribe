@@ -1018,5 +1018,13 @@
   "Close other LocalScribe tabs to finish deleting history.",
   "Saved history could not be deleted. Turn history on and off to retry.",
   "This transcript could not be deleted.",
-  "Saved transcripts could not be deleted."
+  "Saved transcripts could not be deleted.",
+  "Repair speech",
+  "For voice recordings that are noisy or distorted by clipping. Runs on this device; AI noise removal downloads a 16 MB model on first use.",
+  "Fix clipping",
+  "AI noise removal",
+  "Noise removal strength",
+  "Full",
+  "Strong (up to 24 dB)",
+  "Gentle (up to 12 dB)"
 ]

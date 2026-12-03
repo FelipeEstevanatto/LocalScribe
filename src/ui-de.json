@@ -1018,5 +1018,13 @@
   "Schließen Sie die anderen LocalScribe-Tabs, um das Löschen des Verlaufs abzuschließen.",
   "Der gespeicherte Verlauf konnte nicht gelöscht werden. Schalten Sie den Verlauf ein und wieder aus, um es erneut zu versuchen.",
   "Dieses Transkript konnte nicht gelöscht werden.",
-  "Die gespeicherten Transkripte konnten nicht gelöscht werden."
+  "Die gespeicherten Transkripte konnten nicht gelöscht werden.",
+  "Sprache reparieren",
+  "Für Sprachaufnahmen mit Rauschen oder Übersteuerung. Läuft auf diesem Gerät; die KI-Rauschentfernung lädt beim ersten Mal ein 16-MB-Modell herunter.",
+  "Übersteuerung beheben",
+  "KI-Rauschentfernung",
+  "Stärke der Rauschentfernung",
+  "Voll",
+  "Stark (bis 24 dB)",
+  "Sanft (bis 12 dB)"
 ]

@@ -1,0 +1,245 @@
+/**
+ * Speech repair on this device: fix clipping (A-SPADE, no download), then
+ * remove noise with DeepFilterNet3 (16 MB, cached after the first use). Work
+ * is spread over a pool of workers; see speech-repair.ts for the pieces.
+ */
+import { abortError } from './errors';
+import type { PcmAudio } from './media-types';
+import {
+  DENOISE_CROSSFADE,
+  DENOISE_PREROLL,
+  DENOISE_RATE,
+  declipFrame,
+  findClipping,
+  joinChunks,
+  planDenoiseChunks,
+  type ChunkPlan,
+} from './speech-repair';
+import type { RepairWorkerRequest, RepairWorkerResponse } from './speech-repair-worker';
+import { fetchWithProgress } from './transfer';
+
+/** DeepFilterNet3 (MIT or Apache-2.0), torchDF streaming export, pinned to a revision. */
+export const DENOISE_MODEL = {
+  url: 'https://huggingface.co/kimtos-labs/denoiser-dfn3/resolve/888f33c41851d7168ae31c3637c323b9e2f3c2a4/denoiser_model.onnx',
+  bytes: 16_104_687,
+};
+const MODEL_CACHE = 'localscribe-deepfilternet3-v1';
+
+export type RepairProgress =
+  | { stage: 'download'; loaded: number; total: number }
+  | { stage: 'declip' | 'denoise'; fraction: number };
+
+export interface RepairOptions {
+  declip: boolean;
+  denoise: boolean;
+  /** Most the noise is turned down, in dB (100: as far as the model goes). */
+  attenuation: number;
+  /** Resample to 48 kHz for the denoiser (the studio uses FFmpeg). */
+  resample: (pcm: PcmAudio, rate: number) => Promise<PcmAudio>;
+}
+
+export interface RepairResult {
+  pcm: PcmAudio;
+  /** Share of samples that were clipped, 0 when declipping was off. */
+  clipped: number;
+}
+
+async function loadModel(signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
+  const { url, bytes: size } = DENOISE_MODEL;
+  const cache = typeof caches === 'undefined' ? null : await caches.open(MODEL_CACHE).catch(() => null);
+  const cached = await cache?.match(url);
+  if (cached) {
+    const bytes = await cached.arrayBuffer().catch(() => null);
+    if (bytes?.byteLength === size) return bytes;
+    await cache?.delete(url);
+  }
+  const bytes = await fetchWithProgress(url, onProgress, { signal, expectedBytes: size });
+  if (bytes.byteLength !== size) throw new Error('The noise removal model download was incomplete.');
+  await cache?.put(url, new Response(bytes)).catch(() => undefined);
+  return bytes;
+}
+
+interface Pool {
+  size: number;
+  run(request: RepairWorkerRequest, transfer: Transferable[], onProgress?: (done: number, total: number) => void): Promise<Float32Array | undefined>;
+  /** Send the same request to every worker (to load the model). */
+  each(make: () => RepairWorkerRequest): Promise<void>;
+  close(): void;
+}
+
+function createPool(size: number, signal: AbortSignal): Pool {
+  const workers = Array.from({ length: size }, () => new Worker(new URL('./speech-repair-worker.ts', import.meta.url), { type: 'module', name: 'speech-repair' }));
+  const idle = [...workers];
+  const waiting: ((worker: Worker) => void)[] = [];
+  const pending = new Map<number, { resolve: (samples?: Float32Array) => void; reject: (error: Error) => void; progress?: (done: number, total: number) => void }>();
+  let nextId = 0;
+  let failure: Error | null = null;
+  const fail = (error: Error) => {
+    failure ??= error;
+    for (const request of pending.values()) request.reject(error);
+    pending.clear();
+  };
+  for (const worker of workers) {
+    worker.onmessage = ({ data }: MessageEvent<RepairWorkerResponse>) => {
+      const request = pending.get(data.id);
+      if (!request) return;
+      if (data.type === 'progress') {
+        request.progress?.(data.done, data.total);
+        return;
+      }
+      pending.delete(data.id);
+      if (data.type === 'error') request.reject(new Error(data.message));
+      else request.resolve(data.samples);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      fail(new Error(event.message || 'A speech repair worker stopped.'));
+    };
+  }
+  const close = () => {
+    for (const worker of workers) worker.terminate();
+  };
+  signal.addEventListener('abort', () => {
+    close();
+    fail(abortError());
+  }, { once: true });
+
+  const send = (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
+    new Promise<Float32Array | undefined>((resolve, reject) => {
+      if (failure) {
+        reject(failure);
+        return;
+      }
+      pending.set(request.id, { resolve, reject, progress });
+      worker.postMessage(request, transfer);
+    });
+
+  return {
+    size,
+    async run(request, transfer, progress) {
+      const worker = idle.pop() ?? (await new Promise<Worker>((resolve) => waiting.push(resolve)));
+      try {
+        return await send(worker, { ...request, id: ++nextId }, transfer, progress);
+      } finally {
+        const next = waiting.shift();
+        if (next) next(worker);
+        else idle.push(worker);
+      }
+    },
+    async each(make) {
+      await Promise.all(workers.map((worker) => send(worker, { ...make(), id: ++nextId }, [])));
+    },
+    close,
+  };
+}
+
+function poolSize(): number {
+  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : 4;
+  return Math.max(1, Math.min(8, cores - 1));
+}
+
+async function declipChannels(pool: Pool, pcm: PcmAudio, onProgress: (fraction: number) => void): Promise<{ channels: Float32Array[]; clipped: number }> {
+  const frame = declipFrame(pcm.sampleRate);
+  // Small ranges, so busy (clipped) passages spread over the pool.
+  const span = Math.max(frame * 8, Math.round(pcm.sampleRate * 2));
+  let clippedSamples = 0;
+  const jobs: Promise<void>[] = [];
+  const channels: Float32Array[] = [];
+  let total = 0;
+  let done = 0;
+  for (const samples of pcm.channels) {
+    const levels = findClipping(samples);
+    // A few samples at the peak are normal: below 0.01%, leave the channel alone.
+    if (levels.count < Math.max(2, samples.length * 1e-4)) {
+      channels.push(samples);
+      continue;
+    }
+    clippedSamples += levels.count;
+    const out = new Float32Array(samples.length);
+    channels.push(out);
+    for (let from = 0; from < samples.length; from += span) {
+      const to = Math.min(samples.length, from + span);
+      const offset = Math.max(0, from - frame);
+      const input = samples.slice(offset, Math.min(samples.length, to + frame));
+      total += 1;
+      jobs.push(pool.run({ type: 'declip', id: 0, input, offset, length: samples.length, from, to, levels, frame }, [input.buffer]).then((result) => {
+        out.set(result!, from);
+        done += 1;
+        onProgress(done / total);
+      }));
+    }
+  }
+  await Promise.all(jobs);
+  // Rebuilt peaks rise above the clip level: scale down so they fit again.
+  let peak = 0;
+  for (const channel of channels) for (let i = 0; i < channel.length; i += 1) peak = Math.max(peak, Math.abs(channel[i]));
+  if (clippedSamples > 0 && peak > 1) {
+    const scale = 0.98 / peak;
+    for (let c = 0; c < channels.length; c += 1) {
+      if (channels[c] === pcm.channels[c]) channels[c] = channels[c].slice();
+      const channel = channels[c];
+      for (let i = 0; i < channel.length; i += 1) channel[i] *= scale;
+    }
+  }
+  const all = pcm.channels.reduce((sum, channel) => sum + channel.length, 0);
+  return { channels, clipped: all ? clippedSamples / all : 0 };
+}
+
+async function denoiseChannels(pool: Pool, channels: Float32Array[], attenuation: number, onProgress: (fraction: number) => void): Promise<Float32Array[]> {
+  const perChannel = Math.max(1, Math.floor(pool.size / channels.length));
+  const work = channels.map((samples) => {
+    const plans = planDenoiseChunks(samples.length, perChannel, DENOISE_RATE * 4, DENOISE_RATE * DENOISE_PREROLL, Math.round(DENOISE_RATE * DENOISE_CROSSFADE));
+    return { samples, plans };
+  });
+  const totals = work.flatMap(({ plans }) => plans.map((plan: ChunkPlan) => plan.inputEnd - plan.inputStart));
+  const all = totals.reduce((sum, value) => sum + value, 0) || 1;
+  const progress = totals.map(() => 0);
+  const report = () => onProgress(progress.reduce((sum, value) => sum + value, 0) / all);
+  let index = 0;
+  return Promise.all(work.map(async ({ samples, plans }) => {
+    const outputs = await Promise.all(plans.map((plan) => {
+      const slot = index++;
+      const input = samples.slice(plan.inputStart, plan.inputEnd);
+      return pool.run({ type: 'denoise', id: 0, input, plan, attenuation }, [input.buffer], (done, total) => {
+        progress[slot] = (done / total) * totals[slot];
+        report();
+      });
+    }));
+    return joinChunks(samples.length, plans, outputs as Float32Array[]);
+  }));
+}
+
+export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal: AbortSignal, onProgress: (progress: RepairProgress) => void): Promise<RepairResult> {
+  signal.throwIfAborted();
+  const model = options.denoise
+    ? loadModel(signal, (loaded, total) => onProgress({ stage: 'download', loaded, total: total || DENOISE_MODEL.bytes }))
+    : null;
+  model?.catch(() => undefined);
+  const local = new AbortController();
+  const stop = () => local.abort(signal.reason);
+  signal.addEventListener('abort', stop, { once: true });
+  const pool = createPool(poolSize(), local.signal);
+  try {
+    let current = pcm;
+    let clipped = 0;
+    if (options.declip) {
+      onProgress({ stage: 'declip', fraction: 0 });
+      const result = await declipChannels(pool, current, (fraction) => onProgress({ stage: 'declip', fraction }));
+      current = { ...current, channels: result.channels };
+      clipped = result.clipped;
+    }
+    if (model) {
+      const bytes = await model;
+      onProgress({ stage: 'denoise', fraction: 0 });
+      await pool.each(() => ({ type: 'load', id: 0, model: bytes }));
+      if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
+      signal.throwIfAborted();
+      const channels = await denoiseChannels(pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
+      current = { ...current, channels, frames: channels[0]?.length ?? 0 };
+    }
+    return { pcm: current, clipped };
+  } finally {
+    signal.removeEventListener('abort', stop);
+    pool.close();
+  }
+}

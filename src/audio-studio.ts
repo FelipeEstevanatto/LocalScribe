@@ -21,6 +21,8 @@ import {
 } from './audio-edit';
 import { canRenderFast, renderFastEdit, sliceFloatWav } from './audio-dsp';
 import { trimSilenceFile } from './audio-silence';
+import { readFloatWav, writeFloatWav } from './pcm-audio';
+import { repairSpeech, type RepairProgress } from './speech-repair-client';
 import { errorMessage, isAbortError } from './errors';
 import { tappedTempo, type MusicEstimate } from './music-analysis';
 import { runMusicTool, type MusicProgress } from './music-client';
@@ -289,6 +291,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const effectChecks = Array.from(root.querySelectorAll<HTMLInputElement>('[data-effect]'));
   const effectsApply = $<HTMLButtonElement>('effects-apply');
   const effectsReset = $<HTMLButtonElement>('effects-reset');
+  const repairDeclip = $<HTMLInputElement>('repair-declip');
+  const repairDenoise = $<HTMLInputElement>('repair-denoise');
+  const repairStrength = $<HTMLSelectElement>('repair-strength');
+  const repairButton = $<HTMLButtonElement>('repair');
 
   // Joiner
   const joinInput = $<HTMLInputElement>('join-input');
@@ -610,6 +616,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     pitchReset.disabled = !pitchPending();
     effectsApply.disabled = busy || !version || !effectsPending();
     effectsReset.disabled = !effectsPending();
+    repairButton.disabled = busy || !version || (!repairDeclip.checked && !repairDenoise.checked);
+    repairStrength.disabled = !repairDenoise.checked;
     const selection = wave.getSelection();
     cutApply.disabled = busy || !version || (!selection && !Number(fadeIn.value) && !Number(fadeOut.value));
     selPlay.disabled = !version || !selection;
@@ -1241,6 +1249,42 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       await addVersion(blob, 'Effects', signal);
       const peak = current()?.audio.peak ?? 0;
       say(peak > 1 ? 'Effects applied. Peaks go above 0 dBFS and may clip; try the peak limiter.' : 'Effects applied.', [downloadStep, { label: 'Transcribe it', run: () => toTranscribe.click() }]);
+    });
+  });
+
+  // Speech repair ------------------------------------------------------------
+  for (const control of [repairDeclip, repairDenoise]) control.addEventListener('change', update);
+  function repairProgress(update: RepairProgress): void {
+    if (update.stage === 'download') progress.bytes('Downloading the noise removal model', update.loaded, update.total, 'First use only · cached afterwards');
+    else if (update.stage === 'declip') progress.work('Fixing clipping', update.fraction, 'Runs on this device');
+    else progress.work('Removing noise', update.fraction, 'AI noise removal runs on this device');
+  }
+  repairButton.addEventListener('click', () => {
+    const version = current();
+    if (!version) return;
+    const declip = repairDeclip.checked;
+    const denoiseAi = repairDenoise.checked;
+    void run('Repairing speech…', async (signal) => {
+      const pcm = await readFloatWav(version.blob);
+      const result = await repairSpeech(pcm, {
+        declip,
+        denoise: denoiseAi,
+        attenuation: Number(repairStrength.value) || 100,
+        resample: async (source, rate) => {
+          const wav = writeFloatWav(source.channels, source.sampleRate);
+          return readFloatWav(await prepareEditorAudio(ffmpeg, wav, job(signal, 'Resampling to 48 kHz'), ['-ar', String(rate)]));
+        },
+      }, signal, repairProgress);
+      progress.show('Writing the result…');
+      await addVersion(writeFloatWav(result.pcm.channels, result.pcm.sampleRate), 'Repaired', signal);
+      const notes: string[] = [];
+      if (declip) {
+        notes.push(result.clipped > 0
+          ? `Rebuilt ${(result.clipped * 100).toFixed(result.clipped < 0.001 ? 3 : 2)}% clipped samples.`
+          : 'No clipping found.');
+      }
+      if (denoiseAi) notes.push('Removed background noise.');
+      say(`Speech repaired. ${notes.join(' ')} Undo with Ctrl+Z.`, [downloadStep, { label: 'Transcribe it', run: () => toTranscribe.click() }]);
     });
   });
 

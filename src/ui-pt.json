@@ -1018,5 +1018,13 @@
   "Feche as outras abas do LocalScribe para concluir a exclusão do histórico.",
   "Não foi possível excluir o histórico salvo. Ative e desative o histórico para tentar novamente.",
   "Não foi possível excluir esta transcrição.",
-  "Não foi possível excluir as transcrições salvas."
+  "Não foi possível excluir as transcrições salvas.",
+  "Reparar fala",
+  "Para gravações de voz com ruído ou distorcidas por clipping. Roda neste dispositivo; a remoção de ruído com IA baixa um modelo de 16 MB no primeiro uso.",
+  "Corrigir clipping",
+  "Remoção de ruído com IA",
+  "Intensidade da remoção de ruído",
+  "Total",
+  "Forte (até 24 dB)",
+  "Suave (até 12 dB)"
 ]

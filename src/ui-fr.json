@@ -1018,5 +1018,13 @@
   "Fermez les autres onglets LocalScribe pour terminer la suppression de l’historique.",
   "Impossible de supprimer l’historique enregistré. Activez puis désactivez l’historique pour réessayer.",
   "Impossible de supprimer cette transcription.",
-  "Impossible de supprimer les transcriptions enregistrées."
+  "Impossible de supprimer les transcriptions enregistrées.",
+  "Réparer la voix",
+  "Pour les enregistrements vocaux bruités ou distordus par l'écrêtage. S'exécute sur cet appareil ; la réduction de bruit par IA télécharge un modèle de 16 Mo à la première utilisation.",
+  "Corriger l'écrêtage",
+  "Réduction de bruit par IA",
+  "Intensité de la réduction de bruit",
+  "Maximale",
+  "Forte (jusqu'à 24 dB)",
+  "Douce (jusqu'à 12 dB)"
 ]

@@ -1018,5 +1018,13 @@
   "Cierra las demás pestañas de LocalScribe para terminar de eliminar el historial.",
   "No se pudo eliminar el historial guardado. Actívalo y desactívalo para volver a intentarlo.",
   "No se pudo eliminar esta transcripción.",
-  "No se pudieron eliminar las transcripciones guardadas."
+  "No se pudieron eliminar las transcripciones guardadas.",
+  "Reparar voz",
+  "Para grabaciones de voz con ruido o distorsionadas por saturación. Se ejecuta en este dispositivo; la eliminación de ruido con IA descarga un modelo de 16 MB la primera vez.",
+  "Corregir saturación",
+  "Eliminación de ruido con IA",
+  "Intensidad de la eliminación de ruido",
+  "Total",
+  "Fuerte (hasta 24 dB)",
+  "Suave (hasta 12 dB)"
 ]

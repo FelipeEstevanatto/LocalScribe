@@ -400,6 +400,8 @@ Open an audio or video file, join an ordered list of files, or record from your 
 
 HTDemucs splits a track into vocals and accompaniment or into four stems. Preview and save stems individually, adjust their gains for a remix, or open the instrumental as backing for karaoke. Karaoke combines the accompaniment and recorded voice with adjustable level, pitch, and timing. HTDemucs defaults to the 166 MB "standard" download, which stores the weights at FP16 and still runs inference in FP32. The 316 MB FP32 weights are available as "full precision". Either variant can be cached before opening a file. Audio processing takes place in the browser.
 
+**Repair speech** (in Effects) fixes clipped peaks with A-SPADE, a sparse-spectrum declipper that needs no model, then removes background noise with DeepFilterNet3 (16 MB, MIT or Apache-2.0, cached after the first use). Both run in a pool of workers: noise removal takes about 0.1x the audio's length on a 16-thread CPU. Heavy distortion cannot be fully undone.
+
 
 The download button uses the selected extension (`tiny-voca.mp3`, `kokoro.flac`, and so on), and the player previews the encoded file rather than a hidden WAV.
 

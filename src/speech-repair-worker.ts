@@ -1,0 +1,82 @@
+/**
+ * One speech repair worker: declips sample ranges, or runs DeepFilterNet3 over
+ * a chunk. The client runs several of these in parallel; each holds its own
+ * single-threaded ONNX session, since one model step is too small to split.
+ */
+import { getOrt, type OrtModule } from './ort-runtime';
+import {
+  DENOISE_HOP,
+  DENOISE_STATE_SIZE,
+  declipRange,
+  denoiseChunk,
+  type ChunkPlan,
+  type ClipLevels,
+} from './speech-repair';
+
+export type RepairWorkerRequest =
+  | { type: 'declip'; id: number; input: Float32Array; offset: number; length: number; from: number; to: number; levels: ClipLevels; frame: number }
+  | { type: 'load'; id: number; model: ArrayBuffer }
+  | { type: 'denoise'; id: number; input: Float32Array; plan: ChunkPlan; attenuation: number };
+
+export type RepairWorkerResponse =
+  | { type: 'progress'; id: number; done: number; total: number }
+  | { type: 'result'; id: number; samples?: Float32Array }
+  | { type: 'error'; id: number; message: string };
+
+type Session = Awaited<ReturnType<OrtModule['InferenceSession']['create']>>;
+
+const scope = self as unknown as {
+  postMessage: (message: RepairWorkerResponse, transfer?: Transferable[]) => void;
+  onmessage: ((event: MessageEvent<RepairWorkerRequest>) => void) | null;
+};
+
+let model: { ort: OrtModule; session: Session } | null = null;
+
+async function load(bytes: ArrayBuffer): Promise<void> {
+  const ort = await getOrt('wasm');
+  ort.env.wasm.numThreads = 1;
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+  model = { ort, session };
+}
+
+async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenuation: number): Promise<Float32Array> {
+  if (!model) throw new Error('The noise removal model is not loaded.');
+  const { ort, session } = model;
+  let states: InstanceType<OrtModule['Tensor']> = new ort.Tensor('float32', new Float32Array(DENOISE_STATE_SIZE), [DENOISE_STATE_SIZE]);
+  const limit = new ort.Tensor('float32', new Float32Array([attenuation]), []);
+  try {
+    return await denoiseChunk(input, plan, async (frame) => {
+      const feeds = { input_frame: new ort.Tensor('float32', frame, [DENOISE_HOP]), states, atten_lim_db: limit };
+      const result = await session.run(feeds);
+      states.dispose();
+      states = result.new_states;
+      result.lsnr?.dispose();
+      const output = result.enhanced_audio_frame;
+      const samples = (output.data as Float32Array).slice();
+      output.dispose();
+      return samples;
+    }, (done, total) => scope.postMessage({ type: 'progress', id, done, total }));
+  } finally {
+    states.dispose();
+  }
+}
+
+scope.onmessage = (event) => {
+  const request = event.data;
+  void (async () => {
+    try {
+      if (request.type === 'load') {
+        await load(request.model);
+        scope.postMessage({ type: 'result', id: request.id });
+      } else if (request.type === 'declip') {
+        const samples = declipRange(request.input, request.offset, request.length, request.from, request.to, request.levels, { frame: request.frame });
+        scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);
+      } else {
+        const samples = await denoise(request.id, request.input, request.plan, request.attenuation);
+        scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);
+      }
+    } catch (error) {
+      scope.postMessage({ type: 'error', id: request.id, message: error instanceof Error ? error.message : String(error) });
+    }
+  })();
+};
