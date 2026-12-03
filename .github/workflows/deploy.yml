@@ -45,6 +45,15 @@ jobs:
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
 
+      - name: Install Chromium for the smoke test
+        run: bunx playwright install --with-deps chromium
+
+      - name: Smoke test the built site
+        run: |
+          bun run preview --port 4174 --strictPort &
+          for attempt in $(seq 1 30); do curl -sf http://localhost:4174/ > /dev/null && break; sleep 1; done
+          bun run smoke
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

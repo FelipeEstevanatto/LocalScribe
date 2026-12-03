@@ -17,7 +17,8 @@
     "bench:media": "bun bench/media-gaps.mjs",
     "bench:seo": "bun bench/seo-audit.mjs",
     "bench:load": "bun bench/load.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke": "bun scripts/smoke.mjs"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
