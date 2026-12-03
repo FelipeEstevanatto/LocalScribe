@@ -1007,5 +1007,10 @@
   "Pesquisa",
   "Phonon-2 (descontinuado)",
   "Selecionar Phonon-2.5",
-  "Selecionar Qwen3-ASR 1.7B (prévia)"
+  "Selecionar Qwen3-ASR 1.7B (prévia)",
+  "Excluindo o histórico salvo…",
+  "Feche as outras abas do LocalScribe para concluir a exclusão do histórico.",
+  "Não foi possível excluir o histórico salvo. Ative e desative o histórico para tentar novamente.",
+  "Não foi possível excluir esta transcrição.",
+  "Não foi possível excluir as transcrições salvas."
 ]

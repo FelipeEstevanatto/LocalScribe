@@ -44,8 +44,7 @@ import { renderEngineStorage, setupOpenMenu, setupShortcutSheet, showTipFor } fr
 import { sharedFfmpeg } from './audio-ffmpeg';
 import { SAMPLE_TRANSCRIPT, wordErrorRate } from './benchmark';
 import { openWaveSource, planWaveChunks, summarizeWave, type WaveSource } from './wave-source';
-import type { WordTiming } from './transformers-asr';
-import { buildExport, EXPORT_FORMATS, realignSegments, type ExportFormat } from './exports';
+import { buildExport, EXPORT_FORMATS, realignSegments, realignSpeakerSegments, type ExportFormat, type ExportSegment } from './exports';
 import { modelFit, modelNeedsWebGpu, prefersCompactModel, readDeviceProfile, type DeviceProfile } from './capabilities';
 import { JOB_PRESETS, type JobPreset } from './presets';
 import { MicrophoneRecorder } from './recorder';
@@ -458,12 +457,8 @@ const VIEW_META: Record<
 let currentView: AppView = 'home';
 let initialView: AppView = 'home';
 
-interface TranscriptSegment {
-  start: number;
-  end: number;
-  text: string;
+interface TranscriptSegment extends ExportSegment {
   partial: boolean;
-  words?: WordTiming[];
 }
 
 interface ExportMeta {
@@ -2766,6 +2761,7 @@ function renderHistoryControls(): void {
 }
 
 async function refreshHistory(): Promise<void> {
+  if (els.historyEnabled.disabled) return;
   if (!isHistoryEnabled()) {
     renderHistoryControls();
     return;
@@ -2822,10 +2818,24 @@ async function toggleHistory(enabled: boolean): Promise<void> {
   els.historyClear.disabled = !enabled;
 
   if (!enabled) {
-    await deleteHistoryDatabase().catch(() => undefined);
-    els.historyList.innerHTML =
-      '<p class="rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-slate-400">History is off. Nothing is saved.</p>';
-    showToast('History deleted from this device.');
+    lastHistoryEntry = null;
+    els.historyEnabled.disabled = true;
+    els.historyList.textContent = translateUi('Deleting saved history…');
+    try {
+      await deleteHistoryDatabase(() => {
+        const message = 'Close other LocalScribe tabs to finish deleting history.';
+        els.historyList.textContent = translateUi(message);
+        showToast(message);
+      });
+      renderHistoryControls();
+      showToast('History deleted from this device.');
+    } catch {
+      const message = 'Saved history could not be deleted. Turn history on and off to retry.';
+      els.historyList.textContent = translateUi(message);
+      showToast(message);
+    } finally {
+      els.historyEnabled.disabled = false;
+    }
     return;
   }
 
@@ -2862,6 +2872,7 @@ function persistTranscript(text: string): void {
 async function openHistoryEntry(id: string): Promise<void> {
   if (state.busy !== 'idle') return;
 
+  await flushHistoryEdit();
   const entry = await getHistory(id);
   if (!entry) {
     showToast('That history entry is gone.');
@@ -2870,12 +2881,10 @@ async function openHistoryEntry(id: string): Promise<void> {
   }
 
   resetAudio();
+  resetTranscript();
   state.segments = entry.segments.map((segment) => ({
-    start: segment.start,
-    end: segment.end,
-    text: segment.text,
+    ...segment,
     partial: false,
-    words: segment.words,
   }));
   state.exportMeta = {
     duration: entry.duration,
@@ -2900,8 +2909,13 @@ async function openHistoryEntry(id: string): Promise<void> {
 }
 
 async function removeHistoryEntry(id: string): Promise<void> {
-  await deleteHistory(id).catch(() => undefined);
-  await refreshHistory();
+  try {
+    await deleteHistory(id);
+    if (lastHistoryEntry?.id === id) lastHistoryEntry = null;
+    await refreshHistory();
+  } catch {
+    showToast('This transcript could not be deleted.');
+  }
 }
 
 async function clearAllHistory(): Promise<void> {
@@ -2910,9 +2924,14 @@ async function clearAllHistory(): Promise<void> {
   );
   if (!confirmed) return;
 
-  await clearHistory().catch(() => undefined);
-  await refreshHistory();
-  showToast('Saved transcripts deleted.');
+  try {
+    await clearHistory();
+    lastHistoryEntry = null;
+    await refreshHistory();
+    showToast('Saved transcripts deleted.');
+  } catch {
+    showToast('Saved transcripts could not be deleted.');
+  }
 }
 
 function showRunStats(stats: RunStats, modelName: string): void {
@@ -4341,11 +4360,21 @@ function renameSpeaker(index: number, chip: HTMLElement): void {
   chip.replaceWith(input);
   input.focus();
   input.select();
+  let committed = false;
   const commit = (save: boolean) => {
+    if (committed) return;
+    committed = true;
     if (save) {
+      const previous = speakerName(index);
       const name = input.value.trim().slice(0, 40);
+      const edited = speakerLines && realignSpeakerSegments(speakerExportSegments(), els.transcript.value);
       speakerNames[index] = name;
-      if (speakerLines) els.transcript.value = speakerText(speakerLines);
+      if (speakerLines && edited) {
+        els.transcript.value = els.transcript.value.split(/(\r?\n)/).map((line) =>
+          line.startsWith(`${previous}:`) ? `${speakerName(index)}:${line.slice(previous.length + 1)}` : line,
+        ).join('');
+        speakerLines = speakerLines.map((line, i) => ({ ...line, text: edited[i].text }));
+      }
       updateCounts();
       persistSpeakers();
     }
@@ -4359,32 +4388,40 @@ function renameSpeaker(index: number, chip: HTMLElement): void {
 }
 
 let historyEditTimer = 0;
+let pendingHistoryEdit: HistoryEntry | null = null;
 
 /** Save manual transcript edits to the matching history entry, debounced. */
 function scheduleHistoryEditSave(): void {
   window.clearTimeout(historyEditTimer);
-  if (!lastHistoryEntry || !isHistoryEnabled() || speakerLines) return;
-  historyEditTimer = window.setTimeout(() => {
-    const entry = lastHistoryEntry;
-    if (!entry || !isHistoryEnabled()) return;
-    entry.text = els.transcript.value;
-    entry.segments = realignSegments(entry.segments, entry.text).map((segment) => ({
-      start: segment.start,
-      end: segment.end,
-      text: segment.text,
-      words: segment.words,
-    }));
-    void saveHistory(entry).then(refreshHistory).catch(() => undefined);
-  }, 800);
+  pendingHistoryEdit = isHistoryEnabled() ? lastHistoryEntry : null;
+  if (pendingHistoryEdit) historyEditTimer = window.setTimeout(() => void flushHistoryEdit(), 800);
+}
+
+function flushHistoryEdit(): Promise<void> | undefined {
+  window.clearTimeout(historyEditTimer);
+  const entry = pendingHistoryEdit;
+  pendingHistoryEdit = null;
+  if (!entry || entry !== lastHistoryEntry || !isHistoryEnabled()) return;
+  entry.text = els.transcript.value;
+  entry.segments = speakerLines || entry.segments.some((segment) => segment.speaker)
+    ? realignSpeakerSegments(speakerLines ? speakerExportSegments() : entry.segments, entry.text)
+    : realignSegments(entry.segments, entry.text);
+  return saveHistory(entry).then(refreshHistory).catch(() => undefined);
+}
+
+function speakerExportSegments(): ExportSegment[] {
+  return (speakerLines ?? []).map((line) => ({
+    start: line.start, end: line.end, text: line.text, speaker: speakerName(line.speaker),
+  }));
 }
 
 /** Update the history entry of this transcript with the speaker turns. */
 function persistSpeakers(): void {
   if (!speakerLines || !lastHistoryEntry || !isHistoryEnabled()) return;
+  window.clearTimeout(historyEditTimer);
+  pendingHistoryEdit = null;
   lastHistoryEntry.text = els.transcript.value;
-  lastHistoryEntry.segments = speakerLines.map((line) => ({
-    start: line.start, end: line.end, text: line.text, speaker: speakerName(line.speaker),
-  }));
+  lastHistoryEntry.segments = realignSpeakerSegments(speakerExportSegments(), lastHistoryEntry.text);
   void saveHistory(lastHistoryEntry).then(refreshHistory).catch(() => undefined);
 }
 
@@ -6302,9 +6339,11 @@ function setBusy(next: BusyState): void {
 }
 
 function resetTranscript(): void {
+  void flushHistoryEdit();
   els.transcript.value = '';
   state.segments = [];
   speakerLines = null;
+  lastHistoryEntry = null;
   els.speakersStatus.classList.add('hidden');
   state.exportMeta = null;
   els.runStats.classList.add('hidden');
@@ -6366,11 +6405,11 @@ function downloadTranscript(): void {
 
   const format = (els.exportFormat.value as ExportFormat) || 'txt';
   const meta = currentExportMeta();
+  const savedSpeakers = state.segments.some((segment) => segment.speaker) ? state.segments : null;
+  const speakers = speakerLines ? speakerExportSegments() : savedSpeakers;
   const file = buildExport(format, {
     text,
-    segments: speakerLines
-      ? speakerLines.map((line) => ({ start: line.start, end: line.end, text: line.text, speaker: speakerName(line.speaker) }))
-      : realignSegments(state.segments, text),
+    segments: speakers ? realignSpeakerSegments(speakers, text) : realignSegments(state.segments, text),
     duration: meta.duration,
     fileName: meta.fileName,
     modelName: meta.modelName,

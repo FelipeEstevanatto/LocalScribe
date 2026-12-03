@@ -29,6 +29,7 @@ export interface HistoryEntry {
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let deletion: Promise<void> | null = null;
 
 export function isHistoryEnabled(): boolean {
   try {
@@ -46,14 +47,12 @@ export function setHistoryEnabled(enabled: boolean): void {
   }
 }
 
-function openDb(): Promise<IDBDatabase> {
+async function openDb(): Promise<IDBDatabase> {
+  if (deletion) await deletion;
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') {
-        reject(new Error('IndexedDB is not available in this browser.'));
-        return;
-      }
-
+    if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is not available in this browser.');
+    let blocked = false;
+    const pending = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
       request.onupgradeneeded = () => {
@@ -72,13 +71,30 @@ function openDb(): Promise<IDBDatabase> {
 
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => db.close();
+        if (blocked || dbPromise !== pending) {
+          db.close();
+          if (!blocked) reject(new Error('History storage closed during setup.'));
+          return;
+        }
+        db.onclose = forgetConnection;
+        db.onversionchange = () => {
+          forgetConnection();
+          db.close();
+        };
         resolve(db);
       };
 
       request.onerror = () => reject(request.error ?? new Error('Could not open history storage.'));
-      request.onblocked = () => reject(new Error('History storage is blocked by another tab.'));
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error('History storage is blocked by another tab.'));
+      };
     });
+    function forgetConnection(): void {
+      if (dbPromise === pending) dbPromise = null;
+    }
+    dbPromise = pending;
+    void pending.catch(forgetConnection);
   }
 
   return dbPromise;
@@ -173,27 +189,24 @@ export async function clearHistory(): Promise<void> {
   await transactionDone(transaction);
 }
 
-export async function deleteHistoryDatabase(): Promise<void> {
-  if (dbPromise) {
-    try {
-      const db = await dbPromise;
-      db.close();
-    } catch {
-      // Ignore a failed open.
-    }
-    dbPromise = null;
-  }
-
-  await new Promise<void>((resolve, reject) => {
+export function deleteHistoryDatabase(onBlocked?: () => void): Promise<void> {
+  if (deletion) return deletion;
+  const connection = dbPromise;
+  dbPromise = null;
+  deletion = (async () => {
+    const db = await connection?.catch(() => null);
+    db?.close();
     if (typeof indexedDB === 'undefined') {
-      resolve();
       return;
     }
-    const request = indexedDB.deleteDatabase(DB_NAME);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('Could not delete history.'));
-    request.onblocked = () => resolve();
-  });
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(DB_NAME);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('Could not delete history.'));
+      request.onblocked = () => onBlocked?.();
+    });
+  })().finally(() => { deletion = null; });
+  return deletion;
 }
 
 export function newHistoryId(): string {

@@ -1007,5 +1007,10 @@
   "Recherche",
   "Phonon-2 (retiré)",
   "Sélectionner Phonon-2.5",
-  "Sélectionner Qwen3-ASR 1.7B (aperçu)"
+  "Sélectionner Qwen3-ASR 1.7B (aperçu)",
+  "Suppression de l’historique enregistré…",
+  "Fermez les autres onglets LocalScribe pour terminer la suppression de l’historique.",
+  "Impossible de supprimer l’historique enregistré. Activez puis désactivez l’historique pour réessayer.",
+  "Impossible de supprimer cette transcription.",
+  "Impossible de supprimer les transcriptions enregistrées."
 ]

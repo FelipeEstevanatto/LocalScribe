@@ -1007,5 +1007,10 @@
   "Research",
   "Phonon-2 (retired)",
   "Select Phonon-2.5",
-  "Select Qwen3-ASR 1.7B Preview"
+  "Select Qwen3-ASR 1.7B Preview",
+  "Deleting saved history…",
+  "Close other LocalScribe tabs to finish deleting history.",
+  "Saved history could not be deleted. Turn history on and off to retry.",
+  "This transcript could not be deleted.",
+  "Saved transcripts could not be deleted."
 ]

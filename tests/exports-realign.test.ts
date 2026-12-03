@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildExport, csvCell, realignSegments } from '../src/exports';
+import { buildExport, csvCell, realignSegments, realignSpeakerSegments } from '../src/exports';
 
 const segments = [
   { start: 0, end: 2, text: 'hello there world' },
@@ -33,6 +33,19 @@ describe('realignSegments', () => {
     expect(srt).toContain('second chapter here');
     expect(srt).not.toContain('second part here');
   });
+});
+
+test('speaker editing preserves cue times, names and unaffected word timings', () => {
+  const words = [{ text: 'yes', start: 2, end: 3 }];
+  const turns = [
+    { start: 0, end: 2, speaker: 'Alex', text: 'Old dialogue' },
+    { start: 2, end: 4, speaker: 'Dr: Lee', text: 'yes', words },
+  ];
+  const edited = realignSpeakerSegments(turns, 'Alex: New dialogue: keep this colon\n\nDr: Lee: yes');
+  expect(edited).toEqual([{ ...turns[0], text: 'New dialogue: keep this colon' }, turns[1]]);
+  expect(realignSpeakerSegments(turns, 'Dr: Lee: yes').map(({ text }) => text)).toEqual(['', 'yes']);
+  expect(realignSpeakerSegments(turns, 'Dr: Lee: replaced entirely').map(({ text }) => text))
+    .toEqual(['', 'replaced entirely']);
 });
 
 describe('export escaping', () => {

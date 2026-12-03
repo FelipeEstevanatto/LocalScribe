@@ -1007,5 +1007,10 @@
   "Investigación",
   "Phonon-2 (retirado)",
   "Seleccionar Phonon-2.5",
-  "Seleccionar Qwen3-ASR 1.7B (vista previa)"
+  "Seleccionar Qwen3-ASR 1.7B (vista previa)",
+  "Eliminando el historial guardado…",
+  "Cierra las demás pestañas de LocalScribe para terminar de eliminar el historial.",
+  "No se pudo eliminar el historial guardado. Actívalo y desactívalo para volver a intentarlo.",
+  "No se pudo eliminar esta transcripción.",
+  "No se pudieron eliminar las transcripciones guardadas."
 ]

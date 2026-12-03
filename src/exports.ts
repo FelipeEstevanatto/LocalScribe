@@ -159,6 +159,41 @@ export function realignSegments(
   });
 }
 
+export function realignSpeakerSegments(
+  segments: ReadonlyArray<ExportSegment>,
+  editedText: string,
+): ExportSegment[] {
+  const paragraphs = editedText.trim().split(/\r?\n[\t ]*\r?\n/);
+  if (paragraphs.length === segments.length && paragraphs.every(
+    (paragraph, index) => segments[index].speaker && paragraph.trimStart().startsWith(`${segments[index].speaker}: `),
+  )) {
+    return segments.map((segment, index) => {
+      const text = paragraphs[index].trimStart().slice(segment.speaker!.length + 2).trim();
+      return text === segment.text ? { ...segment } : { ...segment, text, words: undefined };
+    });
+  }
+
+  // Make labels a single alignment token so a rewritten turn stays anchored
+  // to its speaker even when surrounding turns were removed.
+  const labels = [...new Set(segments.flatMap((segment) => segment.speaker ? [`${segment.speaker}:`] : []))]
+    .sort((a, b) => b.length - a.length);
+  const tokens = new Map(labels.map((label, index) => [label, `\u0000${index}`]));
+  const anchored = paragraphs.map((paragraph) => {
+    const text = paragraph.trimStart();
+    const label = labels.find((candidate) => text.startsWith(candidate));
+    return label ? `${tokens.get(label)} ${text.slice(label.length)}` : paragraph;
+  });
+  if (anchored.every((text, index) => text === paragraphs[index])) return realignSegments(segments, editedText);
+  const originals = segments.map((segment) => ({
+    ...segment, text: segment.speaker ? `${tokens.get(`${segment.speaker}:`)} ${segment.text}` : segment.text,
+  }));
+  return realignSegments(originals, anchored.join(' ')).map((segment, index) => {
+    const text = segment.text.replace(/(?:^|\s)\u0000\d+(?=\s|$)/g, '').trim();
+    const original = segments[index];
+    return text === original.text ? { ...original } : { ...original, text, words: undefined };
+  });
+}
+
 function timedSegments(input: ExportInput): ExportSegment[] {
   const segments = input.segments
     .filter((segment) => segment.text.trim().length > 0)
