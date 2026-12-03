@@ -914,20 +914,48 @@ function registerServiceWorker(): void {
   navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
   navigator.serviceWorker.addEventListener('controllerchange', updateOfflineBadge);
 
+  // Static hosts cannot send COOP/COEP directly; the worker adds them from the
+  // next navigation. Without them the first visit has no SharedArrayBuffer, so
+  // FFmpeg, ONNX Runtime and the AVIF encoder run on one thread (a 1 MP AVIF:
+  // about 7.8 s against 3 s). The first visit therefore reloads once when the
+  // worker is ready, but only before the person has done anything on the page
+  // and while the tab is visible; otherwise the badge says to reload.
+  let interacted = false;
+  const markInteraction = (): void => {
+    interacted = true;
+  };
+  const interactionEvents = ['pointerdown', 'keydown', 'dragenter', 'drop', 'wheel', 'touchstart'] as const;
+  for (const name of interactionEvents) window.addEventListener(name, markInteraction, { capture: true, passive: true, once: true });
+  const firstVisit = !navigator.serviceWorker.controller;
+
   navigator.serviceWorker
     .register(script, { scope })
     .then(() => navigator.serviceWorker.ready)
     .then(() => {
       updateOfflineBadge();
-      // Static hosts cannot send COOP/COEP directly. The worker adds them on
-      // the next navigation instead of reloading the first visit, so a cold
-      // load never pays for a second document request. The badge explains how
-      // to get multithreaded WASM immediately.
-      if (!window.crossOriginIsolated) {
-        els.offlineBadge.title = 'Reload once to enable multithreaded processing.';
+      if (window.crossOriginIsolated) return;
+      let tried = false;
+      try {
+        tried = sessionStorage.getItem('localscribe.isolationReload') === '1';
+      } catch {
+        tried = true;
       }
+      if (firstVisit && !tried && !interacted && document.visibilityState === 'visible') {
+        try {
+          sessionStorage.setItem('localscribe.isolationReload', '1');
+        } catch {
+          // No session storage: never reload, so a reload loop cannot happen.
+          return;
+        }
+        location.reload();
+        return;
+      }
+      els.offlineBadge.title = 'Reload once to enable multithreaded processing.';
     })
-    .catch(() => undefined);
+    .catch(() => undefined)
+    .finally(() => {
+      for (const name of interactionEvents) window.removeEventListener(name, markInteraction, { capture: true });
+    });
 }
 
 function updateOfflineBadge(): void {
