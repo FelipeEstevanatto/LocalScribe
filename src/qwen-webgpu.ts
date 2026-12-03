@@ -31,6 +31,7 @@ export class QwenWebGpu {
     private readonly tokenizer: QwenTokenizer,
     config: ConstructorParameters<typeof WhisperFeatureExtractor>[0],
     language: string,
+    private readonly languageOptions?: readonly string[],
   ) {
     this.extractor = new WhisperFeatureExtractor(config);
     this.prompt = qwenPrompt(tokenizer, language);
@@ -66,7 +67,7 @@ export class QwenWebGpu {
 
     const maxTokens = Math.min(512, Math.ceil(24 + (samples.length / 16_000) * 10));
     const tokens = await this.decode(promptEmbeddings, maxTokens, options);
-    const text = cleanQwenTranscript(this.tokenizer.decode(tokens));
+    const text = cleanQwenTranscript(this.tokenizer.decode(tokens), this.languageOptions);
     options.onProgress?.({ framesDone: maxTokens, framesTotal: maxTokens });
     options.onPartial?.(text);
     return { text, tokenCount: tokens.length, frames: audioTokens };
@@ -130,7 +131,7 @@ export class QwenWebGpu {
         if (now - lastPartialTime >= 80) {
           lastPartialTime = now;
           options.onProgress?.({ framesDone: tokens.length, framesTotal: maxTokens });
-          options.onPartial?.(cleanQwenTranscript(this.tokenizer.decode(tokens)));
+          options.onPartial?.(cleanQwenTranscript(this.tokenizer.decode(tokens), this.languageOptions));
         }
         if (tokens.length === maxTokens) break;
         embeddings = await this.embed([token]);

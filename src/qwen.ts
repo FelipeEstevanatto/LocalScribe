@@ -309,28 +309,19 @@ export function qwenPrompt(tokenizer: QwenTokenizer, language: string): {
  * sometimes emits `<asr_text>` as a literal token. Strip only that leading
  * scaffold so ordinary transcripts are untouched.
  */
-export function cleanQwenTranscript(text: string): string {
-  let result = text.trim();
-  const marker = result.indexOf('<asr_text>');
-  let strippedLanguageScaffold = false;
-
-  if (marker >= 0) {
-    const prefix = result.slice(0, marker);
-    const suffix = result.slice(marker + '<asr_text>'.length);
-    strippedLanguageScaffold = /^\s*language\b/i.test(prefix);
-    result = strippedLanguageScaffold ? suffix : result;
-    result = result.replaceAll('<asr_text>', '');
+export function cleanQwenTranscript(text: string, languages: readonly string[] = []): string {
+  const result = text.trim();
+  const header = /^language\s+/i.exec(result);
+  if (header) {
+    const afterHeader = result.slice(header[0].length);
+    for (const language of languages) {
+      if (!afterHeader.toLowerCase().startsWith(language.toLowerCase())) continue;
+      const tail = afterHeader.slice(language.length);
+      const separator = /^\s*(?:<asr_text>|[.!?:。！？：]|$)/u.exec(tail);
+      if (separator) return tail.slice(separator[0].length).replaceAll('<asr_text>', '').trim();
+    }
   }
-
-  // Rumble emits the language tag as plain text (`language English.`) rather
-  // than an `<asr_text>` separator. Do not apply this a second time when the
-  // separator already identified the scaffold, or a transcript that genuinely
-  // starts with the word "language" could lose its first words.
-  if (!strippedLanguageScaffold) {
-    result = result.replace(/^\s*language\s+[^\s.!?]+[.!:]?\s*/i, '');
-  }
-
-  return result.trim();
+  return result.replaceAll('<asr_text>', '').trim();
 }
 
 /** kaldi-native-fbank's chunked conv-stack length for Qwen3-ASR. */

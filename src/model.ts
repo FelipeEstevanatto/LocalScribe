@@ -3119,7 +3119,7 @@ export class AsrEngine {
         const partialNow = performance.now();
         if (options.onPartial && partialNow - lastPartialTime >= 80) {
           lastPartialTime = partialNow;
-          options.onPartial(cleanQwenTranscript(tokenizer.decode(generated)));
+          options.onPartial(cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions));
         }
 
         if (currentLength >= maxTotalLen || generated.length >= maxNewTokens) {
@@ -3169,10 +3169,10 @@ export class AsrEngine {
         framesDone: progressTotal,
         framesTotal: progressTotal,
       });
-      options.onPartial?.(cleanQwenTranscript(tokenizer.decode(generated)));
+      options.onPartial?.(cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions));
 
       return {
-        text: cleanQwenTranscript(tokenizer.decode(generated)),
+        text: cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions),
         tokenCount: generated.length,
         frames: audioTokens,
       };
@@ -4153,6 +4153,7 @@ export class AsrEngine {
     assertActive();
     this.qwenWebGpu = new QwenWebGpu(
       ort, this.encoder, this.embedding, this.decoder, tokenizer, preprocessor, this.language,
+      this.model.languageOptions,
     );
     this.backend = 'webgpu';
   }
