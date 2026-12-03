@@ -1,7 +1,7 @@
 import { AudioFfmpeg, AUDIO_FORMATS, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
 import { isAbortError } from './errors';
 import { QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
-import { VIDEO_FORMATS, clipRange, compressorTargetMB, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
+import { VIDEO_FORMATS, clipRange, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
 import { IMAGE_FORMATS, canvasFor, decodeImage, drawGrid, drawLayer, drawWatermark, encodeImage, renderVideoCollage, toBlob, type ImageFormat, type Layer, type Watermark } from './quick-canvas';
 import { createZip } from './zip';
 import { sharedMedia } from './media-router';
@@ -9,6 +9,7 @@ import { preferredQuickLanguage, QUICK_LOCALE_EVENT, setAppLocaleDisabled } from
 import { quickTranslate, type QuickLanguage } from './quick-locale';
 import { createRangePlayer } from './range-player';
 import { createVideoCompare, type VideoCompare } from './video-compare';
+import { COMPRESS_CODECS, COMPRESS_FORMATS, defaultCodec, describePlan, encodableCodecs, nativeAacFloor, planCompression, type CompressCodec, type CompressFormat } from './video-compressor';
 import { EtaEstimator, formatDuration } from './transfer';
 
 interface QuickOptions {
@@ -285,6 +286,61 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     for (const id of ['start', 'end']) field(id).addEventListener('change', syncPlayerRange);
   }
 
+  function compressFormat(): CompressFormat {
+    const format = value('video-format', 'mp4');
+    return format in COMPRESS_FORMATS ? format as CompressFormat : 'mp4';
+  }
+
+  function compressCodec(): CompressCodec {
+    const codec = value('codec', 'auto');
+    const format = compressFormat();
+    return codec in COMPRESS_CODECS && COMPRESS_FORMATS[format].codecs.includes(codec as CompressCodec) ? codec as CompressCodec : defaultCodec(format);
+  }
+
+  /** The compressor's plan for the current settings (throws when a size target cannot fit). */
+  function compressPlan() {
+    const probe = source!.probe!;
+    const range = player.getRange();
+    const target = value('target') === 'custom' ? number('target-size') : number('target');
+    return planCompression(source!.file.size, probe, {
+      format: compressFormat(), codec: compressCodec(), targetMB: target, quality: number('quality', 80),
+      resolution: number('resolution', -1), fps: number('fps'),
+      audioKbps: value('audio-kbps') === 'remove' ? -1 : number('audio-kbps'),
+      range: range.end > range.start ? range : { start: 0, end: probe.duration },
+      aacFloorKbps,
+    });
+  }
+  // Known after the first check; the estimate redraws once it is.
+  let aacFloorKbps = 0;
+  void nativeAacFloor().then((kbps) => { aacFloorKbps = kbps; if (tool === 'video-compressor' && source?.probe && !working) draw(); });
+
+  /** Codecs this browser can encode, checked once per source size. */
+  let encodable: { key: string; codecs: Promise<Set<CompressCodec>> } | null = null;
+  function refreshCodecOptions(): void {
+    const select = field('codec') as HTMLSelectElement | null;
+    if (!select || !source?.probe) return;
+    const format = compressFormat();
+    const key = `${source.probe.width}x${source.probe.height}`;
+    if (encodable?.key !== key) encodable = { key, codecs: encodableCodecs(source.probe.width, source.probe.height) };
+    const pending = encodable.codecs;
+    for (const option of select.options) {
+      if (option.value !== 'auto') option.disabled = !COMPRESS_FORMATS[format].codecs.includes(option.value as CompressCodec);
+    }
+    if (select.selectedOptions[0]?.disabled) select.value = 'auto';
+    void pending.then((codecs) => {
+      if (encodable?.codecs !== pending || !select.isConnected) return;
+      for (const option of select.options) {
+        if (option.value === 'auto') continue;
+        const inFormat = COMPRESS_FORMATS[compressFormat()].codecs.includes(option.value as CompressCodec);
+        const supported = codecs.has(option.value as CompressCodec);
+        option.disabled = !inFormat || !supported;
+        const name = COMPRESS_CODECS[option.value as CompressCodec].label + (option.value === 'av1' ? ' · ' + t('smallest files') : '');
+        option.textContent = supported ? name : `${name} (${t('not supported in this browser')})`;
+      }
+      if (select.selectedOptions[0]?.disabled) { select.value = 'auto'; draw(); }
+    });
+  }
+
   function syncPlayerRange(): void {
     const enabled = !!field('start') && !!source?.probe;
     player.setRangeEnabled(enabled);
@@ -382,15 +438,23 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
           if (tool === 'video-converter') button('Extract audio instead', () => selectTool('extract-audio', true));
         }
         if (tool === 'video-compressor') {
-          select('target', 'Target', [['0', 'Quality mode'], ['16', '16 MB'], ['25', '25 MB'], ['100', '100 MB'], ['custom', 'Custom size']]);
-          numeric('target-size', 'Custom target (MB)', 20, 1, 8000, 0.1);
+          select('video-format', 'Format', Object.entries(COMPRESS_FORMATS).map(([key, spec]) => [key, spec.label]));
+          select('codec', 'Video codec', [['auto', 'Auto (most compatible)'], ...Object.entries(COMPRESS_CODECS).map(([key, spec]) =>
+            [key, key === 'av1' ? spec.label + ' · ' + 'smallest files' : spec.label] as const)]);
+          select('target', 'Target', [['0', 'Quality mode'], ...[8, 10, 16, 25, 50, 100].map(mb => [String(mb), mb + ' MB'] as const), ['custom', 'Custom size']]);
+          numeric('target-size', 'Custom target (MB)', 20, 0.1, 8000, 0.1);
+          select('resolution', 'Resolution', [['-1', 'Auto'], ...resolutions, ['240', '240p'], ['144', '144p']], '-1');
+          select('fps', 'Frame rate', [['0', 'Auto'], ...[60, 30, 24, 15, 10, 5].map(fps => [String(fps), fps + ' FPS'] as const)]);
+          select('audio-kbps', 'Audio', [['0', 'Auto'], ...[128, 96, 64].map(kbps => [String(kbps), kbps + ' kbps'] as const),
+            ['32', '32 kbps (mono)'], ['remove', 'Remove audio']]);
         }
-        if (['video-converter', 'video-compressor', 'change-speed', 'reverse-video', 'video-to-gif'].includes(tool)) {
+        if (['video-converter', 'change-speed', 'reverse-video', 'video-to-gif'].includes(tool)) {
           select('resolution', 'Resolution', resolutions, tool === 'video-to-gif' ? '480' : tool === 'reverse-video' ? '720' : '0');
         }
         if (!['extract-frames', 'video-to-gif'].includes(tool)) {
           numeric('quality', 'Quality (%)', 80, 1, 100);
-          select('quality-preset', 'Quality preset', [['custom', 'Custom'], ['95', 'High'], ['80', 'Medium'], ['55', 'Low']]);
+          select('quality-preset', 'Quality preset', [['custom', 'Custom'], ['95', 'High'], ['80', 'Medium'], ['55', 'Low'],
+            ...(tool === 'video-compressor' ? [['30', 'Very low'], ['10', 'Minimum']] as const : [])]);
         }
         rangeFields();
         if (tool === 'rotate-video') {
@@ -545,16 +609,16 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       meta.textContent = `${source.file.name} · ${width}×${height} · ${timeLabel(duration)}`;
     }
     if (tool === 'video-compressor' && source?.probe) {
-      const target = value('target') === 'custom' ? number('target-size') : number('target');
       const { width, height, duration } = source.probe;
-      const range = player.getRange();
-      // The same plan the export uses, so the estimate matches the result.
-      const rough = target ? target * 0.95 : compressorTargetMB(source.file.size, source.probe, {
-        range: range.end > range.start ? range : { start: 0, end: duration },
-        quality: number('quality', 80), resolution: number('resolution'), audio: 'keep',
-      }) * 0.97;
-      meta.textContent = source.file.name + ' · ' + width + '×' + height + ' · ' + timeLabel(duration) +
-        ' · ' + t('Estimated size') + ' ≈ ' + rough.toFixed(2) + ' MB' + (target ? ' · ' + t('Target') + ' ≤ ' + target + ' MB' : '');
+      const head = `${source.file.name} · ${width}×${height} · ${timeLabel(duration)}`;
+      try {
+        // The same plan the export uses, so the estimate matches the result.
+        const plan = compressPlan();
+        meta.textContent = head + ' · ' + t('Estimated size') + ' ≈ ' + (plan.limit ? '≤ ' : '') + plan.expectedMB.toFixed(2) + ' MB · ' +
+          describePlan(plan, source.probe.fps || 30);
+      } catch (error) {
+        meta.textContent = head + ' · ' + (error instanceof Error ? error.message : String(error));
+      }
     }
   }
 
@@ -880,7 +944,13 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       input.disabled = !visible;
       if (input.parentElement) input.parentElement.hidden = !visible;
     };
-    if (tool === 'video-compressor') show('target-size', value('target') === 'custom');
+    if (tool === 'video-compressor') {
+      const qualityMode = value('target') === '0';
+      show('target-size', value('target') === 'custom');
+      show('quality', qualityMode);
+      show('quality-preset', qualityMode);
+      refreshCodecOptions();
+    }
     if (tool === 'image-converter') {
       const format = value('image-format');
       const lossy = format === 'jpeg' || format === 'webp';
@@ -901,7 +971,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   function canSaveDirectly(): boolean {
     if (!['video-converter', 'video-trimmer', 'video-compressor'].includes(tool)) return false;
     if (!diskPicker() || typeof VideoEncoder === 'undefined') return false;
-    const format = tool === 'video-compressor' ? 'mp4' : value('video-format');
+    const format = value('video-format');
     return ['mp4', 'mov', 'mkv', 'webm'].includes(format);
   }
 
@@ -1025,7 +1095,9 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       resolution: number('resolution'), quality: number('quality', 80),
       targetMB: value('target') === 'custom' ? number('target-size') : number('target'),
       copy: checked('copy'), bitrate: number('bitrate'), track: number('track'), rotation: number('rotation'),
-      flipX: checked('flip-x'), flipY: checked('flip-y'), speed: number('speed', 1), audio: value('audio', 'keep') as VideoOptions['audio'],
+      flipX: checked('flip-x'), flipY: checked('flip-y'), speed: number('speed', 1),
+      audio: (tool === 'video-compressor' ? (value('audio-kbps') === 'remove' ? 'mute' : 'keep') : value('audio', 'keep')) as VideoOptions['audio'],
+      videoCodec: value('codec', 'auto'), audioKbps: value('audio-kbps') === 'remove' ? 0 : number('audio-kbps'),
       fps: number('fps'), loop: number('loop'), frameFormat: value('frame-format', 'png') as VideoOptions['frameFormat'],
     };
   }
@@ -1338,7 +1410,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     if (!source || !picker || !form.reportValidity()) return;
     const selected = source;
     const selectedTool = tool;
-    const format = tool === 'video-compressor' ? 'mp4' : value('video-format', 'mp4');
+    const format = value('video-format', 'mp4');
     const name = nameOf(source.file) + '-' + tool + '.' + format;
     void picker.call(window, { suggestedName: name }).then(handle => {
       if (source === selected && tool === selectedTool) return exportCurrent(false, handle);

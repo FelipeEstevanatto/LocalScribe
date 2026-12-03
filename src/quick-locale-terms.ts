@@ -199,6 +199,15 @@ Compressed|Comprimido|Comprimido|Compressé|Komprimiert|已压缩|圧縮後|압�
 Converted|Convertido|Convertido|Converti|Konvertiert|已转换|変換後|변환됨|Конвертированное
 smaller|menor|más pequeño|plus petit|kleiner|更小|小さい|작음|меньше
 larger|maior|más grande|plus grand|größer|更大|大きい|큼|больше
+Video codec|Codec de vídeo|Códec de vídeo|Codec vidéo|Videocodec|视频编码|動画コーデック|비디오 코덱|Видеокодек
+Auto (most compatible)|Automático (mais compatível)|Automático (más compatible)|Auto (le plus compatible)|Automatisch (am kompatibelsten)|自动（兼容性最好）|自動（互換性重視）|자동(호환성 우선)|Авто (максимальная совместимость)
+smallest files|arquivos menores|archivos más pequeños|fichiers les plus légers|kleinste Dateien|文件最小|最小のファイル|가장 작은 파일|самые маленькие файлы
+not supported in this browser|não suportado neste navegador|no compatible con este navegador|non pris en charge par ce navigateur|in diesem Browser nicht unterstützt|此浏览器不支持|このブラウザでは非対応|이 브라우저에서 지원 안 됨|не поддерживается в этом браузере
+Auto|Automático|Automático|Auto|Automatisch|自动|自動|자동|Авто
+32 kbps (mono)|32 kbps (mono)|32 kbps (mono)|32 kbps (mono)|32 kbps (Mono)|32 kbps（单声道）|32 kbps（モノラル）|32kbps(모노)|32 кбит/с (моно)
+Remove audio|Remover áudio|Quitar audio|Supprimer l’audio|Audio entfernen|移除音频|音声を削除|오디오 제거|Удалить звук
+Very low|Muito baixa|Muy baja|Très basse|Sehr niedrig|很低|非常に低い|매우 낮음|Очень низкое
+Minimum|Mínima|Mínima|Minimale|Minimal|最低|最低|최저|Минимальное
 `;
 
 export const QUICK_TERMS: ReadonlyMap<string, readonly string[]> = new Map(terms.trim().split('\n').map(line => {

@@ -352,7 +352,7 @@ async function ensureMp3(): Promise<void> {
   await mp3Encoder;
 }
 
-async function ensureAac(): Promise<void> {
+export async function ensureAac(): Promise<void> {
   if (await hasNative('aac')) return;
   aacEncoder ??= import('@mediabunny/aac-encoder').then(({ registerAacEncoder }) => {
     registerAacEncoder();

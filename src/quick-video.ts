@@ -1,5 +1,5 @@
 import { AUDIO_FORMATS, audioInputName, type AudioFfmpeg, type AudioFormat, type MediaProbe, type RunOptions } from './audio-ffmpeg';
-import { AUDIO_BITRATE, MERGE_FORMATS, type MergeFormat, type MergePreset } from './video-merge-args';
+import { MERGE_FORMATS, type MergeFormat, type MergePreset } from './video-merge-args';
 import { sharedMedia } from './media-router';
 
 export const VIDEO_FORMATS = {
@@ -33,6 +33,10 @@ export interface VideoOptions {
   interval: number;
   frameFormat: 'png' | 'jpg';
   overlay?: Blob;
+  /** Compressor: output codec ('auto' picks the most compatible for the format). */
+  videoCodec?: string;
+  /** Compressor: audio bitrate in kbps; 0 chooses. Removing audio uses `audio: 'mute'`. */
+  audioKbps?: number;
 }
 
 export interface ToolFile { name: string; blob: Blob }
@@ -99,37 +103,6 @@ function videoCodec(format: VideoFormat, quality: number, bitrate?: number): str
 
 function formatArgs(format: VideoFormat): string[] {
   return format === 'm4v' ? ['-f', 'mp4'] : [];
-}
-
-function targetBitrate(mb: number, duration: number, hasAudio: boolean): number | undefined {
-  if (!mb) return undefined;
-  const rate = Math.floor(mb * 8_000_000 * 0.95 / duration - (hasAudio ? 128_000 : 0));
-  if (rate < 48_000) throw new Error('This size target is too small for the selected duration. Use a larger target or trim the clip.');
-  return rate;
-}
-
-/**
- * Quality mode of the compressor as a size target. The old quality mode used
- * a fixed bits-per-pixel rate (about 11 Mbps at 1080p and 80%), which made
- * efficient sources bigger: 87 s of a 4 Mbps file came out at 123 MB. This
- * takes a share of the source's own video bitrate instead (about 56% at 80%,
- * 33% at 55%), scaled for a smaller output size, and never more than the
- * bits-per-pixel rate. The result is in megabytes for the selected range,
- * the same unit as the size targets, so every export path honours it.
- */
-export function compressorTargetMB(fileBytes: number, probe: MediaProbe, options: Pick<VideoOptions, 'range' | 'quality' | 'resolution' | 'audio'>): number {
-  const length = Math.max(0.1, options.range.end - options.range.start);
-  const sourceTotal = (fileBytes * 8) / Math.max(0.1, probe.duration);
-  const sourceVideo = Math.max(150_000, sourceTotal - (probe.hasAudio ? 128_000 : 0));
-  const out = fitVideo(probe, options.resolution);
-  const pixelShare = Math.min(1, (out.width * out.height) / Math.max(1, probe.width * probe.height));
-  const quality = Math.min(100, Math.max(1, options.quality || 80)) / 100;
-  const share = 0.12 + 0.68 * quality * quality;
-  const ceiling = (0.003 + quality * quality * 0.27) * out.width * out.height * (probe.fps || 30);
-  const video = Math.max(150_000, Math.min(sourceVideo * share * pixelShare ** 0.75, ceiling));
-  const audio = probe.hasAudio && options.audio !== 'mute' ? AUDIO_BITRATE : 0;
-  // Inverse of bitrateForSize, which keeps a 3% margin for the container.
-  return ((video + audio) * length) / (8_000_000 * 0.97);
 }
 
 function outputOptions(options: RunOptions, duration: number): RunOptions {
@@ -443,27 +416,89 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     }
     return one(await reverseVideo(ffmpeg, file, probe, options, run), 'mp4');
   }
-  const format = operation === 'video-converter' || operation === 'video-trimmer' ? options.format : 'mp4';
+  let compressNote = '';
+  let compressAudio: { bitrate: number; channels: number } | null = null;
+  // Quality mode's size is an estimate for the fallbacks, not a limit to enforce.
+  let qualityMode = false;
+  if (operation === 'video-compressor') {
+    const { COMPRESS_CODECS, COMPRESS_FORMATS, compressInBrowser, defaultCodec, describePlan, nativeAacFloor, planCompression } = await import('./video-compressor');
+    type Format = keyof typeof COMPRESS_FORMATS;
+    type Codec = keyof typeof COMPRESS_CODECS;
+    const format: Format = options.format in COMPRESS_FORMATS ? options.format as Format : 'mp4';
+    const codec: Codec = options.videoCodec && options.videoCodec in COMPRESS_CODECS && COMPRESS_FORMATS[format].codecs.includes(options.videoCodec as Codec)
+      ? options.videoCodec as Codec : defaultCodec(format);
+    const plan = planCompression(file.size, probe, {
+      format, codec, targetMB: options.targetMB, quality: options.quality, resolution: options.resolution,
+      fps: options.fps, audioKbps: options.audio === 'mute' ? -1 : options.audioKbps ?? 0, range: options.range,
+      aacFloorKbps: await nativeAacFloor(),
+    });
+    const name = `${base}-${operation}.${format}`;
+    const mimeType = COMPRESS_FORMATS[format].mime;
+    // Already under the size limit, same container: nothing to do.
+    if (plan.limit && full && format === 'mp4' && /\.mp4$/i.test(file.name) && file.size <= options.targetMB * 1_000_000 && options.resolution <= 0 && !options.fps) {
+      const header = new Uint8Array(await file.slice(4, 8).arrayBuffer());
+      if (String.fromCharCode(...header) === 'ftyp') {
+        return { files: [{ name, blob: new Blob([file], { type: mimeType }) }], note: 'Source already fits the size target. No re-encoding needed.' };
+      }
+    }
+    qualityMode = !plan.limit;
+    const described = describePlan(plan, probe.fps || 30);
+    try {
+      let blob = await compressInBrowser(file, probe, plan, options.range, run);
+      // Encoders overshoot a little; if the file misses a size limit, encode once more at the measured ratio.
+      if (blob && plan.limit && blob.size > options.targetMB * 1_000_000) {
+        const ratio = (options.targetMB * 1_000_000) / blob.size;
+        const total = plan.videoBitrate + (plan.audio?.bitrate ?? 0);
+        const retry = await compressInBrowser(file, probe, { ...plan, videoBitrate: Math.max(24_000, Math.round(total * ratio * 0.97 - (plan.audio?.bitrate ?? 0))) }, options.range, run);
+        if (retry && retry.size < blob.size) blob = retry;
+      }
+      if (blob) {
+        if (run.disk) {
+          const writable = await run.disk.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        }
+        const over = plan.limit && blob.size > options.targetMB * 1_000_000;
+        const keep = !plan.limit && full && format === 'mp4' && /\.mp4$/i.test(file.name) && options.resolution <= 0 && blob.size >= file.size;
+        if (keep && !run.disk) {
+          return { files: [{ name, blob: new Blob([file], { type: mimeType }) }], note: 'The source is already smaller than a compressed copy would be, so it was kept as is.' };
+        }
+        return {
+          files: [{ name, blob }],
+          note: over ? 'Export exceeded the size target. Lower the resolution or shorten the clip.' : `Compressed in the browser · ${described}`,
+        };
+      }
+    } catch (error) {
+      run.signal?.throwIfAborted();
+      console.warn('Browser compression unavailable; using the fallback.', error);
+    }
+    // Fallback: the editor export or FFmpeg, with the plan's size, frame rate and audio.
+    compressNote = codec === defaultCodec(format) ? '' : `${COMPRESS_CODECS[codec].label} is not available here; used ${COMPRESS_CODECS[defaultCodec(format)].label}. `;
+    compressAudio = plan.audio ? { bitrate: plan.audio.bitrate, channels: plan.audio.channels } : null;
+    options = {
+      ...options,
+      format,
+      resolution: Math.min(plan.width, plan.height) < Math.min(probe.width, probe.height) ? Math.min(plan.width, plan.height) : 0,
+      fps: plan.fps,
+      targetMB: plan.limit ? options.targetMB : plan.expectedMB,
+      audio: plan.audio ? options.audio : 'mute',
+    };
+  }
+  const format = operation === 'video-converter' || operation === 'video-trimmer' || operation === 'video-compressor' ? options.format : 'mp4';
   const mime = VIDEO_FORMATS[format].mime;
   const out = 'video.' + format;
-  if (operation === 'video-compressor' && options.targetMB && !options.resolution && full &&
-    /\.mp4$/i.test(file.name) && file.size <= options.targetMB * 1_000_000) {
-    const header = new Uint8Array(await file.slice(4, 8).arrayBuffer());
-    if (String.fromCharCode(...header) === 'ftyp') {
-      return one(new Blob([file], { type: mime }), 'mp4', 'Source already fits the size target. No re-encoding needed.');
-    }
-  }
-  const qualityMode = operation === 'video-compressor' && !options.targetMB;
-  if (qualityMode) options = { ...options, targetMB: compressorTargetMB(file.size, probe, options) };
   const keepSmaller = (output: VideoOutput): VideoOutput => {
     // A compressed copy that is not smaller than the source helps no one.
     const blob = output.files[0]?.blob;
     if (operation !== 'video-compressor' || run.disk || !blob || !full || options.resolution || blob.size < file.size) return output;
-    if (!/\.mp4$/i.test(file.name)) return output;
+    if (format !== 'mp4' || !/\.mp4$/i.test(file.name)) return output;
     return one(new Blob([file], { type: mime }), 'mp4', 'The source is already smaller than a compressed copy would be, so it was kept as is.');
   };
-  const fastExport = await browserVideoExport(file, probe, operation, options, run, base, operation === 'video-compressor' && !qualityMode);
-  if (fastExport) return keepSmaller(fastExport);
+  const withNote = (output: VideoOutput): VideoOutput => (compressNote ? { ...output, note: compressNote + (output.note ?? '') } : output);
+  // The editor export cannot lower the frame rate or the audio bitrate: leave those to FFmpeg.
+  const exportFits = operation !== 'video-compressor' || (!options.fps && (!compressAudio || compressAudio.bitrate >= 96_000));
+  const fastExport = exportFits ? await browserVideoExport(file, probe, operation, options, run, base, operation === 'video-compressor' && !qualityMode) : null;
+  if (fastExport) return withNote(keepSmaller(fastExport));
   if ((operation === 'video-converter' || operation === 'video-trimmer') && options.copy && !options.resolution) {
     try {
       return one(await command(file, [...seek, '-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy',
@@ -532,7 +567,7 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
   }
   filters.push(...transformFilter(probe, options, operation === 'rotate-video' && (angle === 90 || angle === 270)));
   if (operation === 'change-speed') filters.push(`setpts=(PTS-STARTPTS)/${seconds(options.speed)}`);
-  if (options.fps && operation === 'change-speed') filters.push(`fps=${options.fps}`);
+  if (options.fps && (operation === 'change-speed' || operation === 'video-compressor')) filters.push(`fps=${options.fps}`);
   filters.push('pad=ceil(iw/2)*2:ceil(ih/2)*2');
   const inputs: Blob[] = [file];
   const args = [...seek, '-i', src];
@@ -548,8 +583,12 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     args.push('-map', '0:a:0?');
     if (probe.hasAudio && operation === 'change-speed') args.push('-af', ['asetpts=PTS-STARTPTS', ...tempoFilters(options.speed)].join(','));
   }
-  const target = operation === 'video-compressor' ? targetBitrate(options.targetMB, duration, probe.hasAudio && options.audio !== 'mute') : undefined;
+  // The compressor's plan already split the budget between audio and video.
+  const target = operation === 'video-compressor'
+    ? Math.max(24_000, Math.floor((options.targetMB * 8_000_000 * 0.95) / duration - (compressAudio?.bitrate ?? 0)))
+    : undefined;
   args.push(...videoCodec(format, options.quality, target), '-pix_fmt', 'yuv420p', ...formatArgs(format));
+  if (operation === 'video-compressor' && compressAudio) args.push('-b:a', String(compressAudio.bitrate), '-ac', String(compressAudio.channels));
   if (format === 'mp4' || format === 'mov' || format === 'm4v') args.push('-movflags', '+faststart');
   let blob = await command(inputs, args, out, mime, operation === 'change-speed' ? duration / options.speed : duration);
   if (target && !qualityMode && blob.size > options.targetMB * 1_000_000 && target > 48_000) {
@@ -564,5 +603,5 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
   }
   const note = target && !qualityMode && blob.size > options.targetMB * 1_000_000
     ? 'Export exceeded the size target. Lower the resolution or shorten the clip.' : 'Re-encoded for the selected settings.';
-  return keepSmaller(one(blob, format, note));
+  return withNote(keepSmaller(one(blob, format, note)));
 }
