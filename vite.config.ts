@@ -56,7 +56,8 @@ export default defineConfig({
     // can break that relative reference in dev.
     // phonon-tts finds its worker and WASM files next to itself via
     // import.meta.url, which pre-bundling would move.
-    exclude: ['onnxruntime-web', 'phonon-tts'],
+    // The multi-threaded AVIF encoder starts its pthread workers the same way.
+    exclude: ['onnxruntime-web', 'phonon-tts', '@jsquash/avif'],
     include: ['jassub'],
   },
   build: {
