@@ -41,6 +41,9 @@ export default defineConfig({
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
     },
+    // Benchmarks write large exports under temp/; watching them crashed the
+    // dev server with EBUSY on Windows while a file was still being written.
+    watch: { ignored: ['**/temp/**', '**/output/**', '**/benchmarks/**'] },
   },
   preview: {
     headers: {
