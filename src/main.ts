@@ -45,6 +45,11 @@ import { sharedFfmpeg } from './audio-ffmpeg';
 import { SAMPLE_TRANSCRIPT, wordErrorRate } from './benchmark';
 import { openWaveSource, planWaveChunks, summarizeWave, type WaveSource } from './wave-source';
 import { buildExport, EXPORT_FORMATS, realignSegments, realignSpeakerSegments, type ExportFormat, type ExportSegment } from './exports';
+import {
+  clearRecoverySegments, isRecoveryEnabled, loadRecoveryQueue, pendingRecoveryFile, recoveryFile,
+  resumeSegments, sameRecoveryFile, saveRecoveryQueue, saveRecoverySegments, setRecoveryEnabled,
+  type RecoveryQueueEntry, type RecoveryRun,
+} from './transcription-recovery';
 import { modelFit, modelNeedsWebGpu, prefersCompactModel, readDeviceProfile, type DeviceProfile } from './capabilities';
 import { JOB_PRESETS, type JobPreset } from './presets';
 import { MicrophoneRecorder } from './recorder';
@@ -133,6 +138,10 @@ const els = {
   recordLevel: byId<HTMLDivElement>('record-level'),
   queueAdd: byId<HTMLButtonElement>('queue-add'),
   queueInput: byId<HTMLInputElement>('queue-input'),
+  queueRecovery: byId<HTMLInputElement>('queue-recovery'),
+  queueRecoveryHint: byId<HTMLParagraphElement>('queue-recovery-hint'),
+  transcriptionRecovery: byId<HTMLInputElement>('transcription-recovery'),
+  transcriptionRecoveryHint: byId<HTMLParagraphElement>('transcription-recovery-hint'),
   queuePanel: byId<HTMLDivElement>('queue-panel'),
   queueCount: byId<HTMLSpanElement>('queue-count'),
   queueList: byId<HTMLDivElement>('queue-list'),
@@ -602,14 +611,11 @@ function invalidateReverbPreview(): void {
   els.ttsPreviewAudio.classList.add('hidden');
 }
 
-const queueFiles: Array<{
-  file: File;
-  status: 'queued' | 'running' | 'failed' | 'cancelled' | 'empty' | 'done';
-  text?: string;
-  error?: string;
-}> = [];
+type QueueEntry = RecoveryQueueEntry & { file?: File };
+const queueFiles: QueueEntry[] = loadRecoveryQueue();
 let queueRunning = false;
 let queuePauseRequested = false;
+let recoveryStorageWarning = false;
 
 const fallbackProfile: DeviceProfile = {
   cores: null,
@@ -1125,6 +1131,7 @@ async function init(): Promise<void> {
   // Model comparison, research cards, TTS controls, and the Vision task grid
   // are rendered when their view is first opened, not on every app load.
   renderHistoryControls();
+  renderRecoveryControls();
   renderQueue();
   els.ttsText.maxLength = TTS_TEXT_LIMIT;
   updateTtsCount();
@@ -2000,7 +2007,9 @@ function bindEvents(): void {
 
   els.clearBtn.addEventListener('click', () => {
     if (state.busy !== 'idle') return;
+    if (state.file) clearRecoverySegments('single', recoveryFile(state.file));
     resetTranscript();
+    renderRecoveryControls();
     setStatus('Transcript cleared.');
   });
 
@@ -2036,15 +2045,22 @@ function bindEvents(): void {
     els.queueInput.value = '';
     if (!files.length) return;
 
+    const reattaching = queueFiles.some((entry) => !entry.file && entry.status !== 'done');
     let rejected = 0;
     for (const file of files) {
       if (!isSupportedFile(file)) {
         rejected += 1;
         continue;
       }
-      queueFiles.push({ file, status: 'queued' });
+      const source = recoveryFile(file);
+      const matches = (entry: QueueEntry) => !entry.file && sameRecoveryFile(entry.source, source);
+      const existing = reattaching && (queueFiles.find((entry) => entry.status !== 'done' && matches(entry))
+        ?? queueFiles.find(matches));
+      if (existing) existing.file = file;
+      else queueFiles.push({ file, source, status: 'queued' });
     }
 
+    checkpointQueue();
     renderQueue();
     if (rejected) {
       showToast(`${rejected} · ${translateUi('Not audio or video')}`);
@@ -2053,9 +2069,26 @@ function bindEvents(): void {
     }
   });
 
+  for (const checkbox of [els.transcriptionRecovery, els.queueRecovery]) {
+    checkbox.addEventListener('change', () => {
+      recoveryStorageWarning = false;
+      if (!setRecoveryEnabled(checkbox.checked)) warnRecoveryStorage();
+      if (!checkbox.checked) {
+        for (let i = queueFiles.length - 1; i >= 0; i -= 1) {
+          if (!queueFiles[i].file && queueFiles[i].status !== 'done') queueFiles.splice(i, 1);
+        }
+      }
+      checkpointQueue();
+      renderRecoveryControls();
+      renderQueue();
+    });
+  }
+
   els.queueClear.addEventListener('click', () => {
     if (queueRunning) return;
     queueFiles.length = 0;
+    clearRecoverySegments('batch');
+    checkpointQueue();
     els.queueStatus.textContent = '';
     renderQueue();
   });
@@ -2081,7 +2114,7 @@ function bindEvents(): void {
     const retry = target.closest<HTMLButtonElement>('[data-queue-retry]');
     if (retry) {
       const entry = queueFiles[Number(retry.dataset.queueRetry)];
-      if (entry) {
+      if (entry?.file) {
         entry.status = 'queued';
         entry.error = undefined;
         void runQueue(entry);
@@ -2092,7 +2125,7 @@ function bindEvents(): void {
     if (download) {
       const entry = queueFiles[Number(download.dataset.queueDownload)];
       if (entry?.text) {
-        const name = entry.file.name.replace(/\.[^.]+$/, '') || 'transcript';
+        const name = entry.source.name.replace(/\.[^.]+$/, '') || 'transcript';
         saveBlob(new Blob([entry.text, '\n'], { type: 'text/plain;charset=utf-8' }), `${name}.txt`);
       }
       return;
@@ -2101,7 +2134,11 @@ function bindEvents(): void {
     const button = target.closest<HTMLButtonElement>('[data-queue-remove]');
     const index = Number(button?.dataset.queueRemove);
     if (!button || Number.isNaN(index)) return;
-    queueFiles.splice(index, 1);
+    const [entry] = queueFiles.splice(index, 1);
+    if (entry && !queueFiles.some((other) => sameRecoveryFile(other.source, entry.source))) {
+      clearRecoverySegments('batch', entry.source);
+    }
+    checkpointQueue();
     renderQueue();
   });
 
@@ -2476,15 +2513,40 @@ function renderQueueSettings(): void {
   els.queueConfig.textContent = '· ' + parts.join(' · ');
 }
 
+function warnRecoveryStorage(): void {
+  if (recoveryStorageWarning) return;
+  recoveryStorageWarning = true;
+  showToast('Could not save progress for a reload in this tab.');
+}
+
+function checkpointQueue(): void {
+  if (isRecoveryEnabled() && !saveRecoveryQueue(queueFiles)) warnRecoveryStorage();
+}
+
+function renderRecoveryControls(): void {
+  const enabled = isRecoveryEnabled();
+  els.transcriptionRecovery.checked = els.queueRecovery.checked = enabled;
+  const saved = pendingRecoveryFile('single');
+  const attached = saved && state.file && sameRecoveryFile(saved, state.file);
+  els.transcriptionRecoveryHint.textContent = saved
+    ? attached
+      ? translateUi('Start transcription with the same settings to resume saved segments.')
+      : `${translateUi('Reselect this file to resume its saved segments')} · ${saved.name}`
+    : '';
+}
+
 function renderQueue(): void {
   renderQueueSettings();
   const count = queueFiles.length;
   const hasFiles = count > 0;
+  const missing = queueFiles.some((entry) => entry.status !== 'done' && !entry.file);
   els.queuePanel.classList.toggle('hidden', !hasFiles);
   els.queueEmpty.classList.toggle('hidden', hasFiles);
   els.queueCount.textContent = `${translateUi('Files')} · ${count}`;
   els.queueStart.disabled =
-    !queueFiles.some((entry) => entry.status !== 'done') || queueRunning || state.busy !== 'idle';
+    !queueFiles.some((entry) => entry.status !== 'done') || missing || queueRunning || state.busy !== 'idle';
+  els.queueRecoveryHint.textContent = missing
+    ? translateUi('Add the original files again to resume the queue, or remove files you no longer need.') : '';
   els.queueClear.disabled = queueRunning || count === 0;
   els.queueCancel.classList.toggle('hidden', !queueRunning);
   els.queueCancel.disabled = !queueRunning || Boolean(state.controller?.signal.aborted);
@@ -2494,27 +2556,27 @@ function renderQueue(): void {
 
   els.queueList.innerHTML = queueFiles
     .map(
-      ({ file, status, text, error }, index) => `
+      ({ file, source, status, text, error }, index) => `
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5">
           <span class="min-w-0 flex-1 truncate text-[10px] text-slate-300" data-no-i18n>${escapeHtml(
-            file.name,
+            source.name,
           )}</span>
           <span class="shrink-0 font-mono text-[9px] text-slate-400">${formatBytes(
-            file.size,
+            source.size,
           )}</span>
-          <span class="text-[10px] text-slate-400" role="status">${{
+          <span class="text-[10px] text-slate-400" role="status">${!file && status !== 'done' ? 'Reselect file' : {
             queued: 'Queued', running: 'Processing', failed: 'Failed',
             cancelled: 'Cancelled', empty: 'No speech found', done: 'Complete',
           }[status]}</span>
-          ${text ? `<button type="button" data-queue-download="${index}" class="btn-ghost" aria-label="${escapeHtml(translateUi('Download transcript'))} · ${escapeHtml(file.name)}">TXT</button>` : ''}
-          ${status === 'failed' || status === 'cancelled' || status === 'empty'
-            ? `<button type="button" data-queue-retry="${index}" class="btn-ghost" ${queueRunning || state.busy !== 'idle' ? 'disabled' : ''} aria-label="${escapeHtml(translateUi('Retry'))} · ${escapeHtml(file.name)}">${escapeHtml(translateUi('Retry'))}</button>`
+          ${text ? `<button type="button" data-queue-download="${index}" class="btn-ghost" aria-label="${escapeHtml(translateUi('Download transcript'))} · ${escapeHtml(source.name)}">TXT</button>` : ''}
+          ${file && (status === 'failed' || status === 'cancelled' || status === 'empty')
+            ? `<button type="button" data-queue-retry="${index}" class="btn-ghost" ${missing || queueRunning || state.busy !== 'idle' ? 'disabled' : ''} aria-label="${escapeHtml(translateUi('Retry'))} · ${escapeHtml(source.name)}">${escapeHtml(translateUi('Retry'))}</button>`
             : ''}
           <button
             type="button"
             data-queue-remove="${index}"
             class="icon-btn h-6 w-6 shrink-0"
-            aria-label="${escapeHtml(translateUi('Remove from queue'))} · ${escapeHtml(file.name)}"
+            aria-label="${escapeHtml(translateUi('Remove from queue'))} · ${escapeHtml(source.name)}"
             ${queueRunning ? 'disabled' : ''}
           >×</button>
           ${error ? `<p class="w-full text-[10px] text-rose-300">${escapeHtml(error)}</p>` : ''}
@@ -2524,10 +2586,13 @@ function renderQueue(): void {
     .join('');
 }
 
-async function runQueue(only?: (typeof queueFiles)[number]): Promise<void> {
+async function runQueue(only?: QueueEntry): Promise<void> {
   if (queueRunning || state.busy !== 'idle') return;
   const pending = only ? [only] : queueFiles.filter((entry) => entry.status !== 'done');
-  if (!pending.length) return;
+  if (!pending.length || queueFiles.some((entry) => entry.status !== 'done' && !entry.file)) return;
+  const saved = pendingRecoveryFile('batch');
+  const interrupted = saved ? pending.findIndex((entry) => sameRecoveryFile(entry.source, saved)) : -1;
+  if (interrupted > 0) pending.unshift(...pending.splice(interrupted, 1));
 
   queueRunning = true;
   queuePauseRequested = false;
@@ -2539,12 +2604,15 @@ async function runQueue(only?: (typeof queueFiles)[number]): Promise<void> {
 
   try {
     for (const entry of pending) {
+      const file = entry.file;
+      if (!file) continue;
       entry.status = 'running';
       entry.error = undefined;
-      els.queueStatus.textContent = `${translateUi('Processing')} ${entry.file.name}…`;
+      els.queueStatus.textContent = `${translateUi('Processing')} ${file.name}…`;
+      checkpointQueue();
       renderQueue();
-      const imported = await handleFile(entry.file);
-      const outcome = imported ?? (state.audio && state.file === entry.file ? await transcribe() : 'failed');
+      const imported = await handleFile(file);
+      const outcome = imported ?? (state.audio && state.file === file ? await transcribe('batch') : 'failed');
       entry.status = outcome ?? 'failed';
       if (entry.status === 'failed') {
         entry.error = els.errorMessage.textContent || 'The file could not be transcribed.';
@@ -2553,6 +2621,7 @@ async function runQueue(only?: (typeof queueFiles)[number]): Promise<void> {
         entry.text = els.transcript.value;
         done += 1;
       }
+      checkpointQueue();
       renderQueue();
       if (entry.status === 'cancelled' || queuePauseRequested) {
         cancelled = true;
@@ -5039,9 +5108,15 @@ async function planAudioChunks(audio: DecodedAudio | WaveSource): Promise<Array<
   return planWaveChunks(audio, seconds);
 }
 
-async function transcribe(): Promise<'done' | 'empty' | 'cancelled' | 'failed' | undefined> {
+async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' | 'empty' | 'cancelled' | 'failed' | undefined> {
   const audio = state.audio;
   if (!audio || state.busy !== 'idle') return;
+  const source = state.file ? recoveryFile(state.file) : null;
+  const previous = recoveryRun === 'batch' ? pendingRecoveryFile('batch') : null;
+  const canCheckpoint = source && (!previous || sameRecoveryFile(previous, source));
+  const settings = JSON.stringify([
+    state.modelId, state.variantId, state.language, els.cleanMode.checked, modelRunsOnCpu(),
+  ]);
 
   clearError();
   resetTranscript();
@@ -5085,21 +5160,30 @@ async function transcribe(): Promise<'done' | 'empty' | 'cancelled' | 'failed' |
     els.inferenceProgress.classList.remove('hidden');
     els.progressStatus.textContent = 'Transcribing on this device…';
 
-    state.segments = chunks.map((chunk) => ({
+    const timeline = chunks.map((chunk) => ({
       start: chunk.startSample / TARGET_SAMPLE_RATE,
       end: chunk.endSample / TARGET_SAMPLE_RATE,
       text: '',
       partial: true,
     }));
+    const restored = source ? resumeSegments(recoveryRun, source, settings, timeline) : [];
+    state.segments = timeline.map((segment, index) => index < restored.length
+      ? { ...restored[index], partial: false } : segment);
     renderSegments();
 
     let lastPartialUi = 0;
     // Segments fill in order, so the transcript is the finished segments plus
     // the one in progress. Keep the finished part instead of re-joining every
     // segment on each update (O(n²) over a long file).
-    let finishedText = '';
+    let finishedText = restored.map((segment) => segment.text).filter(Boolean).join(' ');
+    if (restored.length) {
+      els.transcript.value = finishedText;
+      updateCounts();
+      updateTranscriptButtons();
+      updateInference(restored.length, chunks.length, 0, `Resumed after segment ${restored.length} of ${chunks.length}`);
+    }
     const joinText = (head: string, tail: string): string => (head && tail ? `${head} ${tail}` : head || tail);
-    for (let index = 0; index < chunks.length; index += 1) {
+    for (let index = restored.length; index < chunks.length; index += 1) {
       if (signal.aborted) throw new DOMException('Transcription cancelled.', 'AbortError');
 
       const chunk = chunks[index];
@@ -5149,6 +5233,11 @@ async function transcribe(): Promise<'done' | 'empty' | 'cancelled' | 'failed' |
             : null;
           return [{ text: word.text, start, end }];
         });
+      }
+      if (source && canCheckpoint && isRecoveryEnabled()) {
+        if (!saveRecoverySegments(recoveryRun, {
+          source, settings, total: chunks.length, segments: state.segments.slice(0, index + 1),
+        })) warnRecoveryStorage();
       }
 
       finishedText = joinText(finishedText, segment?.text ?? '');
@@ -5218,6 +5307,7 @@ async function transcribe(): Promise<'done' | 'empty' | 'cancelled' | 'failed' |
       jobOutcome = { message: 'No speech detected.', ok: false };
     }
 
+    if (source) clearRecoverySegments(recoveryRun, source);
     if (text && els.autoSpeakers.checked) queueMicrotask(() => void detectSpeakers());
     return text ? 'done' : 'empty';
   } catch (error) {
@@ -6333,6 +6423,7 @@ function setBusy(next: BusyState): void {
   els.progressPanel.classList.toggle('hidden', idle || recordingNow);
 
   if (idle) {
+    renderRecoveryControls();
     els.downloadProgress.classList.add('hidden');
     els.inferenceProgress.classList.add('hidden');
   }

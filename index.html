@@ -440,6 +440,11 @@
             <span data-label>Transcribe locally</span>
           </button>
           <p id="download-hint" class="mt-2 min-h-4 text-center text-[10px] leading-relaxed text-slate-400" aria-live="polite"></p>
+          <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-300">
+            <input id="transcription-recovery" type="checkbox" class="checkbox" />
+            <span>Save transcription and queue progress for reloads in this tab</span>
+          </label>
+          <p id="transcription-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
 
           <div id="progress-panel" class="mt-4 hidden rounded-2xl border border-white/10 bg-white/5 p-4">
             <div class="flex items-center justify-between gap-3">
@@ -590,6 +595,11 @@
           <button id="queue-cancel" type="button" class="btn-ghost hidden">Pause queue</button>
           <button id="queue-clear" type="button" class="btn-ghost" disabled>Clear</button>
         </div>
+        <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-300">
+          <input id="queue-recovery" type="checkbox" class="checkbox" />
+          <span>Save transcription and queue progress for reloads in this tab</span>
+        </label>
+        <p id="queue-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
         <input
           id="queue-input"
           type="file"
