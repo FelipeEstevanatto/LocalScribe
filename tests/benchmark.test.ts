@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/benchmark';
+import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/benchmark';
 import { getModel, resolveModelFiles, STUDIO_WHISPER_MODEL_ID, STUDIO_WHISPER_VARIANT_ID } from '../src/catalog';
 
 test('WER ignores formatting and counts insertions, deletions, substitutions and empty output', () => {
@@ -8,6 +8,13 @@ test('WER ignores formatting and counts insertions, deletions, substitutions and
   expect(wordErrorRate('one two three four', 'two four')).toBe(0.5);
   expect(wordErrorRate('one two', '')).toBe(1);
   expect(wordErrorRate('one', 'two three')).toBe(2);
+});
+
+test('CER scores unspaced Unicode text and counts empty output', () => {
+  expect(characterErrorRate('游猎活动。', '游猎 活动！')).toBe(0);
+  expect(characterErrorRate('游猎活动', '游猎行动')).toBe(0.25);
+  expect(characterErrorRate('𠮷野家', '吉野家')).toBe(1 / 3);
+  expect(characterErrorRate('游猎活动', '')).toBe(1);
 });
 
 test('WebGPU.Studio benchmark uses the FP32 encoder and Q8 decoder while the app defaults to FP32', () => {

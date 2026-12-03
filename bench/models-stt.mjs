@@ -13,8 +13,9 @@
  */
 const { chromium } = await import(process.env.BENCH_PLAYWRIGHT ?? 'playwright');
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/benchmark.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -30,6 +31,25 @@ const lengths = opt('lengths', '30s,5min,30min').split(',');
 const cpu = Number(opt('cpu', '1'));
 const GPU_ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
 const fixture = (length) => resolve(`temp/perf/fixtures/speech-${length}.wav`);
+const corpusPath = opt('corpus', '');
+const metrics = { wer: wordErrorRate, cer: characterErrorRate };
+const corpus = corpusPath === 'jfk'
+  ? [{ file: resolve('public/samples/jfk.wav'), reference: SAMPLE_TRANSCRIPT, metric: 'wer' }]
+  : corpusPath ? await loadCorpus(corpusPath) : null;
+
+async function loadCorpus(path) {
+  const cases = await Bun.file(path).json();
+  if (!Array.isArray(cases) || !cases.length) throw new Error('The corpus must contain at least one clip.');
+  return cases.map((clip) => {
+    const metric = clip?.metric ?? 'wer';
+    if (typeof clip?.file !== 'string' || typeof clip.reference !== 'string' || !Object.hasOwn(metrics, metric)
+      || (clip.language !== undefined && typeof clip.language !== 'string')) {
+      throw new Error('Each corpus clip must have a file, reference, and a valid WER or CER metric.');
+    }
+    metrics[metric](clip.reference, '');
+    return { ...clip, metric, file: resolve(dirname(resolve(path)), clip.file) };
+  });
+}
 
 const POLL = () => {
   window.__phase = { t0: 0, downloadFirst: null, downloadLast: null, inferenceFirst: null, inferenceLast: null };
@@ -44,8 +64,16 @@ const POLL = () => {
 };
 
 async function transcribe(page, file) {
+  const importStart = Date.now();
   await page.setInputFiles('#file-input', file);
-  await page.waitForFunction(() => !document.getElementById('transcribe-btn').disabled, null, { timeout: 60000 });
+  const ready = await page.waitForFunction(() => {
+    if (!document.getElementById('error-banner').classList.contains('hidden')) return 'error';
+    if (!document.getElementById('transcribe-btn').disabled) return 'ready';
+  }, null, { timeout: 60000 });
+  if (await ready.jsonValue() === 'error') {
+    return { text: '', stats: '', backend: null, words: 0, wallMs: Date.now() - importStart,
+      error: (await page.locator('#error-banner').innerText()).trim().slice(0, 300) };
+  }
   await page.evaluate(() => {
     document.getElementById('run-stats').textContent = '';
     window.__lt = [];
@@ -59,20 +87,26 @@ async function transcribe(page, file) {
   await page.waitForFunction(() => {
     const stats = document.getElementById('run-stats');
     const error = document.getElementById('error-banner');
-    return (stats && !stats.classList.contains('hidden') && stats.textContent.trim()) || (error && !error.classList.contains('hidden'));
+    const status = document.getElementById('status-line');
+    return !document.getElementById('transcribe-btn').disabled
+      && ((!stats.classList.contains('hidden') && stats.textContent.trim())
+      || !error.classList.contains('hidden') || status.textContent.startsWith('No speech was detected.'));
   }, null, { timeout: 3 * 3600_000, polling: 100 });
   const wallMs = Date.now() - start;
   return page.evaluate(async (wallMs) => {
     const text = document.getElementById('transcript').value ?? '';
     const error = document.getElementById('error-banner');
+    const backendLabel = document.getElementById('backend-badge').textContent;
     const usage = (await navigator.storage.estimate()).usage;
     const tasks = window.__lt ?? [];
     return {
       wallMs,
       stats: document.getElementById('run-stats').textContent.trim(),
+      backend: /webgpu/i.test(backendLabel) ? 'webgpu' : /wasm/i.test(backendLabel) ? 'wasm' : null,
       error: error && !error.classList.contains('hidden') ? error.textContent.trim().slice(0, 300) : null,
       phase: { ...window.__phase, t0: undefined },
       words: (text.match(/\S+/g) ?? []).length,
+      text,
       head: text.slice(0, 160),
       storageDeltaMB: window.__usage0 != null ? +((usage - window.__usage0) / 1048576).toFixed(1) : null,
       longTasks: tasks.length,
@@ -86,61 +120,81 @@ function parseStats(stats) {
   const decode = /([\d.]+) s decode/.exec(stats)?.[1];
   const rtf = /([\d.]+)× real time/.exec(stats)?.[1];
   const load = /([\d.]+) s model load/.exec(stats)?.[1];
-  const backend = stats.split('·').map((s) => s.trim()).find((s) => /webgpu|wasm|cpu/i.test(s)) ?? null;
-  return { decodeS: decode ? Number(decode) : null, realtimeX: rtf ? Number(rtf) : null, loadS: load ? Number(load) : null, backend };
+  return { decodeS: decode ? Number(decode) : null, realtimeX: rtf ? Number(rtf) : null, loadS: load ? Number(load) : null };
 }
 
 const results = [];
 for (const device of devices) {
   const profile = mkdtempSync(join(tmpdir(), 'ls-stt-'));
-  const context = await chromium.launchPersistentContext(profile, { headless: true, args: GPU_ARGS, viewport: { width: 1440, height: 1000 } });
-  await context.addInitScript(POLL);
-  await context.addInitScript(() => {
-    window.__lt = [];
-    try { new PerformanceObserver((list) => window.__lt.push(...list.getEntries().map((e) => e.duration))).observe({ type: 'longtask' }); } catch {}
-  });
-  const page = context.pages()[0] ?? await context.newPage();
-  page.on('dialog', (d) => d.accept());
-  const cdp = await context.newCDPSession(page);
-  if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
-  const open = async () => {
-    await page.goto(`${BASE}/?ui=en#/transcribe`, { waitUntil: 'load' });
-    await page.waitForSelector('#model-select');
-    await page.selectOption('#model-select', model);
-    if (variant) await page.selectOption('#variant-select', variant).catch(() => undefined);
-    await page.click(device === 'cpu' ? '#device-cpu' : '#device-webgpu').catch(() => undefined);
-    await page.waitForTimeout(500);
-  };
-  await open();
-  const env = await page.evaluate(async () => {
-    const a = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
-    return { userAgent: navigator.userAgent, crossOriginIsolated, hardwareConcurrency: navigator.hardwareConcurrency, gpuAdapter: a ? { vendor: a.info.vendor, architecture: a.info.architecture } : null };
-  });
-  const row = { model, variant: variant || 'default', device, env, cpuThrottle: cpu, cases: [] };
-  const record = async (label, length) => {
-    const sample = await transcribe(page, fixture(length));
-    Object.assign(sample, parseStats(sample.stats));
-    row.cases.push({ label, length, ...sample });
-    console.error(`${model}/${variant} ${device} ${label} ${length}: wall ${sample.wallMs} ms · ${sample.stats}${sample.error ? ' · ERROR ' + sample.error : ''}`);
-    return sample;
-  };
-  // Cold: empty profile, includes the download and session creation.
-  const cold = await record('cold', '30s');
-  if (!cold.error) {
-    await record('warm', '30s');
-    // Cached on disk but not in memory.
+  const context = await chromium.launchPersistentContext(profile, { channel: process.env.BENCH_CHANNEL, headless: true, args: GPU_ARGS, viewport: { width: 1440, height: 1000 } });
+  try {
+    await context.addInitScript(POLL);
+    await context.addInitScript(() => {
+      window.__lt = [];
+      try { new PerformanceObserver((list) => window.__lt.push(...list.getEntries().map((e) => e.duration))).observe({ type: 'longtask' }); } catch {}
+    });
+    const page = context.pages()[0] ?? await context.newPage();
+    page.on('dialog', (d) => d.accept());
+    const cdp = await context.newCDPSession(page);
+    if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
+    const open = async (reload = false) => {
+      const url = new URL(BASE);
+      url.search = new URLSearchParams({ ui: 'en', model, ...(variant && { variant }), ...(device === 'cpu' && { cpu: '1' }) });
+      url.hash = '/transcribe';
+      if (reload) await page.reload({ waitUntil: 'load' });
+      else await page.goto(url.href, { waitUntil: 'load' });
+      await page.locator('#model-select option').first().waitFor({ state: 'attached' });
+      await page.waitForFunction(({ model, variant }) => document.getElementById('model-select').value === model
+        && (!variant || document.getElementById('variant-select').value === variant), { model, variant }, { timeout: 10000 });
+    };
     await open();
-    await record('disk-cached', '30s');
-    for (const length of lengths) {
-      for (let run = 0; run < (length === '30min' ? Math.min(runs, 3) : runs); run += 1) await record('speed', length);
+    const env = await page.evaluate(async () => {
+      const a = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+      return { userAgent: navigator.userAgent, crossOriginIsolated, hardwareConcurrency: navigator.hardwareConcurrency, gpuAdapter: a ? { vendor: a.info.vendor, architecture: a.info.architecture } : null };
+    });
+    const row = { model, variant: await page.locator('#variant-select').inputValue(), device, env, cpuThrottle: cpu, cases: [] };
+    const record = async (label, length, clip) => {
+      const { text, ...sample } = await transcribe(page, clip?.file ?? fixture(length));
+      Object.assign(sample, parseStats(sample.stats));
+      sample.outcome = sample.error ? 'error' : text.trim() ? 'transcript' : 'empty';
+      sample.deviceMatched = sample.backend ? sample.backend === (device === 'cpu' ? 'wasm' : device) : null;
+      if (clip) {
+        sample.language = clip.language ?? '';
+        sample.metric = clip.metric;
+        sample.errorRate = sample.error ? null : metrics[clip.metric](clip.reference, text);
+      }
+      row.cases.push({ label, length, ...sample });
+      console.error(`${model}/${row.variant} ${device} ${label} ${length}: wall ${sample.wallMs} ms · ${sample.stats || sample.outcome}${sample.error ? ' · ERROR ' + sample.error : ''}`);
+      return sample;
+    };
+    if (corpus) {
+      for (const clip of corpus) {
+        if (clip.language !== undefined) {
+          await page.selectOption('#language-select', clip.language, { force: true });
+        } else if (await page.locator('#language-select option').count()) {
+          await page.selectOption('#language-select', '', { force: true });
+        }
+        for (let run = 0; run < runs; run += 1) await record('quality', clip.file, clip);
+      }
+    } else {
+      const cold = await record('cold', '30s');
+      if (!cold.error) {
+        await record('warm', '30s');
+        await open(true);
+        await record('disk-cached', '30s');
+        for (const length of lengths) {
+          for (let run = 0; run < (length === '30min' ? Math.min(runs, 3) : runs); run += 1) await record('speed', length);
+        }
+      }
     }
+    results.push(row);
+  } finally {
+    await context.close();
+    try { rmSync(profile, { recursive: true, force: true }); } catch { await new Promise((r) => setTimeout(r, 2000)); try { rmSync(profile, { recursive: true, force: true }); } catch { console.error('could not delete', profile); } }
   }
-  results.push(row);
-  await context.close();
-  try { rmSync(profile, { recursive: true, force: true }); } catch { await new Promise((r) => setTimeout(r, 2000)); try { rmSync(profile, { recursive: true, force: true }); } catch { console.error('could not delete', profile); } }
 }
 
 mkdirSync('temp/perf/results', { recursive: true });
-const name = `temp/perf/results/stt-${model}-${variant || 'default'}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
-writeFileSync(name, JSON.stringify({ benchmark: 'stt', base: BASE, results }, null, 2));
-console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map((c) => ({ label: c.label, length: c.length, wallMs: c.wallMs, decodeS: c.decodeS, realtimeX: c.realtimeX, loadS: c.loadS, backend: c.backend, words: c.words, error: c.error })) })), null, 2));
+const name = `temp/perf/results/stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
+writeFileSync(name, JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
+console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));

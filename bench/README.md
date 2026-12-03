@@ -1,5 +1,34 @@
 # Performance benchmarks
 
+## Speech-to-text accuracy
+
+Start the dev server and run a model on the bundled JFK sample or on a corpus
+with reference transcripts. Set `BENCH_CHANNEL=msedge` to use installed Edge
+for WebGPU. Use `--device cpu` for WASM.
+
+```sh
+bun run dev -- --host 127.0.0.1 --port 5174
+bun bench/models-stt.mjs --model phonon-2.5 --device webgpu --runs 1 --corpus jfk
+bun bench/models-stt.mjs --model rumble-2-flash --device webgpu --runs 1 --corpus ./clips.json
+```
+
+Each entry in the JSON corpus identifies an audio file relative to the manifest.
+The metric defaults to WER. Use CER for unspaced text such as Mandarin. Both
+metrics ignore punctuation and case. The optional `language` must match a model
+language setting. Omit it for automatic detection.
+
+```json
+[
+  { "file": "english.wav", "reference": "This is an English test." },
+  { "file": "mandarin.wav", "reference": "这是测试。", "metric": "cer" }
+]
+```
+
+Reports under `temp/perf/results/` show the backend, whether it matched the
+requested device, and an outcome for each clip. Empty results score 100% error.
+App errors have no accuracy score. Omit `--corpus` to run the cold, warm, and
+disk-cached speed suite with the generated performance fixtures.
+
 These are local, reproducible checks for the parts that dominate the app:
 the Qwen/Rumble log-mel frontend, video timeline interaction, media import,
 export, and ASR load/cancel behavior.

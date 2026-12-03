@@ -5,9 +5,19 @@ export const SAMPLE_TRANSCRIPT =
 export function wordErrorRate(reference: string, hypothesis: string): number {
   const words = (text: string) =>
     text.normalize('NFKC').replaceAll('’', "'").toLowerCase().match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/gu) ?? [];
-  const expected = words(reference);
-  const actual = words(hypothesis);
-  if (!expected.length) throw new Error('Word error rate requires a reference transcript.');
+  return errorRate(words(reference), words(hypothesis));
+}
+
+/** Character error rate uses Unicode code points and ignores punctuation and whitespace. */
+export function characterErrorRate(reference: string, hypothesis: string): number {
+  const characters = (text: string) => Array.from(
+    text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, ''),
+  );
+  return errorRate(characters(reference), characters(hypothesis));
+}
+
+function errorRate(expected: string[], actual: string[]): number {
+  if (!expected.length) throw new Error('Error rate requires a reference transcript.');
 
   let previous = Array.from({ length: actual.length + 1 }, (_, index) => index);
   for (const [index, word] of expected.entries()) {
