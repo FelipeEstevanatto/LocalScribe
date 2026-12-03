@@ -13,3 +13,6 @@ coverage/
 tmp-test/
 
 public/bench/
+
+# Generated reports (UI reviews, benchmark exports)
+/output/
