@@ -7,7 +7,6 @@
 import { isSupportedFile, isVideoFile } from './audio';
 import { translateUi } from './i18n';
 import { getStorageInfo } from './model';
-import { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } from './music-model';
 import { formatBytes } from './transfer';
 import { deleteVideoProject, listVideoProjects } from './video-projects';
 
@@ -260,12 +259,25 @@ export function showTipFor(view: string): void {
 
 /* Engine storage -------------------------------------------------------------- */
 
-export async function renderEngineStorage(container: HTMLElement, multithreaded: () => boolean): Promise<void> {
-  container.replaceChildren();
+export interface StorageTargets {
+  /** The usage meter, shown above the downloaded models list. */
+  summary: HTMLElement;
+  /** Video projects and built-in engines, shown below it. */
+  details: HTMLElement;
+}
+
+let storageRender = 0;
+
+export async function renderEngineStorage(targets: StorageTargets, multithreaded: () => boolean): Promise<void> {
+  const render = ++storageRender;
   const [info, projects] = await Promise.all([
     getStorageInfo().catch(() => ({ available: false, usage: 0, quota: 0, persisted: false })),
     listVideoProjects().catch(() => []),
   ]);
+  if (render !== storageRender) return;
+  const container = targets.details;
+  targets.summary.replaceChildren();
+  container.replaceChildren();
   const projectBytes = projects.reduce((sum, project) => sum + (project.bytes || 0), 0);
   const used = info.available ? Math.max(info.usage, projectBytes) : projectBytes;
   const other = Math.max(0, used - projectBytes);
@@ -338,7 +350,7 @@ export async function renderEngineStorage(container: HTMLElement, multithreaded:
     legendItem('is-other', 'Models & other data', other),
   );
   summary.append(head, meter, legend);
-  container.append(summary);
+  targets.summary.append(summary);
 
   const projectsSection = document.createElement('section');
   projectsSection.className = 'storage-projects';
@@ -393,7 +405,7 @@ export async function renderEngineStorage(container: HTMLElement, multithreaded:
         remove.disabled = true;
         try {
           await deleteVideoProject(project.id);
-          await renderEngineStorage(container, multithreaded);
+          await renderEngineStorage(targets, multithreaded);
         } catch {
           remove.disabled = false;
         }
@@ -411,9 +423,9 @@ export async function renderEngineStorage(container: HTMLElement, multithreaded:
   enginesHead.className = 'storage-section-head';
   const enginesTitleWrap = document.createElement('div');
   const enginesTitle = document.createElement('h3');
-  enginesTitle.textContent = 'Models, engines & decoders';
+  enginesTitle.textContent = 'Built-in engines';
   const enginesHint = document.createElement('p');
-  enginesHint.textContent = 'Downloads and built-in runtimes used by the audio and video tools.';
+  enginesHint.textContent = 'Runtimes the audio and video tools use. Downloaded models are listed above.';
   enginesTitleWrap.append(enginesTitle, enginesHint);
   enginesHead.append(enginesTitleWrap);
   engines.append(enginesHead);
@@ -424,7 +436,7 @@ export async function renderEngineStorage(container: HTMLElement, multithreaded:
     item.className = 'engine-row';
     const text = document.createElement('div');
     text.className = 'min-w-0';
-    text.innerHTML = '<p class="truncate text-sm font-medium text-white"></p><p class="text-[11px] text-slate-400"></p>';
+    text.innerHTML = '<p class="truncate text-xs font-medium text-slate-200"></p><p class="mt-0.5 text-[10px] text-slate-400"></p>';
     text.children[0].textContent = name;
     text.children[1].textContent = detail;
     item.append(text);
@@ -436,21 +448,13 @@ export async function renderEngineStorage(container: HTMLElement, multithreaded:
       button.addEventListener('click', async () => {
         button.disabled = true;
         await action.run();
-        await renderEngineStorage(container, multithreaded);
+        await renderEngineStorage(targets, multithreaded);
       });
       item.append(button);
     }
     rows.push(item);
   };
 
-  let cache: Cache | null = null;
-  try { cache = await caches.open(MUSIC_MODEL_CACHE); } catch { /* storage unavailable */ }
-  for (const spec of Object.values(MUSIC_MODEL_VARIANTS)) {
-    const stored = cache ? await cache.match(spec.url) : undefined;
-    row(`Vocal remover · ${spec.label}`, stored ? `${formatBytes(spec.bytes)} saved on this device` : `Not downloaded · ${formatBytes(spec.bytes)}`, stored && cache
-      ? { label: 'Delete', run: async () => { await cache!.delete(spec.url); } }
-      : undefined);
-  }
   row('Media engine', `Mediabunny/WebCodecs fast path · FFmpeg ${multithreaded() ? 'multithreaded' : 'single-threaded'} fallback on demand (about 33 MB)`);
   row('Video encoder (WebCodecs)', typeof VideoEncoder !== 'undefined' ? 'Built into this browser · uses hardware encoding when available · no download' : 'Not available in this browser · video exports use FFmpeg instead');
   engines.append(...rows);

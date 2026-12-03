@@ -1026,5 +1026,12 @@
   "Stärke der Rauschentfernung",
   "Voll",
   "Stark (bis 24 dB)",
-  "Sanft (bis 12 dB)"
+  "Sanft (bis 12 dB)",
+  "Transkriptionsmodelle",
+  "Sprach-, Stimm- und Bildmodelle vergleichen und verwalten, was auf diesem Gerät gespeichert ist.",
+  "Sprachmodelle",
+  "Stimm-, Bild- und Werkzeugmodelle",
+  "Integrierte Engines",
+  "Laufzeiten, die die Audio- und Videowerkzeuge nutzen. Heruntergeladene Modelle stehen oben.",
+  "Noch nichts heruntergeladen. Modelle erscheinen hier nach dem ersten Download."
 ]

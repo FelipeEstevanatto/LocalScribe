@@ -447,7 +447,7 @@ const VIEW_META: Record<
     eyebrow: 'Library',
     title: 'Models & storage',
     description:
-      'Ten speech models, four voice engines, and nine vision models. Compare size, languages, accuracy, licenses, and cache state.',
+      'Compare speech, voice, and vision models, and manage what is saved on this device.',
   },
   history: {
     eyebrow: 'Library',
@@ -1494,7 +1494,7 @@ function navigate(
     renderResearchModels();
     renderModelCards();
     void refreshCacheStatus();
-    void renderEngineStorage(byId<HTMLDivElement>('engine-storage-list'), () => sharedFfmpeg().multithreaded);
+    renderModelsStorage();
   }
   showTipFor(view);
   if (view === 'settings') {
@@ -5061,7 +5061,7 @@ async function clearAllCache(): Promise<void> {
     if (typeof caches !== 'undefined') {
       // Speaker detection, OCR, and the Cactus engine (Mirage) keep their own caches.
       await Promise.all(
-        ['localscribe-woof-v1', 'localscribe-diarization-v1', 'localscribe-ocr-v1', 'localscribe-cactus-v1']
+        ['localscribe-woof-v1', 'localscribe-diarization-v1', 'localscribe-ocr-v1', 'localscribe-cactus-v1', 'localscribe-deepfilternet3-v1']
           .map((name) => caches.delete(name).catch(() => false)),
       );
     }
@@ -6166,25 +6166,26 @@ async function refreshDownloadedModels(): Promise<void> {
         : a.model.name.localeCompare(b.model.name),
     );
 
+    speechCachedBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
     if (!entries.length) {
       renderModelCards();
       els.downloadedModels.innerHTML =
-        '<p class="rounded-xl border border-white/5 bg-white/[0.03] px-3 py-3 text-[11px] text-slate-400">Nothing downloaded yet. The selected model will appear here after its first download.</p>';
+        '<p class="storage-empty">Nothing downloaded yet. Models appear here after their first download.</p>';
       els.clearAllCacheBtn.disabled = true;
       cacheStatusSnapshotAt = Date.now();
       await appendOtherCachedModels(true);
       return;
     }
 
-    els.downloadedModels.innerHTML = entries
-      .map(({ model, variant, cached }) => {
+    els.downloadedModels.innerHTML = '<p class="downloaded-group">Speech models</p>' + entries
+      .map(({ model, variant, bytes, cached }) => {
         const loaded =
           state.engine?.modelId === model.id &&
           state.engine.variantId === variant.id;
         const badge = loaded ? 'Ready now' : cached ? 'Cached' : 'Partial';
         const tone = loaded || cached ? 'badge-good' : 'badge-warn';
         return `
-        <div class="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2">
+        <div class="downloaded-row">
           <button type="button" class="min-w-0 flex-1 text-left" data-model-id="${model.id}" data-variant-id="${variant.id}">
             <span class="flex items-center gap-2">
               <span class="truncate text-xs font-medium text-slate-200">${model.name}</span>
@@ -6192,6 +6193,7 @@ async function refreshDownloadedModels(): Promise<void> {
             </span>
             <span class="mt-0.5 block truncate text-[10px] text-slate-400">${variant.label}${cached ? '' : ' · download can resume'}</span>
           </button>
+          <span class="downloaded-size">${formatBytes(bytes)}</span>
           <button type="button" class="icon-btn shrink-0" data-clear-model="${model.id}" aria-label="Delete cached ${model.name}">
             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5" />
@@ -6216,6 +6218,14 @@ async function refreshDownloadedModels(): Promise<void> {
 }
 
 let otherCachedModels: OtherCachedModel[] = [];
+let speechCachedBytes = 0;
+
+/** Total of every listed download, next to the Clear all button. */
+function renderDownloadedTotal(): void {
+  const total = speechCachedBytes + otherCachedModels.reduce((sum, row) => sum + row.bytes, 0);
+  const label = document.getElementById('downloaded-total');
+  if (label) label.textContent = total > 0 ? formatBytes(total) : '';
+}
 
 /**
  * Add voice, vision, OCR, separation and other caches under the speech
@@ -6223,17 +6233,19 @@ let otherCachedModels: OtherCachedModel[] = [];
  */
 async function appendOtherCachedModels(speechListEmpty: boolean): Promise<void> {
   otherCachedModels = await listOtherCachedModels().catch(() => []);
+  renderDownloadedTotal();
   if (!otherCachedModels.length) return;
   if (speechListEmpty) els.downloadedModels.innerHTML = '';
   const rows = otherCachedModels.map((row, index) => `
-    <div class="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-3 py-2">
+    <div class="downloaded-row">
       <span class="min-w-0 flex-1">
         <span class="flex items-center gap-2">
           <span class="truncate text-xs font-medium text-slate-200" data-no-i18n>${escapeHtml(row.label)}</span>
           <span class="badge badge-good">Cached</span>
         </span>
-        <span class="mt-0.5 block truncate text-[10px] text-slate-400">${formatBytes(row.bytes)}</span>
+        ${row.detail ? `<span class="mt-0.5 block truncate text-[10px] text-slate-400" data-no-i18n>${escapeHtml(row.detail)}</span>` : ''}
       </span>
+      <span class="downloaded-size">${formatBytes(row.bytes)}</span>
       <button type="button" class="icon-btn shrink-0" data-clear-other="${index}" aria-label="Delete cached ${escapeHtml(row.label)}">
         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5" />
@@ -6242,12 +6254,22 @@ async function appendOtherCachedModels(speechListEmpty: boolean): Promise<void> 
     </div>`).join('');
   els.downloadedModels.insertAdjacentHTML(
     'beforeend',
-    `<p class="mt-3 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Voice, vision, and tool models</p>${rows}`,
+    `<p class="downloaded-group">Voice, vision, and tool models</p>${rows}`,
   );
   els.clearAllCacheBtn.disabled = state.busy !== 'idle';
 }
 
+/** The storage summary, projects, and engines on the Models & storage page. */
+function renderModelsStorage(): void {
+  if (currentView !== 'models') return;
+  void renderEngineStorage(
+    { summary: byId<HTMLDivElement>('engine-storage-summary'), details: byId<HTMLDivElement>('engine-storage-list') },
+    () => sharedFfmpeg().multithreaded,
+  );
+}
+
 async function refreshStorageStatus(): Promise<void> {
+  renderModelsStorage();
   const [info, projects] = await Promise.all([
     getStorageInfo(),
     listVideoProjects().catch(() => []),

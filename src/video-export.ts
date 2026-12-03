@@ -952,7 +952,7 @@ async function exportWithWebCodecs(
   }
 
   try {
-    job.onProgress(0.9, 'Writing the file');
+    job.onProgress(0.1, 'Writing the file');
     const output = new Output({ format: outFormat, target });
     const videoSource = new EncodedVideoPacketSource(outputCodec!);
     output.addVideoTrack(videoSource, { rotation: copied ? await tracks[0].getRotation() : 0 });
@@ -997,7 +997,6 @@ async function exportWithWebCodecs(
           if (media.owned) media.input.dispose();
         }
         completed += segment.length;
-        job.onProgress(0.1 + 0.8 * Math.min(1, completed / total), 'Writing the file');
       }
     }
 
@@ -1041,6 +1040,7 @@ async function exportWithWebCodecs(
     let nextVideo = await video.next();
     let nextAudio = await audio.next();
     let written = 0;
+    const writeFrom = copied ? 0.1 : 0.9;
     while (!nextVideo.done || !nextAudio.done) {
       abortable(signal);
       const takeVideo = nextAudio.done || (!nextVideo.done && nextVideo.value.packet.timestamp <= nextAudio.value.packet.timestamp);
@@ -1052,7 +1052,8 @@ async function exportWithWebCodecs(
         await audioSource!.add(nextAudio.value.packet, nextAudio.value.meta);
         nextAudio = await audio.next();
       }
-      job.onProgress(0.9 + 0.1 * Math.min(1, written / total), 'Writing the file');
+      // Copied packets are the whole job; after encoding, writing is the last 10%.
+      job.onProgress(writeFrom + (1 - writeFrom) * Math.min(1, written / total), 'Writing the file');
     }
     if (subtitles && job.captions) {
       await subtitles.add(toVtt(job.captions.cues.filter((cue) => cue.start < total)));
@@ -1186,6 +1187,10 @@ export function linkedSourceVideos(job: ExportJob): ExportVideoClip[] | null {
 }
 
 export async function exportVideo(job: ExportJob): Promise<ExportResult> {
+  // Stages report their own share of the bar; never let it move backwards.
+  const report = job.onProgress;
+  let reached = 0;
+  job = { ...job, onProgress: (fraction, label) => { reached = Math.max(reached, fraction); report(reached, label); } };
   const { videos, audios, settings, signal } = job;
   const ffmpeg = sharedFfmpeg();
   const streaming = Boolean(job.writable);
@@ -1284,7 +1289,8 @@ export async function exportVideo(job: ExportJob): Promise<ExportResult> {
     let browser: Blob | null = null;
     if (originalSoundOnly(videos, audios, settings, job.captions)) {
       try {
-        browser = await renderBrowserSoundtrack(videos, signal, job.onProgress);
+        // The picture starts at 10%: the soundtrack fills the bar up to there.
+        browser = await renderBrowserSoundtrack(videos, signal, (fraction, label) => job.onProgress(fraction * 0.1, label));
       } catch (error) {
         if (signal.aborted) throw error;
         console.warn('Browser soundtrack unavailable; using FFmpeg.', error);

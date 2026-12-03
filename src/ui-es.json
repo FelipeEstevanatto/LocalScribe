@@ -1026,5 +1026,12 @@
   "Intensidad de la eliminación de ruido",
   "Total",
   "Fuerte (hasta 24 dB)",
-  "Suave (hasta 12 dB)"
+  "Suave (hasta 12 dB)",
+  "Modelos de transcripción",
+  "Compara modelos de habla, voz y visión, y gestiona lo que se guarda en este dispositivo.",
+  "Modelos de habla",
+  "Modelos de voz, visión y herramientas",
+  "Motores integrados",
+  "Entornos que usan las herramientas de audio y vídeo. Los modelos descargados aparecen arriba.",
+  "Aún no hay descargas. Los modelos aparecen aquí tras su primera descarga."
 ]

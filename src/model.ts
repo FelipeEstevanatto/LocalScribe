@@ -19,7 +19,7 @@ import {
   type OmnilingualTokens,
 } from './omnilingual';
 import { computeNemoLogMel } from './mel';
-import { MUSIC_MODEL_CACHE } from './music-model';
+import { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } from './music-model';
 import {
   QwenTokenizer,
   cleanQwenTranscript,
@@ -225,6 +225,10 @@ export interface OtherCachedModel {
   cacheName: string;
   /** For entries inside transformers-cache: the Hugging Face repo prefix. */
   repo?: string;
+  /** For a single file inside a shared cache (one vocal remover variant). */
+  url?: string;
+  /** Secondary line, such as the Hugging Face repo a row came from. */
+  detail?: string;
 }
 
 const OTHER_CACHE_LABELS: Record<string, string> = {
@@ -232,7 +236,8 @@ const OTHER_CACHE_LABELS: Record<string, string> = {
   'localscribe-diarization-v1': 'Speaker detection',
   'localscribe-ocr-v1': 'PP-OCR text recognition',
   'localscribe-cactus-v1': 'Cactus engine',
-  'localscribe-htdemucs-v1': 'HTDemucs stem separation',
+  'localscribe-htdemucs-v1': 'Vocal remover (HTDemucs)',
+  'localscribe-deepfilternet3-v1': 'Noise removal (DeepFilterNet3)',
   'localscribe-supertonic-v1': 'Supertonic 3 voice',
   'kokoro-voices': 'Kokoro voice styles',
 };
@@ -276,6 +281,19 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
       }
       continue;
     }
+    if (name === MUSIC_MODEL_CACHE) {
+      // One row per separation variant, so each can be deleted on its own.
+      for (const request of keys) {
+        const variant = Object.values(MUSIC_MODEL_VARIANTS).find((spec) => spec.url === request.url);
+        const bytes = await responseBytes(await cache.match(request).catch(() => undefined));
+        rows.push({
+          id: `${name}:${request.url}`,
+          label: variant ? `Vocal remover · ${variant.label}` : OTHER_CACHE_LABELS[name],
+          bytes, cacheName: name, url: request.url, detail: 'HTDemucs',
+        });
+      }
+      continue;
+    }
     if (name === 'transformers-cache') {
       const repos = new Map<string, number>();
       for (const request of keys) {
@@ -285,7 +303,8 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
         repos.set(repo, (repos.get(repo) ?? 0) + await responseBytes(await cache.match(request).catch(() => undefined)));
       }
       for (const [repo, bytes] of repos) {
-        rows.push({ id: `transformers:${repo}`, label: repo, bytes, cacheName: name, repo });
+        const short = repo.split('/').pop() ?? repo;
+        rows.push({ id: `transformers:${repo}`, label: short.replace(/[-_]+/g, ' '), detail: repo, bytes, cacheName: name, repo });
       }
       continue;
     }
@@ -297,9 +316,14 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
 }
 
 /** Delete one row returned by listOtherCachedModels. */
-export async function clearOtherCachedModel(row: Pick<OtherCachedModel, 'cacheName' | 'repo'>): Promise<void> {
+export async function clearOtherCachedModel(row: Pick<OtherCachedModel, 'cacheName' | 'repo' | 'url'>): Promise<void> {
   const storage = cacheStorage();
   if (!storage) return;
+  if (row.url) {
+    const cache = await storage.open(row.cacheName).catch(() => null);
+    await cache?.delete(row.url);
+    return;
+  }
   if (!row.repo) {
     await storage.delete(row.cacheName);
     return;

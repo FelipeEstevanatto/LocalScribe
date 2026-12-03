@@ -1026,5 +1026,12 @@
   "Intensidade da remoção de ruído",
   "Total",
   "Forte (até 24 dB)",
-  "Suave (até 12 dB)"
+  "Suave (até 12 dB)",
+  "Modelos de transcrição",
+  "Compare modelos de fala, voz e visão e gerencie o que fica salvo neste dispositivo.",
+  "Modelos de fala",
+  "Modelos de voz, visão e ferramentas",
+  "Mecanismos integrados",
+  "Runtimes usados pelas ferramentas de áudio e vídeo. Os modelos baixados estão listados acima.",
+  "Nada baixado ainda. Os modelos aparecem aqui após o primeiro download."
 ]

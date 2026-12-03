@@ -1,12 +1,15 @@
 import { AudioFfmpeg, AUDIO_FORMATS, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
 import { isAbortError } from './errors';
 import { QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
-import { VIDEO_FORMATS, clipRange, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
+import { VIDEO_FORMATS, clipRange, compressorTargetMB, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
 import { IMAGE_FORMATS, canvasFor, decodeImage, drawGrid, drawLayer, drawWatermark, encodeImage, renderVideoCollage, toBlob, type ImageFormat, type Layer, type Watermark } from './quick-canvas';
 import { createZip } from './zip';
 import { sharedMedia } from './media-router';
 import { preferredQuickLanguage, QUICK_LOCALE_EVENT, setAppLocaleDisabled } from './app-locale';
 import { quickTranslate, type QuickLanguage } from './quick-locale';
+import { createRangePlayer } from './range-player';
+import { createVideoCompare, type VideoCompare } from './video-compare';
+import { EtaEstimator, formatDuration } from './transfer';
 
 interface QuickOptions {
   download(blob: Blob, name: string): void;
@@ -53,6 +56,10 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   const description = get('description');
   const status = get('status');
   const progress = get<HTMLProgressElement>('progress');
+  const progressBox = get('progress-box');
+  const progressPercent = get('progress-percent');
+  const progressEta = get('progress-eta');
+  const progressDetail = get('progress-detail');
   const output = get('output');
   const cancel = get<HTMLButtonElement>('cancel');
   const run = get<HTMLButtonElement>('run');
@@ -82,6 +89,23 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   let playing = false;
   let frame = 0;
   const t = (value: string) => quickTranslate(language, value);
+  const player = createRangePlayer(rotatePreview, {
+    t: (text) => t(text),
+    duration: () => source?.probe?.duration ?? 0,
+    fps: () => source?.probe?.fps || 30,
+  });
+  rotatePreview.parentElement!.after(player.element);
+  let rangeDraw = 0;
+  // The size estimate follows the selection; redraw at most once per frame.
+  const drawForRange = () => {
+    if (!rangeDraw) rangeDraw = requestAnimationFrame(() => { rangeDraw = 0; draw(); });
+  };
+  player.onRange = (start, end) => {
+    if (!field('start')) return;
+    field('start').value = timeLabel(start);
+    field('end').value = timeLabel(end);
+    drawForRange();
+  };
   const isCollage = () => tool === 'video-collage' || tool === 'image-collage';
   const isImage = () => isImageTool(tool);
   const isCutout = () => tool === 'background-remover';
@@ -253,28 +277,25 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     toggle('tile', 'Tile 3 × 3');
   }
 
+  /** Start and end fields; the player's markers set them and follow them. */
   function rangeFields(): void {
     const length = source?.probe?.duration ?? 0;
     entry('start', 'Start time', timeLabel(0));
     entry('end', 'End time', timeLabel(length));
-    const scrub = (id: string, name: string, initial: number) => {
-      numeric(id + '-handle', name, initial, 0, Math.max(0.001, length), 0.001, 'range');
-      field(id + '-handle').addEventListener('input', () => {
-        field(id).value = timeLabel(number(id + '-handle'));
-        seekPreview(number(id + '-handle'));
-      });
-      field(id).addEventListener('change', () => {
-        const seconds = parseTime(value(id));
-        if (Number.isFinite(seconds)) { field(id + '-handle').value = String(seconds); seekPreview(seconds); }
-      });
-    };
-    scrub('start', 'Start range handle', 0);
-    scrub('end', 'End range handle', length);
-    button('Set start at playhead', () => setRangePoint('start'));
-    button('Set end at playhead', () => setRangePoint('end'));
-    const step = 1 / (source?.probe?.fps || 30);
-    button('Previous frame', () => seekPreview(rotatePreview.currentTime - step));
-    button('Next frame', () => seekPreview(rotatePreview.currentTime + step));
+    for (const id of ['start', 'end']) field(id).addEventListener('change', syncPlayerRange);
+  }
+
+  function syncPlayerRange(): void {
+    const enabled = !!field('start') && !!source?.probe;
+    player.setRangeEnabled(enabled);
+    if (!enabled) return;
+    const start = parseTime(value('start'));
+    const end = parseTime(value('end'));
+    if (Number.isFinite(start) && Number.isFinite(end)) {
+      player.setRange(start, end);
+      // Typed times are rare: redraw now (frames pause while the tab is hidden).
+      if (source?.probe && !working) draw();
+    }
   }
 
   function makeSettings(resetRange = false): void {
@@ -344,6 +365,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       button('Reset mask', () => { rememberMask(); resetMask(initialMask); draw(); });
     } else if (tool.includes('watermark')) {
       markFields();
+      if (tool === 'video-watermark') rangeFields();
     } else if (!isImage()) {
       if (tool === 'extract-audio') {
         const tracks = source?.probe?.audioStreams ?? [];
@@ -370,7 +392,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
           numeric('quality', 'Quality (%)', 80, 1, 100);
           select('quality-preset', 'Quality preset', [['custom', 'Custom'], ['95', 'High'], ['80', 'Medium'], ['55', 'Low']]);
         }
-        if (['video-trimmer', 'change-speed', 'reverse-video', 'extract-frames', 'video-to-gif'].includes(tool)) rangeFields();
+        rangeFields();
         if (tool === 'rotate-video') {
           select('rotation', 'Rotation', [['0', 'None'], ['90', '90° right'], ['180', '180°'], ['270', '90° left']]);
           toggle('flip-x', 'Mirror horizontally'); toggle('flip-y', 'Mirror vertically');
@@ -395,21 +417,13 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     }
     for (const el of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')) {
       if (el.id.startsWith('q-layer') || el.id === 'q-collage-time') continue;
-      if (resetRange && ['q-start', 'q-end', 'q-start-handle', 'q-end-handle', 'q-track'].includes(el.id)) continue;
+      if (resetRange && ['q-start', 'q-end', 'q-track'].includes(el.id)) continue;
       const prior = previous.get(el.id);
       if (!prior || el.type === 'file') continue;
       el.value = prior.value;
       if (el instanceof HTMLInputElement) el.checked = prior.checked;
     }
-  }
-
-  function setRangePoint(id: 'start' | 'end'): void {
-    field(id).value = timeLabel(rotatePreview.currentTime);
-    field(id + '-handle').value = String(rotatePreview.currentTime);
-  }
-
-  function seekPreview(seconds: number): void {
-    if (Number.isFinite(rotatePreview.duration)) rotatePreview.currentTime = clamp(seconds, 0, rotatePreview.duration);
+    syncPlayerRange();
   }
 
   function watermark(): Watermark {
@@ -525,12 +539,20 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       try { rotatePreview.playbackRate = clamp(number('speed', 1), 0.25, 4); } catch { /* export supports the complete range */ }
       rotatePreview.muted = value('audio') === 'mute';
     }
+    if (source?.probe && tool !== 'video-compressor') {
+      // Drop the compressor's size estimate after switching tools.
+      const { width, height, duration } = source.probe;
+      meta.textContent = `${source.file.name} · ${width}×${height} · ${timeLabel(duration)}`;
+    }
     if (tool === 'video-compressor' && source?.probe) {
       const target = value('target') === 'custom' ? number('target-size') : number('target');
       const { width, height, duration } = source.probe;
-      const resolution = number('resolution');
-      const scale = resolution ? Math.min(1, resolution / Math.min(width, height)) : 1;
-      const rough = target ? target * 0.95 : source.file.size / 1_000_000 * scale * scale * (0.3 + number('quality', 80) / 100);
+      const range = player.getRange();
+      // The same plan the export uses, so the estimate matches the result.
+      const rough = target ? target * 0.95 : compressorTargetMB(source.file.size, source.probe, {
+        range: range.end > range.start ? range : { start: 0, end: duration },
+        quality: number('quality', 80), resolution: number('resolution'), audio: 'keep',
+      }) * 0.97;
       meta.textContent = source.file.name + ' · ' + width + '×' + height + ' · ' + timeLabel(duration) +
         ' · ' + t('Estimated size') + ' ≈ ' + rough.toFixed(2) + ' MB' + (target ? ' · ' + t('Target') + ' ≤ ' + target + ' MB' : '');
     }
@@ -727,7 +749,15 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     item.bitmap?.close();
   }
 
-  function setResult(files: ToolFile[] = []): void {
+  let comparison: VideoCompare | null = null;
+
+  /**
+   * Show the result. `compare` describes the part of the source the result
+   * covers, for the before/after viewer (compressor and converter).
+   */
+  function setResult(files: ToolFile[] = [], compare?: { offset: number; length: number }): void {
+    comparison?.destroy();
+    comparison = null;
     for (const url of urls) URL.revokeObjectURL(url);
     urls = [];
     output.replaceChildren();
@@ -746,6 +776,24 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
         img.alt = file.name;
         img.src = url;
         previewHolder.append(img);
+      } else if (compare && source?.probe && file.blob.type.startsWith('video/')) {
+        const originalPart = source.file.size * Math.min(1, compare.length / Math.max(0.001, source.probe.duration));
+        const saved = 1 - file.blob.size / Math.max(1, originalPart);
+        const summary = document.createElement('p');
+        summary.className = 'quick-compare-summary';
+        const mb = (bytes: number) => (bytes / 1_000_000).toFixed(2) + ' MB';
+        summary.append(`${t('Original')} ≈ ${mb(originalPart)} → ${t('Result')} ${mb(file.blob.size)} · `);
+        const change = document.createElement('strong');
+        change.textContent = saved >= 0 ? `${Math.round(saved * 100)}% ${t('smaller')}` : `${Math.round(-saved * 100)}% ${t('larger')}`;
+        if (saved < 0) change.style.color = '#fca5a5';
+        summary.append(change);
+        comparison = createVideoCompare({
+          before: { src: source.url, label: t('Original'), offset: compare.offset },
+          after: { src: url, label: `${t(tool === 'video-compressor' ? 'Compressed' : 'Converted')} · ${mb(file.blob.size)}` },
+          fps: source.probe.fps,
+          t,
+        });
+        previewHolder.append(summary, comparison.element);
       } else if (file.blob.type.startsWith('video/') || file.blob.type.startsWith('audio/')) {
         const media = document.createElement(file.blob.type.startsWith('video/') ? 'video' : 'audio');
         media.controls = true;
@@ -813,6 +861,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     directSave.hidden = !canSaveDirectly();
     directSave.disabled = !hasSource || hasBusy;
     rotatePreview.hidden = !source || isImage() || isCollage();
+    player.element.hidden = rotatePreview.hidden;
     canvas.hidden = !hasSource || (!isImage() && !isCollage() && tool !== 'video-watermark');
     canvas.classList.toggle('quick-overlay', tool === 'video-watermark');
     updateFieldVisibility();
@@ -856,24 +905,52 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     return ['mp4', 'mov', 'mkv', 'webm'].includes(format);
   }
 
-  function progressUpdate(ratio: number | null): void {
-    progress.hidden = false;
+  let estimator = new EtaEstimator();
+  let lastProgress: { ratio: number | null; time: number | null } = { ratio: null, time: null };
+  let progressTimer = 0;
+
+  function progressUpdate(ratio: number | null, time: number | null = null): void {
+    progressBox.hidden = false;
+    lastProgress = { ratio, time };
     if (ratio === null) progress.removeAttribute('value');
     else progress.value = clamp(ratio, 0, 1);
+    renderProgress();
+  }
+
+  /** Percent, time left, elapsed time and speed; also refreshed twice a second. */
+  function renderProgress(): void {
+    const { ratio, time } = lastProgress;
+    const estimate = estimator.update(ratio ?? 0, time);
+    const set = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
+    progressBox.classList.toggle('is-indeterminate', ratio === null);
+    set(progressPercent, ratio === null ? '' : `${(estimate.fraction * 100).toFixed(estimate.fraction < 0.1 ? 1 : 0)}%`);
+    let eta = '';
+    if (ratio !== null) {
+      if (estimate.fraction >= 0.995) eta = t('Finishing…');
+      else if (estimate.etaSeconds === null) eta = t('Estimating time left…');
+      else eta = `${t('Time left')} ${formatDuration(estimate.etaSeconds)}`;
+    }
+    set(progressEta, eta);
+    const parts = [`${t('Elapsed')} ${formatDuration(estimate.elapsedSeconds)}`];
+    if (estimate.speed !== null && estimate.speed > 0) parts.push(`${t('Speed')} ${estimate.speed.toFixed(estimate.speed < 10 ? 1 : 0)}×`);
+    set(progressDetail, parts.join(' · '));
   }
 
   async function perform(message: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
     if (working) return;
     const operation = new AbortController();
     working = operation;
+    estimator = new EtaEstimator();
     setStatus(message); progressUpdate(null); update();
+    progressTimer = window.setInterval(renderProgress, 500);
     try {
       await action(operation.signal);
     } catch (error) {
       setStatus(isAbortError(error) ? 'Cancelled.' : error instanceof Error ? error.message : String(error));
     } finally {
       working = null;
-      progress.hidden = true;
+      window.clearInterval(progressTimer);
+      progressBox.hidden = true;
       update();
     }
   }
@@ -958,7 +1035,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     await perform('Processing on this device…', async (signal) => {
       pause();
       setResult();
-      const report = ({ ratio }: { ratio: number | null }) => progressUpdate(ratio);
+      const report = ({ ratio, time }: { ratio: number | null; time?: number | null }) => progressUpdate(ratio, time ?? null);
       if (isCollage()) {
         const size = collageSize();
         if (size.width * size.height > 16_800_000) throw new Error(t('This image exceeds the canvas size limit.'));
@@ -1008,7 +1085,11 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
         }
         const generated = await processVideo(ffmpeg, tool as VideoOperation, source.file, source.probe, settings, { signal, onProgress: report, disk });
         signal.throwIfAborted();
-        setResult(generated.files);
+        const single = generated.files.length === 1 ? generated.files[0] : null;
+        // Compare when the picture was re-encoded (not when the source was kept as is).
+        const comparable = single && ['video-compressor', 'video-converter'].includes(tool) && single.blob.type.startsWith('video/') &&
+          single.blob.size !== source.file.size;
+        setResult(generated.files, comparable ? { offset: settings.range.start, length: settings.range.end - settings.range.start } : undefined);
         setStatus(generated.note ?? 'Export ready.');
         return;
       }
@@ -1063,6 +1144,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     localizeToolGrid();
     makeSettings();
     update();
+    player.refresh();
     if (!working) draw();
   }
 

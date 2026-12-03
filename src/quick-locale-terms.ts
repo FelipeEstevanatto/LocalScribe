@@ -176,6 +176,29 @@ Place text or a logo over an image.|Sobreponha texto ou um logotipo a uma imagem
 Add a labeled grid for drawing from a reference.|Adicione uma grade rotulada para desenhar a partir de uma referência.|Añade una cuadrícula numerada para dibujar a partir de una referencia.|Ajoutez une grille annotée pour dessiner d’après une référence.|Fügen Sie einer Zeichenvorlage ein beschriftetes Raster hinzu.|为参考图添加带标签的绘画网格。|参照画像にラベル付きの描画グリッドを加えます。|참고 이미지에 셀 이름이 있는 격자를 추가합니다.|Добавьте подписанную сетку для рисования по образцу.
 Remove a background color or refine an AI cutout with brushes.|Remova uma cor de fundo ou corrija um recorte com pincéis.|Quita un color de fondo o retoca un recorte de IA con pinceles.|Retirez une couleur de fond ou retouchez un détourage IA au pinceau.|Entfernen Sie eine Hintergrundfarbe oder bessern Sie eine KI-Freistellung mit Pinseln aus.|移除背景颜色或用画笔修整 AI 抠图。|背景色を取り除くか、AI の切り抜きをブラシで調整します。|배경색을 제거하거나 브러시로 AI 누끼를 다듬습니다.|Удалите цвет фона или поправьте вырезанную ИИ область кистью.
 Crop and arrange several images on one canvas.|Corte e organize várias imagens na mesma tela.|Recorta y organiza varias imágenes en un lienzo.|Recadrez et disposez plusieurs images sur un canevas.|Schneiden Sie mehrere Bilder zu und ordnen Sie sie auf einer Leinwand an.|在同一画布上裁剪并排列多个图像。|複数の画像を切り抜いて一つのキャンバスに配置します。|여러 이미지를 자르고 한 캔버스에 배치합니다.|Обрежьте и разместите несколько изображений на одном холсте.
+Play|Reproduzir|Reproducir|Lecture|Abspielen|播放|再生|재생|Воспроизвести
+Pause|Pausar|Pausar|Pause|Pause|暂停|一時停止|일시정지|Пауза
+Loop selection|Repetir seleção|Repetir selección|Boucler la sélection|Auswahl wiederholen|循环播放所选部分|選択範囲をループ|선택 구간 반복|Повторять выделенное
+Unmute|Ativar som|Activar sonido|Réactiver le son|Ton an|取消静音|ミュート解除|음소거 해제|Включить звук
+Timeline|Linha do tempo|Línea de tiempo|Timeline|Zeitleiste|时间轴|タイムライン|타임라인|Шкала времени
+Finishing…|Finalizando…|Finalizando…|Finalisation…|Wird abgeschlossen…|即将完成…|仕上げ中…|마무리 중…|Завершение…
+Estimating time left…|Calculando tempo restante…|Calculando tiempo restante…|Estimation du temps restant…|Restzeit wird berechnet…|正在估算剩余时间…|残り時間を計算中…|남은 시간 계산 중…|Оценка оставшегося времени…
+Time left|Tempo restante|Tiempo restante|Temps restant|Restzeit|剩余时间|残り時間|남은 시간|Осталось
+Elapsed|Decorrido|Transcurrido|Écoulé|Vergangen|已用时间|経過時間|경과 시간|Прошло
+Speed|Velocidade|Velocidad|Vitesse|Tempo|速度|速度|속도|Скорость
+Comparison|Comparação|Comparación|Comparaison|Vergleich|对比|比較|비교|Сравнение
+Slider|Deslizante|Deslizador|Curseur|Schieberegler|滑块|スライダー|슬라이더|Ползунок
+Side by side|Lado a lado|Lado a lado|Côte à côte|Nebeneinander|并排|左右に並べる|나란히|Рядом
+Result only|Só o resultado|Solo el resultado|Résultat seul|Nur Ergebnis|仅结果|結果のみ|결과만|Только результат
+Zoom out|Diminuir zoom|Alejar|Dézoomer|Verkleinern|缩小|縮小|축소|Уменьшить
+Zoom in|Aumentar zoom|Acercar|Zoomer|Vergrößern|放大|拡大|확대|Увеличить
+Reset zoom|Redefinir zoom|Restablecer zoom|Réinitialiser le zoom|Zoom zurücksetzen|重置缩放|ズームをリセット|확대/축소 초기화|Сбросить масштаб
+Divider position|Posição do divisor|Posición del divisor|Position du séparateur|Position des Trenners|分隔线位置|区切り線の位置|구분선 위치|Положение разделителя
+Comparison. Drag to move the divider; scroll or use + and − to zoom; drag to pan when zoomed.|Comparação. Arraste para mover o divisor; role ou use + e − para o zoom; arraste para mover com zoom.|Comparación. Arrastra para mover el divisor; desplaza o usa + y − para el zoom; arrastra para moverte con zoom.|Comparaison. Faites glisser pour déplacer le séparateur ; faites défiler ou utilisez + et − pour zoomer ; faites glisser pour vous déplacer une fois zoomé.|Vergleich. Ziehen verschiebt den Trenner; scrollen oder + und − zoomt; gezoomt verschiebt Ziehen das Bild.|对比。拖动以移动分隔线；滚动或使用 + 和 − 缩放；放大后拖动以平移。|比較。ドラッグで区切り線を移動、スクロールまたは + と − で拡大縮小、拡大中はドラッグで移動します。|비교. 끌어서 구분선을 옮기고, 스크롤하거나 + 와 − 로 확대/축소하며, 확대 중에는 끌어서 이동합니다.|Сравнение. Перетащите, чтобы сдвинуть разделитель; прокрутка или + и − меняют масштаб; при увеличении перетаскивание сдвигает кадр.
+Compressed|Comprimido|Comprimido|Compressé|Komprimiert|已压缩|圧縮後|압축됨|Сжатое
+Converted|Convertido|Convertido|Converti|Konvertiert|已转换|変換後|변환됨|Конвертированное
+smaller|menor|más pequeño|plus petit|kleiner|更小|小さい|작음|меньше
+larger|maior|más grande|plus grand|größer|更大|大きい|큼|больше
 `;
 
 export const QUICK_TERMS: ReadonlyMap<string, readonly string[]> = new Map(terms.trim().split('\n').map(line => {

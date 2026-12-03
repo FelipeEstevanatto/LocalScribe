@@ -1026,5 +1026,12 @@
   "Intensité de la réduction de bruit",
   "Maximale",
   "Forte (jusqu'à 24 dB)",
-  "Douce (jusqu'à 12 dB)"
+  "Douce (jusqu'à 12 dB)",
+  "Modèles de transcription",
+  "Comparez les modèles de parole, de voix et de vision, et gérez ce qui est enregistré sur cet appareil.",
+  "Modèles de parole",
+  "Modèles de voix, de vision et d'outils",
+  "Moteurs intégrés",
+  "Moteurs utilisés par les outils audio et vidéo. Les modèles téléchargés sont listés ci-dessus.",
+  "Rien de téléchargé pour l'instant. Les modèles apparaissent ici après leur premier téléchargement."
 ]

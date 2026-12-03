@@ -102,6 +102,75 @@ export class WorkMeter {
   }
 }
 
+export interface WorkEstimate {
+  fraction: number;
+  elapsedSeconds: number;
+  /** Null until the pace is known (a few percent in, and a second of work). */
+  etaSeconds: number | null;
+  /** Media seconds processed per second of wall time, when media time is reported. */
+  speed: number | null;
+}
+
+/**
+ * ETA for a job that reports a 0-1 fraction and, optionally, how many media
+ * seconds it has processed. The clock for the pace starts at the first
+ * progress report, so setup (opening files, loading an engine) does not
+ * count as slow work. The ETA eases toward the new estimate instead of
+ * jumping, and drops at least as fast as time passes.
+ */
+export class EtaEstimator {
+  private readonly startedAt: number;
+  private firstAt: number | null = null;
+  private firstFraction = 0;
+  private firstMedia = 0;
+  private eta: number | null = null;
+  private etaAt = 0;
+
+  constructor(now = performance.now()) {
+    this.startedAt = now;
+  }
+
+  update(fraction: number, mediaSeconds: number | null = null, now = performance.now()): WorkEstimate {
+    const done = Math.max(0, Math.min(1, fraction));
+    const elapsedSeconds = (now - this.startedAt) / 1000;
+    if (this.firstAt === null || done < this.firstFraction) {
+      if (done > 0) {
+        this.firstAt = now;
+        this.firstFraction = done;
+        this.firstMedia = mediaSeconds ?? 0;
+        this.eta = null;
+      }
+      return { fraction: done, elapsedSeconds, etaSeconds: null, speed: null };
+    }
+    const span = (now - this.firstAt) / 1000;
+    const progressed = done - this.firstFraction;
+    let speed: number | null = null;
+    if (mediaSeconds !== null && span > 0.5) speed = Math.max(0, mediaSeconds - this.firstMedia) / span;
+    if (done >= 1) {
+      this.eta = 0;
+    } else if (progressed >= 0.02 && span >= 1) {
+      const estimate = (span / progressed) * (1 - done);
+      if (this.eta === null) this.eta = estimate;
+      else {
+        // Count down with the clock, then ease 30% of the way to the new estimate.
+        const counted = Math.max(0, this.eta - (now - this.etaAt) / 1000);
+        this.eta = counted + (estimate - counted) * 0.3;
+      }
+      this.etaAt = now;
+    }
+    return { fraction: done, elapsedSeconds, etaSeconds: this.eta, speed };
+  }
+}
+
+/** "0:42" or "1:02:05", for elapsed and remaining time. */
+export function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const secs = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+}
+
 /**
  * Fetch a URL into memory while reporting cumulative bytes. Falls back to a
  * single arrayBuffer() call when the body cannot be streamed.

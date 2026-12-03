@@ -1026,5 +1026,12 @@
   "Noise removal strength",
   "Full",
   "Strong (up to 24 dB)",
-  "Gentle (up to 12 dB)"
+  "Gentle (up to 12 dB)",
+  "Transcription models",
+  "Compare speech, voice, and vision models, and manage what is saved on this device.",
+  "Speech models",
+  "Voice, vision, and tool models",
+  "Built-in engines",
+  "Runtimes the audio and video tools use. Downloaded models are listed above.",
+  "Nothing downloaded yet. Models appear here after their first download."
 ]
