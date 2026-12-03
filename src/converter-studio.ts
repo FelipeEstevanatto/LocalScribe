@@ -140,7 +140,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   // ---------------------------------------------------------------------------
 
   async function convertSingleItem(item: QueueItem, inBatch = false) {
-    if (!item.targetExt || !queue.includes(item) || active.size || (batch && !inBatch)) return;
+    if (!item.targetExt || !queue.includes(item) || (!inBatch && (active.size || batch))) return;
     active.add(item);
 
     item.status = 'converting';
@@ -189,6 +189,13 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     }
   }
 
+  /** Conversions that are a browser image decode and canvas encode only. */
+  function canvasImageJob(item: QueueItem): boolean {
+    const { category, ext } = detectFileFormat(item.file);
+    return category === 'image' && ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(ext)
+      && ['png', 'jpg', 'jpeg', 'webp'].includes(item.targetExt ?? '');
+  }
+
   async function convertAll() {
     if (isConverting()) return;
     const pending = queue.filter(item => item.targetExt && (item.status === 'idle' || item.status === 'error'));
@@ -198,7 +205,18 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     batch = controller;
     updateActionButtons();
     try {
-      for (const item of pending) {
+      // Image to PNG, JPG or WebP is a browser decode and a canvas encode,
+      // both mostly off the page thread, so several run at once (one at a
+      // time: 174 ms per 1 MP file). Everything else (FFmpeg, AVIF,
+      // documents) stays one at a time after them.
+      const parallel = pending.filter(canvasImageJob);
+      const serial = pending.filter((item) => !canvasImageJob(item));
+      const lanes = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(lanes, parallel.length) }, async () => {
+        while (next < parallel.length && !controller.signal.aborted) await convertSingleItem(parallel[next++], true);
+      }));
+      for (const item of serial) {
         if (controller.signal.aborted) break;
         await convertSingleItem(item, true);
       }
