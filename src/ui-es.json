@@ -1033,5 +1033,8 @@
   "Modelos de voz, visión y herramientas",
   "Motores integrados",
   "Entornos que usan las herramientas de audio y vídeo. Los modelos descargados aparecen arriba.",
-  "Aún no hay descargas. Los modelos aparecen aquí tras su primera descarga."
+  "Aún no hay descargas. Los modelos aparecen aquí tras su primera descarga.",
+  "Corregir sonido apagado",
+  "Recupera las frecuencias altas perdidas por un micrófono tapado, audio telefónico o archivos de baja tasa de bits.",
+  "Archivo de subtítulos (SRT o VTT)"
 ]

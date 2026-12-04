@@ -294,6 +294,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const repairDeclip = $<HTMLInputElement>('repair-declip');
   const repairDenoise = $<HTMLInputElement>('repair-denoise');
   const repairStrength = $<HTMLSelectElement>('repair-strength');
+  const repairDemuffle = $<HTMLInputElement>('repair-demuffle');
   const repairButton = $<HTMLButtonElement>('repair');
 
   // Joiner
@@ -616,7 +617,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     pitchReset.disabled = !pitchPending();
     effectsApply.disabled = busy || !version || !effectsPending();
     effectsReset.disabled = !effectsPending();
-    repairButton.disabled = busy || !version || (!repairDeclip.checked && !repairDenoise.checked);
+    repairButton.disabled = busy || !version || (!repairDeclip.checked && !repairDenoise.checked && !repairDemuffle.checked);
     repairStrength.disabled = !repairDenoise.checked;
     const selection = wave.getSelection();
     cutApply.disabled = busy || !version || (!selection && !Number(fadeIn.value) && !Number(fadeOut.value));
@@ -1253,10 +1254,11 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   });
 
   // Speech repair ------------------------------------------------------------
-  for (const control of [repairDeclip, repairDenoise]) control.addEventListener('change', update);
+  for (const control of [repairDeclip, repairDenoise, repairDemuffle]) control.addEventListener('change', update);
   function repairProgress(update: RepairProgress): void {
     if (update.stage === 'download') progress.bytes('Downloading the noise removal model', update.loaded, update.total, 'First use only · cached afterwards');
     else if (update.stage === 'declip') progress.work('Fixing clipping', update.fraction, 'Runs on this device');
+    else if (update.stage === 'demuffle') progress.work('Bringing back the highs', update.fraction, 'Runs on this device');
     else progress.work('Removing noise', update.fraction, 'AI noise removal runs on this device');
   }
   repairButton.addEventListener('click', () => {
@@ -1264,12 +1266,14 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     if (!version) return;
     const declip = repairDeclip.checked;
     const denoiseAi = repairDenoise.checked;
+    const fixMuffled = repairDemuffle.checked;
     void run('Repairing speech…', async (signal) => {
       const pcm = await readFloatWav(version.blob);
       const result = await repairSpeech(pcm, {
         declip,
         denoise: denoiseAi,
         attenuation: Number(repairStrength.value) || 100,
+        demuffle: fixMuffled,
         resample: async (source, rate) => {
           const wav = writeFloatWav(source.channels, source.sampleRate);
           return readFloatWav(await prepareEditorAudio(ffmpeg, wav, job(signal, 'Resampling to 48 kHz'), ['-ar', String(rate)]));
@@ -1284,6 +1288,12 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
           : 'No clipping found.');
       }
       if (denoiseAi) notes.push('Removed background noise.');
+      if (result.demuffled) {
+        const { boost, cutoff } = result.demuffled;
+        notes.push(cutoff
+          ? `Rebuilt the highs above ${(cutoff / 1000).toFixed(1)} kHz${boost > 0.5 ? ` and lifted dull bands by up to ${boost.toFixed(0)} dB` : ''}.`
+          : boost > 0.5 ? `Lifted dull bands by up to ${boost.toFixed(0)} dB.` : 'The tone was already balanced.');
+      }
       say(`Speech repaired. ${notes.join(' ')} Undo with Ctrl+Z.`, [downloadStep, { label: 'Transcribe it', run: () => toTranscribe.click() }]);
     });
   });

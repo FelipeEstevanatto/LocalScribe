@@ -1033,5 +1033,8 @@
   "Modèles de voix, de vision et d'outils",
   "Moteurs intégrés",
   "Moteurs utilisés par les outils audio et vidéo. Les modèles téléchargés sont listés ci-dessus.",
-  "Rien de téléchargé pour l'instant. Les modèles apparaissent ici après leur premier téléchargement."
+  "Rien de téléchargé pour l'instant. Les modèles apparaissent ici après leur premier téléchargement.",
+  "Corriger le son étouffé",
+  "Rétablit les aigus perdus à cause d’un micro couvert, d’un son de téléphone ou de fichiers à faible débit.",
+  "Fichier de sous-titres (SRT ou VTT)"
 ]

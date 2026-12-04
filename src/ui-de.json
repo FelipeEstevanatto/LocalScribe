@@ -1033,5 +1033,8 @@
   "Stimm-, Bild- und Werkzeugmodelle",
   "Integrierte Engines",
   "Laufzeiten, die die Audio- und Videowerkzeuge nutzen. Heruntergeladene Modelle stehen oben.",
-  "Noch nichts heruntergeladen. Modelle erscheinen hier nach dem ersten Download."
+  "Noch nichts heruntergeladen. Modelle erscheinen hier nach dem ersten Download.",
+  "Dumpfen Klang beheben",
+  "Holt hohe Frequenzen zurück, die durch ein verdecktes Mikrofon, Telefonaudio oder Dateien mit niedriger Bitrate verloren gingen.",
+  "Untertiteldatei (SRT oder VTT)"
 ]

@@ -88,6 +88,8 @@ export function createRangePlayer(video: HTMLVideoElement, options: RangePlayerO
   const played = make('div', 'rp-played', track);
   const playhead = make('div', 'rp-playhead', timeline);
   const hover = make('div', 'rp-hover', timeline);
+  const thumb = make('canvas', 'rp-thumb', hover);
+  const hoverTime = make('span', 'rp-hover-time', hover);
   const markers = {
     start: make('div', 'rp-marker rp-marker-start', timeline),
     end: make('div', 'rp-marker rp-marker-end', timeline),
@@ -279,8 +281,10 @@ export function createRangePlayer(video: HTMLVideoElement, options: RangePlayerO
     }
     const box = track.getBoundingClientRect();
     const seconds = ((event.clientX - box.left) / Math.max(1, box.width)) * duration();
-    hover.textContent = formatPlayerTime(Math.min(Math.max(0, seconds), duration()));
+    const at = Math.min(Math.max(0, seconds), duration());
+    hoverTime.textContent = formatPlayerTime(at);
     hover.style.left = `${share(seconds)}%`;
+    showThumb(at);
   });
   const release = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -289,6 +293,78 @@ export function createRangePlayer(video: HTMLVideoElement, options: RangePlayerO
   };
   timeline.addEventListener('pointerup', release);
   timeline.addEventListener('pointercancel', release);
+
+  // Hover thumbnails: a hidden copy of the video seeks to the hovered time.
+  // One seek at a time, always to the latest request; frames are cached per
+  // half second so moving back and forth costs nothing.
+  const THUMB_WIDTH = 160;
+  const thumbs = new Map<number, ImageBitmap>();
+  let scout: HTMLVideoElement | null = null;
+  let scoutBusy = false;
+  let wanted: number | null = null;
+  const thumbContext = thumb.getContext('2d');
+  const paint = (bitmap: ImageBitmap) => {
+    if (thumb.width !== bitmap.width || thumb.height !== bitmap.height) {
+      thumb.width = bitmap.width;
+      thumb.height = bitmap.height;
+    }
+    thumbContext?.drawImage(bitmap, 0, 0);
+    hover.classList.add('rp-has-thumb');
+  };
+  const clearThumbs = () => {
+    for (const bitmap of thumbs.values()) bitmap.close();
+    thumbs.clear();
+    hover.classList.remove('rp-has-thumb');
+    if (scout) {
+      scout.removeAttribute('src');
+      scout.load();
+      scout = null;
+    }
+  };
+  async function fetchThumb(): Promise<void> {
+    if (scoutBusy || wanted === null || !scout) return;
+    const key = wanted;
+    wanted = null;
+    scoutBusy = true;
+    try {
+      if (scout.readyState < 1) await new Promise((resolve) => scout!.addEventListener('loadedmetadata', resolve, { once: true }));
+      scout.currentTime = key / 2;
+      await new Promise((resolve) => scout!.addEventListener('seeked', resolve, { once: true }));
+      const height = Math.max(2, Math.round((THUMB_WIDTH * scout.videoHeight) / Math.max(1, scout.videoWidth)));
+      const bitmap = await createImageBitmap(scout, { resizeWidth: THUMB_WIDTH, resizeHeight: height, resizeQuality: 'medium' });
+      if (thumbs.size > 240) {
+        const [oldest] = thumbs.keys();
+        thumbs.get(oldest)?.close();
+        thumbs.delete(oldest);
+      }
+      thumbs.set(key, bitmap);
+      if (wanted === null || wanted === key) paint(bitmap);
+    } catch {
+      /* no thumbnail for this file */
+    } finally {
+      scoutBusy = false;
+      if (wanted !== null) void fetchThumb();
+    }
+  }
+  function showThumb(seconds: number): void {
+    if (!video.currentSrc || typeof createImageBitmap === 'undefined') return;
+    const key = Math.round(seconds * 2);
+    const cached = thumbs.get(key);
+    if (cached) {
+      paint(cached);
+      return;
+    }
+    if (!scout) {
+      scout = document.createElement('video');
+      scout.muted = true;
+      scout.preload = 'auto';
+      scout.playsInline = true;
+      scout.src = video.currentSrc;
+    }
+    wanted = key;
+    void fetchThumb();
+  }
+  timeline.addEventListener('pointerleave', () => { wanted = null; });
 
   // Keyboard: space plays, arrows step a frame (shift: a second), I and O set
   // the markers, Home and End jump to them. On a marker, arrows move it.
@@ -318,7 +394,7 @@ export function createRangePlayer(video: HTMLVideoElement, options: RangePlayerO
   for (const name of ['seeked', 'timeupdate'] as const) video.addEventListener(name, () => { if (!frame) drawTime(); });
   video.addEventListener('progress', drawBuffered);
   video.addEventListener('loadedmetadata', () => player.refresh());
-  video.addEventListener('emptied', () => player.refresh());
+  video.addEventListener('emptied', () => { clearThumbs(); player.refresh(); });
 
   const player: RangePlayer = {
     element: root,

@@ -1033,5 +1033,8 @@
   "Modelos de voz, visão e ferramentas",
   "Mecanismos integrados",
   "Runtimes usados pelas ferramentas de áudio e vídeo. Os modelos baixados estão listados acima.",
-  "Nada baixado ainda. Os modelos aparecem aqui após o primeiro download."
+  "Nada baixado ainda. Os modelos aparecem aqui após o primeiro download.",
+  "Corrigir som abafado",
+  "Recupera as frequências altas perdidas por um microfone coberto, áudio de telefone ou arquivos de baixa taxa de bits.",
+  "Arquivo de legendas (SRT ou VTT)"
 ]

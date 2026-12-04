@@ -6570,8 +6570,11 @@ body.sidebar-collapsed .sidebar-locale {
 .rp-marker-start::after { left: 5px; border-radius: 0 2px 2px 0; }
 .rp-marker-end::after { right: 5px; border-radius: 2px 0 0 2px; }
 .rp-marker:hover::before, .rp-marker:focus-visible::before { width: 3px; box-shadow: 0 0 0 2px rgb(251 191 36 / 0.35); }
-.rp-hover { position: absolute; bottom: 100%; display: none; padding: 1px 5px; transform: translateX(-50%); border-radius: 4px; background: rgb(2 6 23 / 0.9); color: #e2e8f0; font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none; white-space: nowrap; }
-.rp-timeline:hover .rp-hover, .rp-dragging .rp-hover { display: block; }
+.rp-hover { position: absolute; bottom: 100%; z-index: 2; display: none; flex-direction: column; align-items: center; gap: 3px; padding: 1px 5px; transform: translateX(-50%); border-radius: 4px; background: rgb(2 6 23 / 0.9); color: #e2e8f0; font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; pointer-events: none; white-space: nowrap; }
+.rp-thumb { display: none; width: 160px; height: auto; border-radius: 3px; }
+.rp-hover.rp-has-thumb { padding: 4px 4px 2px; }
+.rp-hover.rp-has-thumb .rp-thumb { display: block; }
+.rp-timeline:hover .rp-hover, .rp-dragging .rp-hover { display: flex; }
 .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-top: 2px; }
 .rp-button { display: inline-grid; width: 30px; height: 30px; place-items: center; border-radius: 8px; color: #cbd5e1; transition: background 120ms, color 120ms; }
 .rp-button:hover { background: rgb(255 255 255 / 0.07); color: #fff; }
@@ -11070,3 +11073,39 @@ body[data-view="video"] .studio-transport .video-transport-divider-edit {
 .doc-meta-json { margin: 0; padding: 12px; color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .doc-meta-note { color: #64748b; font-size: 11px; line-height: 1.6; padding: 14px; }
 .doc-meta-link { color: #a5b4fc; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Video editor at phone width: the project title gets its own row (it was
+   squeezed to a few letters), and the timeline tools wrap instead of hiding
+   in a strip that scrolls with no visible cue. */
+@media (max-width: 640px) {
+  .video-project-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .video-project-title {
+    order: -1;
+    flex: 1 0 100%;
+  }
+
+  .video-project-name {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .video-project-actions {
+    margin-left: auto;
+  }
+
+  .video-timeline-bar-start {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .video-timeline-tools {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 2px;
+  }
+}

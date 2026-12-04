@@ -200,6 +200,10 @@ rotation and mirroring, speed, reverse, GIFs, watermarks, image resizing and con
 manual background cleanup, and image and video collages. From Vision Studio, **Refine mask** opens
 an AI cutout in the erase/restore editor with the original image available behind the mask.
 
+Every single-file video tool has a small player whose timeline shows what is loaded, the playhead, and yellow start and end markers. Drag the markers (or press **I** and **O**) to set the part a tool processes; hover the timeline for a thumbnail. Exports show the percent, time left, elapsed time, and speed.
+
+The **video compressor** writes MP4, WebM, MKV, or MOV with H.264, H.265, VP9, or AV1 (codecs the browser cannot encode are disabled). **Quality mode** keeps a share of the source's own bitrate, and its size estimate comes from a 6-second test encode. A **size target** (8 MB to 100 MB, or a custom size down to 0.1 MB) is shared between audio and video, and **Auto** resolution and frame rate pick the largest picture that still looks clean; resolution goes down to 144p, frame rate to 5 fps, and audio can be lowered, made mono, or removed. Several files can be compressed in one batch. The **converter** uses the same engine with a codec choice and keeps most of the quality. Compressor and converter results open in a **before/after viewer**: a wipe slider, side by side, or a **difference** view that lights up what changed, with synced playback and zoom up to 8x (pixel-exact from 2x).
+
 The tool picker and settings are available in nine languages from the top-right language menu, with public pages under
 `/tools/<language>/<tool>/`. Files are processed locally. A browser that cannot preview a particular
 container can still export it when the local codec supports it. [Verification and compatibility notes](docs/quick-tools-verification.md)
@@ -400,7 +404,7 @@ Open an audio or video file, join an ordered list of files, or record from your 
 
 HTDemucs splits a track into vocals and accompaniment or into four stems. Preview and save stems individually, adjust their gains for a remix, or open the instrumental as backing for karaoke. Karaoke combines the accompaniment and recorded voice with adjustable level, pitch, and timing. HTDemucs defaults to the 166 MB "standard" download, which stores the weights at FP16 and still runs inference in FP32. The 316 MB FP32 weights are available as "full precision". Either variant can be cached before opening a file. Audio processing takes place in the browser.
 
-**Repair speech** (in Effects) fixes clipped peaks with A-SPADE, a sparse-spectrum declipper that needs no model, then removes background noise with DeepFilterNet3 (16 MB, MIT or Apache-2.0, cached after the first use). Both run in a pool of workers: noise removal takes about 0.1x the audio's length on a 16-thread CPU. Heavy distortion cannot be fully undone.
+**Repair speech** (in Effects) fixes clipped peaks with A-SPADE, a sparse-spectrum declipper that needs no model, then removes background noise with DeepFilterNet3 (16 MB, MIT or Apache-2.0, cached after the first use). Both run in a pool of workers: noise removal takes about 0.1x the audio's length on a 16-thread CPU. **Fix muffled sound** matches the speech's long-term spectrum to the average spectrum of speech (boosts capped at +12 dB) and, when the audio has a hard upper cutoff such as phone audio, rebuilds the missing band from the octave below it. It needs no model: a neural bandwidth extender was too heavy for the browser (MossFormer2 SR is about 440 MB; HiFi-GAN-BWE needs about 100 GMAC per second of audio). Heavy distortion cannot be fully undone.
 
 
 The download button uses the selected extension (`tiny-voca.mp3`, `kokoro.flac`, and so on), and the player previews the encoded file rather than a hidden WAV.

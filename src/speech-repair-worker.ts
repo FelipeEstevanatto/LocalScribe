@@ -4,6 +4,7 @@
  * single-threaded ONNX session, since one model step is too small to split.
  */
 import { getOrt, type OrtModule } from './ort-runtime';
+import { demuffle } from './speech-demuffle';
 import {
   DENOISE_HOP,
   DENOISE_STATE_SIZE,
@@ -16,11 +17,12 @@ import {
 export type RepairWorkerRequest =
   | { type: 'declip'; id: number; input: Float32Array; offset: number; length: number; from: number; to: number; levels: ClipLevels; frame: number }
   | { type: 'load'; id: number; model: ArrayBuffer }
-  | { type: 'denoise'; id: number; input: Float32Array; plan: ChunkPlan; attenuation: number };
+  | { type: 'denoise'; id: number; input: Float32Array; plan: ChunkPlan; attenuation: number }
+  | { type: 'demuffle'; id: number; input: Float32Array; sampleRate: number; strength: number };
 
 export type RepairWorkerResponse =
   | { type: 'progress'; id: number; done: number; total: number }
-  | { type: 'result'; id: number; samples?: Float32Array }
+  | { type: 'result'; id: number; samples?: Float32Array; info?: { cutoff: number; boost: number } }
   | { type: 'error'; id: number; message: string };
 
 type Session = Awaited<ReturnType<OrtModule['InferenceSession']['create']>>;
@@ -68,6 +70,9 @@ scope.onmessage = (event) => {
       if (request.type === 'load') {
         await load(request.model);
         scope.postMessage({ type: 'result', id: request.id });
+      } else if (request.type === 'demuffle') {
+        const result = demuffle(request.input, request.sampleRate, { strength: request.strength });
+        scope.postMessage({ type: 'result', id: request.id, samples: result.samples, info: { cutoff: result.cutoff, boost: result.boost } }, [result.samples.buffer]);
       } else if (request.type === 'declip') {
         const samples = declipRange(request.input, request.offset, request.length, request.from, request.to, request.levels, { frame: request.frame });
         scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);

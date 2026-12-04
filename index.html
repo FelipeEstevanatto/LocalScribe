@@ -1250,6 +1250,7 @@
             <div class="studio-repair-row mt-3">
               <label class="effect-chip"><input id="studio-repair-declip" type="checkbox" checked /> Fix clipping</label>
               <label class="effect-chip"><input id="studio-repair-denoise" type="checkbox" checked /> AI noise removal</label>
+              <label class="effect-chip" title="Brings back high frequencies lost to a covered microphone, phone audio, or low-bitrate files."><input id="studio-repair-demuffle" type="checkbox" /> Fix muffled sound</label>
               <label class="sfield min-w-[180px]">
                 <span class="field-label">Noise removal strength</span>
                 <select id="studio-repair-strength" class="select"><option value="100">Full</option><option value="24">Strong (up to 24 dB)</option><option value="12">Gentle (up to 12 dB)</option></select>
@@ -1400,7 +1401,7 @@
       <!-- ─────────────────────────── Video merge ─────────────────────────── -->
       <div id="view-video" class="hidden">
         <input id="video-media-input" type="file" class="sr-only" multiple accept="video/*,audio/*,image/*,.mkv,.mov,.m4v,.webm,.avi,.opus,.flac,.aac,.caf,.aiff,.wma" />
-        <input id="video-caption-file" type="file" class="sr-only" accept=".srt,.vtt,text/vtt" />
+        <input id="video-caption-file" type="file" class="sr-only" accept=".srt,.vtt,text/vtt" aria-label="Caption file (SRT or VTT)" />
 
         <section id="video-project-bar" class="video-project-bar" aria-label="Project">
           <div class="video-mode-tabs" role="tablist" aria-label="Editing mode">

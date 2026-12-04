@@ -27,13 +27,15 @@ const MODEL_CACHE = 'localscribe-deepfilternet3-v1';
 
 export type RepairProgress =
   | { stage: 'download'; loaded: number; total: number }
-  | { stage: 'declip' | 'denoise'; fraction: number };
+  | { stage: 'declip' | 'denoise' | 'demuffle'; fraction: number };
 
 export interface RepairOptions {
   declip: boolean;
   denoise: boolean;
   /** Most the noise is turned down, in dB (100: as far as the model goes). */
   attenuation: number;
+  /** Bring back the highs of a muffled or band-limited recording (no model). */
+  demuffle?: boolean;
   /** Resample to 48 kHz for the denoiser (the studio uses FFmpeg). */
   resample: (pcm: PcmAudio, rate: number) => Promise<PcmAudio>;
 }
@@ -42,6 +44,8 @@ export interface RepairResult {
   pcm: PcmAudio;
   /** Share of samples that were clipped, 0 when declipping was off. */
   clipped: number;
+  /** De-muffle: largest boost (dB) and the rebuilt band's lower edge (Hz, 0 when none). */
+  demuffled?: { boost: number; cutoff: number };
 }
 
 async function loadModel(signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
@@ -62,6 +66,8 @@ async function loadModel(signal: AbortSignal, onProgress: (loaded: number, total
 interface Pool {
   size: number;
   run(request: RepairWorkerRequest, transfer: Transferable[], onProgress?: (done: number, total: number) => void): Promise<Float32Array | undefined>;
+  /** Like run, with the worker's extra result details. */
+  runWithInfo(request: RepairWorkerRequest, transfer: Transferable[]): Promise<{ samples?: Float32Array; info?: { cutoff: number; boost: number } }>;
   /** Send the same request to every worker (to load the model). */
   each(make: () => RepairWorkerRequest): Promise<void>;
   close(): void;
@@ -71,7 +77,7 @@ function createPool(size: number, signal: AbortSignal): Pool {
   const workers = Array.from({ length: size }, () => new Worker(new URL('./speech-repair-worker.ts', import.meta.url), { type: 'module', name: 'speech-repair' }));
   const idle = [...workers];
   const waiting: ((worker: Worker) => void)[] = [];
-  const pending = new Map<number, { resolve: (samples?: Float32Array) => void; reject: (error: Error) => void; progress?: (done: number, total: number) => void }>();
+  const pending = new Map<number, { resolve: (samples?: Float32Array, info?: { cutoff: number; boost: number }) => void; reject: (error: Error) => void; progress?: (done: number, total: number) => void }>();
   let nextId = 0;
   let failure: Error | null = null;
   const fail = (error: Error) => {
@@ -89,7 +95,7 @@ function createPool(size: number, signal: AbortSignal): Pool {
       }
       pending.delete(data.id);
       if (data.type === 'error') request.reject(new Error(data.message));
-      else request.resolve(data.samples);
+      else request.resolve(data.samples, data.info);
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -104,26 +110,40 @@ function createPool(size: number, signal: AbortSignal): Pool {
     fail(abortError());
   }, { once: true });
 
-  const send = (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
-    new Promise<Float32Array | undefined>((resolve, reject) => {
+  const sendWithInfo = (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
+    new Promise<{ samples?: Float32Array; info?: { cutoff: number; boost: number } }>((resolve, reject) => {
       if (failure) {
         reject(failure);
         return;
       }
-      pending.set(request.id, { resolve, reject, progress });
+      pending.set(request.id, { resolve: (samples, info) => resolve({ samples, info }), reject, progress });
       worker.postMessage(request, transfer);
     });
+  const send = async (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
+    (await sendWithInfo(worker, request, transfer, progress)).samples;
+  const acquire = async () => idle.pop() ?? (await new Promise<Worker>((resolve) => waiting.push(resolve)));
+  const releaseWorker = (worker: Worker) => {
+    const next = waiting.shift();
+    if (next) next(worker);
+    else idle.push(worker);
+  };
 
   return {
     size,
     async run(request, transfer, progress) {
-      const worker = idle.pop() ?? (await new Promise<Worker>((resolve) => waiting.push(resolve)));
+      const worker = await acquire();
       try {
         return await send(worker, { ...request, id: ++nextId }, transfer, progress);
       } finally {
-        const next = waiting.shift();
-        if (next) next(worker);
-        else idle.push(worker);
+        releaseWorker(worker);
+      }
+    },
+    async runWithInfo(request, transfer) {
+      const worker = await acquire();
+      try {
+        return await sendWithInfo(worker, { ...request, id: ++nextId }, transfer);
+      } finally {
+        releaseWorker(worker);
       }
     },
     async each(make) {
@@ -237,7 +257,25 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
       const channels = await denoiseChannels(pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     }
-    return { pcm: current, clipped };
+    let demuffled: RepairResult['demuffled'];
+    if (options.demuffle) {
+      // After noise removal, so the EQ does not brighten the noise. One worker per channel.
+      onProgress({ stage: 'demuffle', fraction: 0 });
+      let done = 0;
+      const results = await Promise.all(current.channels.map(async (samples) => {
+        const input = samples.slice();
+        const result = await pool.runWithInfo({ type: 'demuffle', id: 0, input, sampleRate: current.sampleRate, strength: 1 }, [input.buffer]);
+        done += 1;
+        onProgress({ stage: 'demuffle', fraction: done / current.channels.length });
+        return result;
+      }));
+      current = { ...current, channels: results.map((result, i) => result.samples ?? current.channels[i]) };
+      demuffled = {
+        boost: Math.max(0, ...results.map((result) => result.info?.boost ?? 0)),
+        cutoff: Math.max(0, ...results.map((result) => result.info?.cutoff ?? 0)),
+      };
+    }
+    return { pcm: current, clipped, demuffled };
   } finally {
     signal.removeEventListener('abort', stop);
     pool.close();
