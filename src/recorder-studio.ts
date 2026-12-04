@@ -598,15 +598,19 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     camVideo.play().catch(() => undefined);
 
     let frame = 0;
-    let lastDraw = -Infinity;
+    let nextDraw = 0;
+    let captureTrack: CanvasCaptureMediaStreamTrack | undefined;
     const frameInterval = 1000 / Math.max(1, targetFps);
     const draw = (now: number): void => {
       if (!frame) return;
-      if (now - lastDraw < frameInterval - 2) {
+      if (now + 2 < nextDraw) {
         frame = requestAnimationFrame(draw);
         return;
       }
-      lastDraw = now;
+      // Anchor manual frame requests to the scheduled cadence.
+      const scheduled = captureTrack ? (nextDraw || now) : now;
+      const missed = Math.floor(Math.max(0, now - scheduled) / frameInterval);
+      nextDraw = scheduled + (missed + 1) * frameInterval;
       context.fillStyle = '#05070d';
       context.fillRect(0, 0, canvas.width, canvas.height);
       if (screenVideo.readyState >= 2 && screenVideo.videoWidth) {
@@ -634,12 +638,16 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
         context.lineWidth = Math.max(2, canvas.width / 640);
         context.strokeRect(box.x, box.y, box.width, box.height);
       }
+      captureTrack?.requestFrame();
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     let stream: MediaStream;
     try {
-      stream = canvas.captureStream(targetFps);
+      const manualCapture = typeof CanvasCaptureMediaStreamTrack !== 'undefined'
+        && typeof CanvasCaptureMediaStreamTrack.prototype.requestFrame === 'function';
+      stream = canvas.captureStream(manualCapture ? 0 : targetFps);
+      if (manualCapture) captureTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
     } catch (error) {
       cancelAnimationFrame(frame);
       frame = 0;

@@ -8,7 +8,7 @@
 
 // @cantoo/pdf-lib (a pdf-lib fork with encryption) is the one PDF writer;
 // Document studio already needs it for protect/unlock.
-import { PDFDocument } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFRawStream, PDFRef } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
@@ -234,6 +234,13 @@ export async function imagesToPdf(pages: PdfPageImage[]): Promise<Blob> {
 
 export async function stripPdfMetadata(file: Blob): Promise<Blob> {
   const document = await PDFDocument.load(await file.arrayBuffer());
+  const metadataKey = PDFName.of('Metadata');
+  const metadata = document.catalog.get(metadataKey);
+  document.catalog.delete(metadataKey);
+  // The writer also serializes unreferenced objects, including the XMP stream.
+  if (metadata instanceof PDFRef && document.context.lookup(metadata) instanceof PDFRawStream) {
+    document.context.delete(metadata);
+  }
   document.setTitle('');
   document.setAuthor('');
   document.setSubject('');

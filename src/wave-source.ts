@@ -89,9 +89,13 @@ export async function summarizeWave(source: WaveSource, signal: AbortSignal): Pr
 export async function planWaveChunks(
   source: Pick<WaveSource, 'sampleCount' | 'read'>,
   targetSeconds = 30,
-  searchSeconds = 2.5,
-  sampleRate = TARGET_SAMPLE_RATE,
+  { searchSeconds = 2.5, sampleRate = TARGET_SAMPLE_RATE, signal }: {
+    searchSeconds?: number;
+    sampleRate?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<Array<{ startSample: number; endSample: number }>> {
+  signal?.throwIfAborted();
   const total = source.sampleCount;
   if (total <= 0) return [];
   const target = Math.round(Math.max(5, targetSeconds) * sampleRate);
@@ -106,6 +110,7 @@ export async function planWaveChunks(
     const from = Math.max(start + minChunk, start + target - search);
     const to = Math.min(total, start + target + search);
     const samples = await source.read(from, to);
+    signal?.throwIfAborted();
     // Prefix sums of energy make every window O(1).
     const energy = new Float64Array(samples.length + 1);
     for (let i = 0; i < samples.length; i += 1) {

@@ -1531,6 +1531,8 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     privacyRun.disabled = true;
     privacySetStatus('Processing locally…');
     const action = privacyAction.value;
+    const includeChecksums = action === 'checksums' || action === 'all';
+    const checksumManifest = 'checksums.txt';
     const pattern = privacyPattern.value || '{name}-clean';
     privacyOutputs = [];
     checksums = [];
@@ -1560,9 +1562,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       }
       // Hash after the final names are known, using the same de-duplicated
       // names the ZIP will contain, so checksums.txt matches the archive.
-      const finalNames = uniqueNames(privacyOutputs.map((item) => item.name));
+      const names = privacyOutputs.map((item) => item.name);
+      const finalNames = includeChecksums ? uniqueNames([checksumManifest, ...names]).slice(1) : uniqueNames(names);
       privacyOutputs = privacyOutputs.map((item, i) => ({ name: finalNames[i], blob: item.blob }));
-      if (action === 'checksums' || action === 'all') {
+      if (includeChecksums) {
         for (const item of privacyOutputs) {
           try {
             checksums.push(`${await sha256(item.blob)}  ${item.name}`);
@@ -1572,7 +1575,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         }
       }
       if (checksums.length) {
-        privacyOutputs.push({ name: 'checksums.txt', blob: new Blob([checksums.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }) });
+        privacyOutputs.push({ name: checksumManifest, blob: new Blob([checksums.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }) });
       }
       const notCleaned = uncleaned.length
         ? ` Not cleaned (unsupported type, copied unchanged): ${uncleaned.join(', ')}.`

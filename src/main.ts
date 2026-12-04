@@ -1401,6 +1401,8 @@ function navigate(
   view: AppView,
   options: { scroll?: boolean; updateHash?: boolean } = {},
 ): void {
+  // Read before changing the view so navigation at the top avoids forcing layout.
+  const shouldScroll = options.scroll !== false && window.scrollY !== 0;
   currentView = view;
   document.body.dataset.view = view;
 
@@ -1503,7 +1505,7 @@ function navigate(
     updateOfflineBadge();
   }
   refreshSidebarActivities();
-  if (options.scroll !== false) {
+  if (shouldScroll) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 }
@@ -5093,11 +5095,12 @@ async function clearAllCache(): Promise<void> {
 /* Transcription                                                              */
 /* -------------------------------------------------------------------------- */
 
-async function planAudioChunks(audio: DecodedAudio | WaveSource): Promise<Array<{
+async function planAudioChunks(audio: DecodedAudio | WaveSource, signal: AbortSignal): Promise<Array<{
   startSample: number;
   endSample: number;
   samples?: Float32Array;
 }>> {
+  signal.throwIfAborted();
   const seconds = currentModel().chunkSeconds ?? 30;
   if (audio.samples) {
     return splitAtSilence(audio.samples, TARGET_SAMPLE_RATE, seconds).map((chunk) => ({
@@ -5105,7 +5108,7 @@ async function planAudioChunks(audio: DecodedAudio | WaveSource): Promise<Array<
       endSample: chunk.startSample + chunk.samples.length,
     }));
   }
-  return planWaveChunks(audio, seconds);
+  return planWaveChunks(audio, seconds, { signal });
 }
 
 async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' | 'empty' | 'cancelled' | 'failed' | undefined> {
@@ -5148,7 +5151,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
     const loadMs = performance.now() - loadStart;
     modelReady = true;
     const runStart = performance.now();
-    const chunks = await planAudioChunks(audio);
+    const chunks = await planAudioChunks(audio, signal);
 
     if (!chunks.length) {
       throw new AppError('That file did not contain any audio to transcribe.', {
@@ -5364,7 +5367,7 @@ async function transcribeLyrics(
     const decoded = await decodeAudioFile(file, { signal });
     onProgress(0.02, `Loading ${currentModel().name}`);
     const engine = await ensureEngine(signal);
-    const chunks = await planAudioChunks(decoded);
+    const chunks = await planAudioChunks(decoded, signal);
     const lines: { start: number; end: number; text: string; words?: { text: string; start: number; end: number | null }[] }[] = [];
     for (const [index, chunk] of chunks.entries()) {
       signal.throwIfAborted();
@@ -6747,6 +6750,8 @@ function renderTtsModel(): void {
 class LivePlayer {
   private context: AudioContext | null = null;
   private at = 0;
+  private pendingSources = 0;
+  private finished = false;
 
   push(pcm: Float32Array, sampleRate: number): void {
     this.context ??= new AudioContext({ sampleRate });
@@ -6755,10 +6760,24 @@ class LivePlayer {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.context.destination);
+    source.addEventListener('ended', () => {
+      this.pendingSources -= 1;
+      this.closeWhenFinished();
+    }, { once: true });
     // A short lead keeps the first chunks from underrunning.
     this.at = Math.max(this.at, this.context.currentTime + 0.12);
     source.start(this.at);
+    this.pendingSources += 1;
     this.at += buffer.duration;
+  }
+
+  finish(): void {
+    this.finished = true;
+    this.closeWhenFinished();
+  }
+
+  private closeWhenFinished(): void {
+    if (this.finished && this.pendingSources === 0) this.stop();
   }
 
   stop(): void {
@@ -6861,6 +6880,7 @@ async function generateSpeech(): Promise<void> {
           setBar(els.ttsProgressBar, fraction === null ? 90 : fraction * 100);
         },
       });
+      live?.finish();
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
     } else if (ttsModelId === 'kokoro') {
       if (!kokoroEngine) kokoroEngine = new KokoroEngine(ttsKokoroDevice);

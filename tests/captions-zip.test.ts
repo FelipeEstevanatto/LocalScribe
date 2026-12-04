@@ -10,7 +10,7 @@ import {
   toVtt,
   type TextObjectStyle,
 } from '../src/captions';
-import { crc32, createZip } from '../src/zip';
+import { crc32, createZip, readZip } from '../src/zip';
 import { overlayTransitionOpacity } from '../src/video-overlays';
 import { readFloatWav, MEDIA_ACCEPT, isSupportedFile } from '../src/audio';
 
@@ -133,6 +133,14 @@ test('ZIP archives store files with correct checksums', async () => {
   expect(view.getUint32(bytes.length - 22, true)).toBe(0x06054b50);
   expect(view.getUint16(bytes.length - 22 + 10, true)).toBe(2);
   expect(new TextDecoder().decode(bytes)).toContain('a (2).txt');
+});
+
+test('ZIP suffixes avoid original and previously assigned filenames', async () => {
+  const names = ['report.txt', 'report.txt', 'report (2).txt', 'report.txt'];
+  const zip = await createZip(names.map((name, index) => ({ name, blob: new Blob([String(index)]) })));
+  const entries = await readZip(zip);
+  expect(entries.map(({ name }) => name)).toEqual(['report.txt', 'report (3).txt', 'report (2).txt', 'report (4).txt']);
+  expect(await Promise.all(entries.map(({ blob }) => blob.text()))).toEqual(['0', '1', '2', '3']);
 });
 
 test('float WAV reader and format lists', () => {

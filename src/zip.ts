@@ -38,13 +38,25 @@ function dosTime(date: Date): { time: number; date: number } {
 
 /** Unique names inside the archive ("a.mp3", "a (2).mp3", …). */
 export function uniqueNames(names: string[]): string[] {
-  const seen = new Map<string, number>();
+  const reserved = new Set(names);
+  const nextSuffix = new Map<string, number>();
   return names.map((name) => {
-    const count = seen.get(name) ?? 0;
-    seen.set(name, count + 1);
-    if (!count) return name;
+    let suffix = nextSuffix.get(name);
+    if (suffix === undefined) {
+      nextSuffix.set(name, 2);
+      return name;
+    }
     const dot = name.lastIndexOf('.');
-    return dot > 0 ? `${name.slice(0, dot)} (${count + 1})${name.slice(dot)}` : `${name} (${count + 1})`;
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const extension = dot > 0 ? name.slice(dot) : '';
+    let candidate: string;
+    do {
+      candidate = `${stem} (${suffix})${extension}`;
+      suffix += 1;
+    } while (reserved.has(candidate));
+    reserved.add(candidate);
+    nextSuffix.set(name, suffix);
+    return candidate;
   });
 }
 

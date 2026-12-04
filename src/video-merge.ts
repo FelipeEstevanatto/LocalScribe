@@ -14432,8 +14432,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       zoomAnchor = { time: anchorTime, x: anchorTime * pps() - scroll.scrollLeft };
       zoomFrame = requestAnimationFrame(() => {
         zoomFrame = 0;
-        render();
+        renderTimeline();
         scroll.scrollLeft = zoomAnchor.time * pps() - zoomAnchor.x;
+        syncAnimationGeometry();
         scheduleDetailSync(80);
       });
     }

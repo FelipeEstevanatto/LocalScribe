@@ -71,10 +71,25 @@ test('planWaveChunks cuts long WAV audio at the quiet gap near the target', asyn
   samples.fill(0, 28.4 * rate, 28.6 * rate);
   samples.fill(0, 56.9 * rate, 57.1 * rate);
   const source = { sampleCount: total, read: async (a: number, b: number) => samples.slice(a, b) };
-  const chunks = await planWaveChunks(source, 30, 2.5, rate);
+  const chunks = await planWaveChunks(source, 30, { sampleRate: rate });
   expect(chunks.length).toBe(3);
   expect(Math.abs(chunks[0].endSample - 28.5 * rate)).toBeLessThan(100);
   expect(Math.abs(chunks[1].endSample - 57 * rate)).toBeLessThan(100);
   expect(chunks[2].endSample).toBe(total);
   expect(chunks[1].startSample).toBe(chunks[0].endSample);
+});
+
+test('planWaveChunks stops after the pending read when cancelled', async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  const source = {
+    sampleCount: 75 * TARGET_SAMPLE_RATE,
+    async read(start: number, end: number) {
+      reads += 1;
+      controller.abort();
+      return new Float32Array(end - start);
+    },
+  };
+  await expect(planWaveChunks(source, 30, { signal: controller.signal })).rejects.toHaveProperty('name', 'AbortError');
+  expect(reads).toBe(1);
 });

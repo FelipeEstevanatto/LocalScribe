@@ -4,7 +4,7 @@
  *
  *   bun bench/doc-fixtures.ts
  *   bun run dev -- --host 127.0.0.1 --port 5174
- *   bun bench/documents.mjs [--runs 3] [--pages 3,30,200]
+ *   bun bench/documents.mjs [--runs 3] [--pages 3,30,200] [--section all|ocr|privacy]
  *
  * One temporary profile for the whole run (the OCR model downloads once; the
  * first OCR is reported as cold). Deleted afterwards.
@@ -21,7 +21,9 @@ const opt = (name, fallback) => {
 };
 const BASE = process.env.BENCH_URL ?? 'http://127.0.0.1:5174';
 const runs = Number(opt('runs', '3'));
-const pageCounts = opt('pages', '3,30,200').split(',').map(Number);
+const section = opt('section', 'all');
+if (!['all', 'ocr', 'privacy'].includes(section)) throw new Error('Unknown document benchmark section.');
+const pageCounts = section === 'privacy' ? [] : opt('pages', '3,30,200').split(',').map(Number);
 const kinds = opt('kinds', 'text,scanned').split(',');
 const GPU_ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
 const D = (name) => resolve('temp/perf/fixtures/docs', name);
@@ -49,6 +51,7 @@ for (const kind of kinds) {
     const file = D(`${kind}-${pages}p.pdf`);
     for (let run = 0; run < (pages >= 200 ? Math.min(runs, 2) : runs); run += 1) {
       await page.goto(`${BASE}/?ui=en#/documents`, { waitUntil: 'load' });
+      await page.locator('[data-doc-tab="ocr"]').click();
       await page.waitForSelector('#doc-input', { state: 'attached' });
       await tasks();
       const t0 = Date.now();
@@ -91,20 +94,29 @@ for (const kind of kinds) {
 }
 
 // Privacy batch: 100 mixed files, each action.
-const batch = readdirSync(D('privacy-100')).map((name) => join(D('privacy-100'), name));
-for (const action of ['strip', 'checksums', 'rename', 'all']) {
+const actions = section === 'ocr' ? [] : ['strip', 'checksums', 'rename', 'all'];
+const batch = actions.length ? readdirSync(D('privacy-100')).map((name) => join(D('privacy-100'), name)) : [];
+for (const action of actions) {
   for (let run = 0; run < runs; run += 1) {
-    await page.goto(`${BASE}/?ui=en#/documents`, { waitUntil: 'load' });
+    // Start each 100-file trial with a new document and media worker.
+    await page.reload({ waitUntil: 'load' });
+    await page.locator('[data-doc-tab="privacy"]').click();
     await page.waitForSelector('#doc-privacy-input', { state: 'attached' });
     await page.setInputFiles('#doc-privacy-input', batch);
+    const fileCount = await page.locator('#doc-privacy-list .doc-file-row').count();
+    if (fileCount !== batch.length) throw new Error(`Expected ${batch.length} queued files, got ${fileCount}.`);
     await page.selectOption('#doc-privacy-action', action);
     await tasks();
     const t0 = Date.now();
     await page.click('#doc-privacy-run');
-    await page.waitForFunction(() => {
-      const text = document.querySelector('#doc-privacy-status')?.textContent ?? '';
-      return text && !/Processing|Working|…/.test(text);
-    }, null, { timeout: 600000, polling: 50 });
+    try {
+      await page.waitForFunction(() => {
+        const text = document.querySelector('#doc-privacy-status')?.textContent ?? '';
+        return !document.querySelector('#doc-privacy-run').disabled && (/^Ready:/.test(text) || /\b\d+ failed:/.test(text));
+      }, null, { timeout: 60000, polling: 50 });
+    } catch (error) {
+      throw new Error(`${action} run ${run + 1}: ${await page.locator('#doc-privacy-status').textContent()}`, { cause: error });
+    }
     const ms = Date.now() - t0;
     const sample = { action, run, files: batch.length, ms, status: (await page.evaluate(() => document.querySelector('#doc-privacy-status')?.textContent ?? '')).slice(0, 120), ...(await tasks()) };
     results.privacy.push(sample);
