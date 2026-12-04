@@ -19,6 +19,7 @@ const BIREFNET_MODEL = 'studioludens/birefnet-lite-512';
 // this conversion matches the reference model.
 const DFINE_MODEL = 'onnx-community/dfine-nano-coco-ONNX';
 const SAM3_MODEL = 'onnx-community/sam3-tracker-ONNX';
+export const PADDLEOCR_VL_CACHE = 'localscribe-paddleocr-vl-v1';
 
 export type VisionTaskId =
   | 'background-removal'
@@ -28,6 +29,7 @@ export type VisionTaskId =
   | 'image-classification'
   | 'image-to-text'
   | 'ocr'
+  | 'ocr-vl'
   | 'select-object'
   | 'describe-scene';
 
@@ -251,6 +253,20 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
     ],
   },
   {
+    id: 'ocr-vl',
+    title: 'PaddleOCR-VL 1.8',
+    short: 'Read text (VL)',
+    description: 'Reads printed text in images of text regions, such as a cropped column or paragraph. Use one region per image.',
+    output: 'text',
+    defaultModel: 'cursedhelm/PaddleOCR-VL-1.8-ONNX',
+    models: [{
+      id: 'cursedhelm/PaddleOCR-VL-1.8-ONNX',
+      label: 'PaddleOCR-VL 1.8',
+      note: 'PaddlePaddle’s region recognizer, using an Apache 2.0 community ONNX conversion. Requires WebGPU with shader-f16.',
+      approxBytes: 1_823_327_096,
+    }],
+  },
+  {
     id: 'describe-scene',
     title: 'Describe the scene (Mirage)',
     short: 'Describe scene',
@@ -336,6 +352,7 @@ export type VisionResult =
   | { kind: 'labels'; items: VisionLabel[] }
   | { kind: 'text'; text: string }
   | { kind: 'ocr'; lines: OcrLine[] }
+  | { kind: 'ocr-vl'; text: string; truncated: boolean }
   | { kind: 'scene'; scene: MirageScene }
   | { kind: 'select'; cutout: RawImage; mask: Uint8Array; width: number; height: number; score: number; points: SelectPoint[] };
 
@@ -439,7 +456,7 @@ function post(
 
 export function isVisionModelLoaded(selection: VisionSelection): boolean {
   if (runsInPage(selection.task)) return pageRun?.isVisionModelLoaded(selection) ?? false;
-  return loadedKeys.has(selectionKey(webgpuFailed ? onCpu(selection) : selection));
+  return loadedKeys.has(selectionKey(webgpuFailed && selection.task !== 'ocr-vl' ? onCpu(selection) : selection));
 }
 
 /**
@@ -466,6 +483,7 @@ function onCpu<T extends VisionSelection>(selection: T): T {
 }
 
 async function withWasmFallback<T, S extends VisionSelection>(selection: S, run: (selection: S) => Promise<T>): Promise<T> {
+  if (selection.task === 'ocr-vl') return run(selection);
   if (webgpuFailed) return run(onCpu(selection));
   try {
     return await run(selection);

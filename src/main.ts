@@ -82,6 +82,7 @@ import {
 import type { RawImage } from '@huggingface/transformers';
 import { WOOF_LICENSE, WOOF_VOICES, WoofTtsEngine, type WoofProgress } from './woof-tts';
 import {
+  PADDLEOCR_VL_CACHE,
   VISION_TASKS,
   getVisionModel,
   getVisionTask,
@@ -3670,7 +3671,7 @@ function renderVisionTask(): void {
   if (!els.visionTaskGrid.childElementCount) {
     els.visionTaskGrid.innerHTML = VISION_TASKS.map((entry) => `
       <button type="button" data-vision-task="${entry.id}" class="vision-task" aria-pressed="false">
-        <img class="vision-task-preview" src="${import.meta.env.BASE_URL}vision-previews/${entry.id}.webp" width="320" height="320" alt="" loading="lazy" decoding="async" draggable="false" />
+        <img class="vision-task-preview" src="${import.meta.env.BASE_URL}vision-previews/${entry.id === 'ocr-vl' ? 'ocr' : entry.id}.webp" width="320" height="320" alt="" loading="lazy" decoding="async" draggable="false" />
         <span class="vision-task-title">${escapeHtml(entry.short)}</span>
       </button>
     `).join('');
@@ -3713,10 +3714,13 @@ function renderVisionTask(): void {
   if (state.webgpu.supported && !visionDeviceTouched) {
     visionDevice = 'webgpu';
   }
-  els.visionDevice.value = visionDevice;
+  const vl = task.id === 'ocr-vl';
+  const device = vl ? 'webgpu' : visionDevice;
+  const available = !vl || (state.webgpu.supported && state.webgpu.shaderF16);
+  els.visionDevice.value = device;
   const canUseHalf = visionDevice === 'webgpu' && state.webgpu.shaderF16;
   if (!canUseHalf && visionPrecisionByModel.get(model.id) === 'fp16') visionPrecisionByModel.delete(model.id);
-  const precision = effectiveVisionPrecision(model);
+  const precision = vl ? 'fp16' : effectiveVisionPrecision(model);
   const sizes = { fp32: model.approxBytes, fp16: model.halfBytes, q8: model.compactBytes };
   // SAM 3 ships 4-bit weights; its precision choice only changes activations.
   const quantized = task.output === 'select';
@@ -3725,6 +3729,7 @@ function renderVisionTask(): void {
   if (canUseHalf && sizes.fp16) {
     els.visionPrecision.add(new Option(quantized ? `4-bit / FP16 · ${formatBytes(sizes.fp16)}` : `FP16 · ${formatBytes(sizes.fp16)}`, 'fp16'), 1);
   }
+  if (vl) els.visionPrecision.replaceChildren(new Option(`FP16 · ${formatBytes(model.approxBytes)}`, 'fp16'));
   els.visionPrecision.value = precision;
   els.visionModelNote.textContent = model.note + ' The model is cached after download. Images are processed locally.';
 
@@ -3733,13 +3738,13 @@ function renderVisionTask(): void {
     button.disabled = visionBusy;
   }
   els.visionModel.disabled = visionBusy;
-  els.visionDevice.disabled = visionBusy;
-  els.visionPrecision.disabled = visionBusy;
-  const loaded = isVisionModelLoaded({ task: task.id, model: model.id, device: visionDevice, precision });
-  els.visionLoad.disabled = visionBusy || visionImageLoading || loaded;
+  els.visionDevice.disabled = visionBusy || vl;
+  els.visionPrecision.disabled = visionBusy || vl;
+  const loaded = isVisionModelLoaded({ task: task.id, model: model.id, device, precision });
+  els.visionLoad.disabled = visionBusy || visionImageLoading || loaded || !available;
   setButtonLabel(els.visionLoad, loaded ? 'Model ready' : 'Load model');
   if (!visionBusy) setButtonLabel(els.visionRun, task.output === 'select' ? 'Start selection' : task.short);
-  els.visionRun.disabled = visionBusy || visionImageLoading || !visionSource;
+  els.visionRun.disabled = visionBusy || visionImageLoading || !visionSource || !available;
   els.visionDrop.setAttribute('aria-disabled', String(visionBusy || visionImageLoading));
 }
 
@@ -3996,6 +4001,7 @@ function renderOcrActions(text: string): void {
 
 async function drawVisionResult(result: VisionResult): Promise<void> {
   document.getElementById('vision-ocr-actions')?.remove();
+  els.visionCaption.classList.toggle('whitespace-pre-wrap', result.kind === 'ocr-vl');
   els.visionCanvas.classList.remove('hidden');
   els.visionResultEmpty.classList.add('hidden');
 
@@ -4121,6 +4127,16 @@ async function drawVisionResult(result: VisionResult): Promise<void> {
       : 'Selected the object in the centre. Click the object you want, or Shift-click / right-click to remove an area.';
     els.visionCaption.classList.remove('hidden');
     renderSelectActions();
+    return;
+  }
+
+  if (result.kind === 'ocr-vl') {
+    drawSourceImage(els.visionCanvas);
+    els.visionSummary.textContent = result.truncated ? 'Text limit reached. Try a smaller crop.' : 'PaddleOCR-VL 1.8';
+    els.visionCaption.textContent = result.text || 'No text found.';
+    els.visionCaption.classList.remove('hidden');
+    renderOcrActions(result.text);
+    if (result.text) visionDownloadBlob(new Blob([result.text + '\n'], { type: 'text/plain;charset=utf-8' }), 'text.txt');
     return;
   }
 
@@ -4295,8 +4311,8 @@ async function runVisionTask(loadOnly = false): Promise<void> {
     const options = {
       task: task.id,
       model,
-      device: visionDevice,
-      precision: effectiveVisionPrecision(getVisionModel(task, model)),
+      device: task.id === 'ocr-vl' ? 'webgpu' as const : visionDevice,
+      precision: task.id === 'ocr-vl' ? 'fp16' as const : effectiveVisionPrecision(getVisionModel(task, model)),
       threshold: Number(els.visionThreshold.value),
       onProgress: (progress: VisionProgress) => {
         const percent = progress.percent ?? (progress.phase === 'running' ? 90 : 10);
@@ -5072,7 +5088,8 @@ async function clearAllCache(): Promise<void> {
     if (navigator.storage?.getDirectory) {
       await navigator.storage
         .getDirectory()
-        .then((root) => root.removeEntry('localscribe-reverb', { recursive: true }))
+        .then((root) => Promise.allSettled(['localscribe-reverb', PADDLEOCR_VL_CACHE]
+          .map((name) => root.removeEntry(name, { recursive: true }))))
         .catch(() => undefined);
     }
     reverbEngine?.dispose();

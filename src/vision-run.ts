@@ -138,6 +138,10 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
         );
         return read as unknown as LoadedPipeline;
       }
+      if (task === 'ocr-vl') {
+        const { loadPaddleOcrVl } = await import('./paddleocr-vl');
+        return loadPaddleOcrVl(onProgress);
+      }
       if (task === 'select-object') {
         const processor = await transformers.AutoProcessor.from_pretrained(model, { revision });
         const network = await transformers.Sam3TrackerModel.from_pretrained(model, {
@@ -224,7 +228,7 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
     try {
       return await tryLoad(device, precision);
     } catch (error) {
-      if (device === 'webgpu') {
+      if (device === 'webgpu' && task !== 'ocr-vl') {
         onProgress?.({
           phase: 'loading',
           text: 'WebGPU failed; retrying on the CPU/WASM backend…',
@@ -282,7 +286,7 @@ export async function runVision(options: RunVisionOptions): Promise<VisionResult
   try {
     return await runOnce(options);
   } catch (error) {
-    if (options.device !== 'webgpu' || options.task === 'ocr' || options.task === 'describe-scene') throw error;
+    if (options.device !== 'webgpu' || options.task === 'ocr' || options.task === 'ocr-vl' || options.task === 'describe-scene') throw error;
     console.warn('WebGPU vision run failed; retrying on WASM.', error);
     options.onProgress?.({ phase: 'loading', text: 'WebGPU failed; retrying on the CPU/WASM backend…' });
     await evictPipeline(options);
@@ -328,6 +332,12 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
     const lines = (await pipe(image)) as OcrLine[];
     onProgress?.({ phase: 'ready', text: `${lines.length} line${lines.length === 1 ? '' : 's'} of text found.`, percent: 100 });
     return { kind: 'ocr', lines };
+  }
+
+  if (task === 'ocr-vl') {
+    const output = await pipe(image) as Omit<Extract<VisionResult, { kind: 'ocr-vl' }>, 'kind'>;
+    onProgress?.({ phase: 'ready', text: 'Text ready.', percent: 100 });
+    return { kind: 'ocr-vl', ...output };
   }
 
   if (task === 'background-removal') {
