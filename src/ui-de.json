@@ -1036,5 +1036,19 @@
   "Noch nichts heruntergeladen. Modelle erscheinen hier nach dem ersten Download.",
   "Dumpfen Klang beheben",
   "Holt hohe Frequenzen zurück, die durch ein verdecktes Mikrofon, Telefonaudio oder Dateien mit niedriger Bitrate verloren gingen.",
-  "Untertiteldatei (SRT oder VTT)"
+  "Untertiteldatei (SRT oder VTT)",
+  "Wählen Sie das Modell für Transkriptionen und Stapelaufträge.",
+  "Speicher ↓",
+  "Modelle vergleichen ↓",
+  "Auf dieser Seite",
+  "Transkriptionsmodelle suchen",
+  "Modelle oder Sprachen suchen",
+  "Keine Modelle entsprechen der Suche.",
+  "Erkennungssprache",
+  "Entfernt Füllwörter und Wiederholungen. Für eine wortgetreue Transkription ausgeschaltet lassen.",
+  "In diesem Browser gespeicherte Modelldateien.",
+  "Unterstützte Sprachen",
+  "Gerätekompatibilität",
+  "Downloadgröße",
+  "Einmal herunterladen, um das Modell offline zu nutzen."
 ]

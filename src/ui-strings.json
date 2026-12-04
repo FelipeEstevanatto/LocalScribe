@@ -1036,5 +1036,19 @@
   "Nothing downloaded yet. Models appear here after their first download.",
   "Fix muffled sound",
   "Brings back high frequencies lost to a covered microphone, phone audio, or low-bitrate files.",
-  "Caption file (SRT or VTT)"
+  "Caption file (SRT or VTT)",
+  "Choose the model used for transcription and batch jobs.",
+  "Storage ↓",
+  "Compare models ↓",
+  "On this page",
+  "Search transcription models",
+  "Search models or languages",
+  "No models match this search.",
+  "Recognition language",
+  "Drops filler words and repeated words. Leave off for a verbatim record.",
+  "Model files saved in this browser.",
+  "Supported languages",
+  "Device fit",
+  "Download size",
+  "Download once to use this model offline."
 ]

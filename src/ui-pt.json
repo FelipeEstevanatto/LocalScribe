@@ -1036,5 +1036,19 @@
   "Nada baixado ainda. Os modelos aparecem aqui após o primeiro download.",
   "Corrigir som abafado",
   "Recupera as frequências altas perdidas por um microfone coberto, áudio de telefone ou arquivos de baixa taxa de bits.",
-  "Arquivo de legendas (SRT ou VTT)"
+  "Arquivo de legendas (SRT ou VTT)",
+  "Escolha o modelo usado na transcrição e no processamento em lote.",
+  "Armazenamento ↓",
+  "Comparar modelos ↓",
+  "Nesta página",
+  "Buscar modelos de transcrição",
+  "Buscar modelos ou idiomas",
+  "Nenhum modelo corresponde à busca.",
+  "Idioma de reconhecimento",
+  "Remove vícios de linguagem e palavras repetidas. Deixe desativado para manter o texto literal.",
+  "Arquivos de modelos salvos neste navegador.",
+  "Idiomas compatíveis",
+  "Compatibilidade com o dispositivo",
+  "Tamanho do download",
+  "Baixe uma vez para usar este modelo offline."
 ]

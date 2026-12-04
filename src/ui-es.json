@@ -1036,5 +1036,19 @@
   "Aún no hay descargas. Los modelos aparecen aquí tras su primera descarga.",
   "Corregir sonido apagado",
   "Recupera las frecuencias altas perdidas por un micrófono tapado, audio telefónico o archivos de baja tasa de bits.",
-  "Archivo de subtítulos (SRT o VTT)"
+  "Archivo de subtítulos (SRT o VTT)",
+  "Elige el modelo para transcribir y procesar archivos por lotes.",
+  "Almacenamiento ↓",
+  "Comparar modelos ↓",
+  "En esta página",
+  "Buscar modelos de transcripción",
+  "Buscar modelos o idiomas",
+  "Ningún modelo coincide con esta búsqueda.",
+  "Idioma de reconocimiento",
+  "Elimina muletillas y palabras repetidas. Déjalo desactivado para una transcripción literal.",
+  "Archivos de modelos guardados en este navegador.",
+  "Idiomas compatibles",
+  "Compatibilidad con el dispositivo",
+  "Tamaño de descarga",
+  "Descarga el modelo una vez para usarlo sin conexión."
 ]

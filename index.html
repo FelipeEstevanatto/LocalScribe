@@ -305,6 +305,7 @@
         <div id="preset-row" class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Job presets"></div>
       </div>
 
+      <div id="transcribe-error-slot"></div>
       <div id="error-banner" class="mb-5 hidden rounded-2xl border border-rose-400/20 bg-rose-950/40 p-4 text-sm text-rose-200 shadow-xl shadow-black/20" role="alert">
         <div class="flex items-start gap-3">
           <svg class="mt-0.5 h-5 w-5 shrink-0 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -446,6 +447,7 @@
           </label>
           <p id="transcription-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
 
+          <div id="transcribe-progress-slot"></div>
           <div id="progress-panel" class="mt-4 hidden rounded-2xl border border-white/10 bg-white/5 p-4">
             <div class="flex items-center justify-between gap-3">
               <p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Progress</p>
@@ -628,68 +630,92 @@
       <section id="models" class="card mt-5 scroll-mt-6 p-5 sm:p-6" aria-labelledby="model-heading">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p class="eyebrow">Speech to text</p>
-            <h2 id="model-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Transcription models</h2>
-            <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-              Pick a model, download it once from Hugging Face, and it stays in this browser's Cache Storage.
-              Later runs load from disk. Model weights are the only thing fetched from the network.
-            </p>
+            <h2 id="model-heading" class="text-lg font-semibold tracking-tight text-white">Transcription models</h2>
+            <p class="mt-1 text-xs leading-relaxed text-slate-400">Choose the model used for transcription and batch jobs.</p>
           </div>
-          <span id="backend-badge" class="badge badge-muted">Not loaded</span>
+          <div class="models-jump-links" role="group" aria-label="On this page">
+            <button type="button" data-model-section="engine-storage" class="btn-ghost">Storage ↓</button>
+            <button type="button" data-model-section="att-extra" class="btn-ghost">Compare models ↓</button>
+          </div>
         </div>
 
-        <div id="model-picker" class="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Select a speech model"></div>
-        <select id="model-select" class="hidden" tabindex="-1" aria-hidden="true"></select>
+        <div class="models-layout">
+          <div class="models-catalog">
+            <label class="models-search" for="model-search">
+              <span class="sr-only">Search transcription models</span>
+              <input id="model-search" type="search" class="select" placeholder="Search models or languages" autocomplete="off" />
+            </label>
+            <div id="model-picker" role="radiogroup" aria-label="Select a speech model"></div>
+            <p id="model-search-empty" class="storage-empty hidden" role="status">No models match this search.</p>
+            <label class="models-mobile-picker" for="model-select">
+              <span class="field-label">Model</span>
+              <select id="model-select" class="select"></select>
+            </label>
+          </div>
 
-        <label id="variant-field" class="field mt-4 hidden sm:max-w-sm" for="variant-select">
-          <span class="field-label">Model precision</span>
-          <select id="variant-select" class="select"></select>
-        </label>
+          <section id="model-inspector" class="model-inspector" aria-labelledby="selected-model-heading" tabindex="-1">
+            <div id="model-details"></div>
 
-        <label id="language-field" class="field mt-4 hidden" for="language-select">
-          <span class="field-label">Language</span>
-          <select id="language-select" class="select"></select>
-          <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
-            Auto-detect is best for mixed or unknown audio. Forcing the language can help with short clips and accents.
-          </span>
-        </label>
+            <div class="model-settings">
+              <label id="variant-field" class="field hidden" for="variant-select">
+                <span class="field-label">Model precision</span>
+                <select id="variant-select" class="select"></select>
+              </label>
+              <label id="language-field" class="field hidden" for="language-select">
+                <span class="field-label">Recognition language</span>
+                <select id="language-select" class="select"></select>
+              </label>
+            </div>
 
-        <div class="mt-4 flex flex-wrap gap-2">
-          <button id="preload-btn" type="button" class="btn-secondary">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 4v11M8 11l4 4 4-4" />
-              <path d="M5 19h14" />
-            </svg>
-            <span data-label>Download &amp; prepare model</span>
-          </button>
-          <button id="clear-cache-btn" type="button" class="btn-ghost">Clear selected model</button>
+            <label id="clean-mode-field" class="model-clean-mode">
+              <input id="clean-mode" type="checkbox" class="checkbox mt-0.5" />
+              <span>
+                <span class="text-sm font-medium text-white">Clean mode</span>
+                <span class="block text-xs leading-relaxed text-slate-400">Drops filler words and repeated words. Leave off for a verbatim record.</span>
+              </span>
+            </label>
+            <div class="model-actions">
+              <button id="preload-btn" type="button" class="btn-primary">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 4v11M8 11l4 4 4-4" />
+                  <path d="M5 19h14" />
+                </svg>
+                <span data-label>Download &amp; prepare model</span>
+              </button>
+              <button id="clear-cache-btn" type="button" class="btn-ghost">Clear selected model</button>
+              <span id="backend-badge" class="badge badge-muted">Not loaded</span>
+            </div>
+            <div id="model-operation"></div>
+            <div id="model-specifications"></div>
+            <p id="preset-note" class="model-preset-note"></p>
+          </section>
         </div>
-
-        <div id="model-details" class="mt-4 rounded-xl border border-white/10 bg-white/5 p-4"></div>
       </section>
 
-      <section id="engine-storage" class="card mt-5 p-5 sm:p-6" aria-labelledby="engine-heading">
+      <section id="engine-storage" class="card mt-5 p-5 sm:p-6" aria-labelledby="engine-heading" tabindex="-1">
         <p class="eyebrow">Storage</p>
         <h2 id="engine-heading" class="mt-1 text-lg font-semibold tracking-tight">Space on this device</h2>
         <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">Video editor projects, downloaded models, and the runtimes that stay on this browser.</p>
         <div id="engine-storage-summary" class="mt-4"></div>
-        <section class="storage-downloads" aria-labelledby="downloaded-heading">
-          <div class="storage-section-head">
-            <div>
-              <h3 id="downloaded-heading">Downloaded models</h3>
-              <p>Cached weights on this browser.</p>
+        <div class="models-storage-grid">
+          <section class="storage-downloads" aria-labelledby="downloaded-heading">
+            <div class="storage-section-head">
+              <div>
+                <h3 id="downloaded-heading">Downloaded models</h3>
+                <p>Model files saved in this browser.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="downloaded-total" class="storage-section-total"></span>
+                <button id="clear-all-cache-btn" type="button" class="btn-ghost">Clear all</button>
+              </div>
             </div>
-            <div class="flex items-center gap-2">
-              <span id="downloaded-total" class="storage-section-total"></span>
-              <button id="clear-all-cache-btn" type="button" class="btn-ghost">Clear all</button>
-            </div>
-          </div>
-          <div id="downloaded-models" class="downloaded-list"></div>
-        </section>
-        <div id="engine-storage-list" class="space-y-2"></div>
+            <div id="downloaded-models" class="downloaded-list"></div>
+          </section>
+          <div id="engine-storage-list" class="space-y-2"></div>
+        </div>
       </section>
 
-      <div id="att-extra" class="card mt-5 p-5 sm:p-6">
+      <div id="att-extra" class="card mt-5 p-5 sm:p-6" tabindex="-1">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p class="eyebrow">Model map</p>
@@ -700,18 +726,6 @@
           <span class="badge badge-muted">Offline snapshot</span>
         </div>
         <div id="model-chart"></div>
-
-        <label id="clean-mode-field" class="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-3 transition hover:border-white/15">
-          <input id="clean-mode" type="checkbox" class="checkbox mt-0.5" />
-          <span class="min-w-0">
-            <span class="text-sm font-medium text-white">Clean mode</span>
-            <span class="mt-0.5 block text-[11px] leading-relaxed text-slate-400">
-              Supported by Fluid Speech Pro only. Drops filler words and repeated words; leave it off for a verbatim record.
-            </span>
-          </span>
-        </label>
-
-        <p id="preset-note" class="mt-3 text-[11px] leading-relaxed text-slate-400"></p>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
           <p class="text-[11px] leading-relaxed text-slate-400">Device, storage, benchmark, and the privacy receipt live in Settings.</p>

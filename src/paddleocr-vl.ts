@@ -1,14 +1,14 @@
 import { PreTrainedTokenizer, type RawImage } from '@huggingface/transformers';
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import { getOrt, type OrtModule } from './ort-runtime';
-import { PADDLEOCR_VL_CACHE, type VisionProgress } from './vision';
+import {
+  PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE, PADDLEOCR_VL_CONFIG_BYTES as TOKENIZER_CONFIG_BYTES,
+  PADDLEOCR_VL_GRAPH_BYTES as GRAPH_BYTES, PADDLEOCR_VL_TOKENIZER_BYTES as TOKENIZER_BYTES,
+} from './paddleocr-vl-storage';
+import type { VisionProgress } from './vision';
 
 // FP16 ONNX conversion of PaddlePaddle/PaddleOCR-VL-1.8 (Apache 2.0).
 const SOURCE = 'https://huggingface.co/cursedhelm/PaddleOCR-VL-1.8-ONNX/resolve/4bc7b4fc79c2194e25c4bcfac78e51e3730d36f7/';
-const GRAPH_BYTES = { vision: [350_835, 877_894_880], embed_tokens: [361, 211_812_352], decoder: [396_685, 721_496_064] };
-const TOKENIZER_BYTES = 11_189_060;
-const TOKENIZER_CONFIG_BYTES = 186_859;
-export const PADDLEOCR_VL_BYTES = Object.values(GRAPH_BYTES).flat().reduce((a, b) => a + b, TOKENIZER_BYTES + TOKENIZER_CONFIG_BYTES);
 
 const IMAGE_TOKEN = 100295;
 const EOS = 2;

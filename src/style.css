@@ -738,6 +738,10 @@ body[data-view="audio"] .app-main {
   max-width: 1580px;
 }
 
+body[data-view="models"] .app-main {
+  max-width: none;
+}
+
 @media (min-width: 1280px) {
   body[data-view="transcribe"] #transcribe-workspace {
     grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
@@ -1516,13 +1520,227 @@ body[data-view="transcribe"] #att-extra {
 body[data-view="models"] #transcribe-workspace,
 body[data-view="models"] #transcribe-presets,
 body[data-view="models"] #transcribe-queue,
-body[data-view="models"] #session-strip,
-body[data-view="models"] #error-banner {
+body[data-view="models"] #session-strip {
   display: none;
 }
 
 body[data-view="models"] #models {
   margin-top: 0;
+}
+
+#models,
+#engine-storage {
+  container-type: inline-size;
+}
+
+.models-jump-links,
+.model-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.models-layout {
+  display: grid;
+  gap: clamp(14px, 2vw, 28px);
+  margin-top: 18px;
+}
+
+.models-catalog,
+.model-inspector {
+  min-width: 0;
+}
+
+.models-search,
+#model-picker,
+#model-search-empty {
+  display: none;
+}
+
+.models-mobile-picker {
+  display: grid;
+  gap: 6px;
+}
+
+#model-inspector,
+#engine-storage,
+#att-extra {
+  scroll-margin-top: 72px;
+}
+
+.model-inspector {
+  align-self: start;
+  padding: clamp(14px, 2vw, 26px);
+  border: 1px solid rgb(129 140 248 / 0.2);
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgb(24 34 57 / 0.63), rgb(10 17 30 / 0.45));
+}
+
+.model-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #e2e8f0;
+  text-align: left;
+}
+
+.model-option:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.055);
+}
+
+.model-option[aria-checked="true"] {
+  border-color: rgb(129 140 248 / 0.38);
+  background: rgb(99 102 241 / 0.13);
+  color: #fff;
+}
+
+.model-option:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: -2px;
+}
+
+.model-option:disabled {
+  opacity: 0.6;
+}
+
+.model-option-name,
+.model-option-summary {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.model-option-name {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.model-option-summary,
+.model-preset-note {
+  margin-top: 3px;
+  color: #a1afc3;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.model-details-header,
+.model-facts,
+.model-settings {
+  display: grid;
+  gap: 12px;
+}
+
+.model-details-header {
+  align-items: start;
+}
+
+.model-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 16px;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+}
+
+.model-facts dd {
+  margin-top: 4px;
+  color: #d4deec;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.model-settings {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.model-settings:has(> .field:not(.hidden)),
+.model-clean-mode:not(.hidden),
+.model-preset-note,
+.model-actions {
+  margin-top: 15px;
+}
+
+.model-clean-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.model-clean-mode.hidden {
+  display: none;
+}
+
+.model-actions #backend-badge {
+  margin-inline-start: auto;
+}
+
+.model-actions #clear-cache-btn:disabled {
+  opacity: 0.5;
+}
+
+#model-operation #error-banner {
+  margin-block: 14px 0;
+}
+
+@container (min-width: 47rem) {
+  .models-layout {
+    grid-template-columns: clamp(17rem, 30%, 28rem) minmax(0, 1fr);
+  }
+
+  .models-mobile-picker {
+    display: none;
+  }
+
+  .models-search {
+    display: block;
+  }
+
+  #model-picker {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    max-height: clamp(17rem, 54vh, 35rem);
+    margin-top: 8px;
+    padding: 4px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgb(2 6 23 / 0.28);
+  }
+
+  .model-details-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  #model-picker:empty {
+    display: none;
+  }
+
+  #model-search-empty:not(.hidden) {
+    display: block;
+  }
+
+  .models-storage-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+  }
+}
+
+@container (min-width: 70rem) {
+  .model-facts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* Dark component accents ------------------------------------------------- */

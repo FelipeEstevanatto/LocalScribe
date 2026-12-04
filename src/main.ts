@@ -81,8 +81,8 @@ import {
 } from './tts';
 import type { RawImage } from '@huggingface/transformers';
 import { WOOF_LICENSE, WOOF_VOICES, WoofTtsEngine, type WoofProgress } from './woof-tts';
+import { clearPaddleOcrVlStorage, PADDLEOCR_VL_CACHE } from './paddleocr-vl-storage';
 import {
-  PADDLEOCR_VL_CACHE,
   VISION_TASKS,
   getVisionModel,
   getVisionTask,
@@ -341,12 +341,15 @@ const els = {
   offlineBadge: byId<HTMLSpanElement>('offline-badge'),
 
   modelSelect: byId<HTMLSelectElement>('model-select'),
+  modelSearch: byId<HTMLInputElement>('model-search'),
+  modelSearchEmpty: byId<HTMLParagraphElement>('model-search-empty'),
   modelPicker: byId<HTMLDivElement>('model-picker'),
   variantField: byId<HTMLLabelElement>('variant-field'),
   variantSelect: byId<HTMLSelectElement>('variant-select'),
   languageField: byId<HTMLLabelElement>('language-field'),
   languageSelect: byId<HTMLSelectElement>('language-select'),
   modelDetails: byId<HTMLDivElement>('model-details'),
+  modelSpecifications: byId<HTMLDivElement>('model-specifications'),
   modelComparison: byId<HTMLTableSectionElement>('model-comparison'),
   modelChart: byId<HTMLDivElement>('model-chart'),
   downloadedModels: byId<HTMLDivElement>('downloaded-models'),
@@ -1407,6 +1410,14 @@ function navigate(
   currentView = view;
   document.body.dataset.view = view;
 
+  const modelOperation = byId<HTMLDivElement>('model-operation');
+  if (view === 'models') {
+    if (els.progressPanel.parentElement !== modelOperation) modelOperation.append(els.progressPanel, els.errorBanner);
+  } else if (els.progressPanel.parentElement === modelOperation) {
+    byId<HTMLDivElement>('transcribe-progress-slot').after(els.progressPanel);
+    byId<HTMLDivElement>('transcribe-error-slot').after(els.errorBanner);
+  }
+
   els.viewHome.classList.toggle('hidden', view !== 'home');
   els.viewTranscribe.classList.toggle(
     'hidden',
@@ -1906,8 +1917,22 @@ function bindEvents(): void {
     state.variantId = model.defaultVariant;
     renderModelPicker();
     handleModelSettingsChange();
+    revealModelSection('model-inspector');
   });
 
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-model-section]')) {
+    button.addEventListener('click', () => revealModelSection(button.dataset.modelSection ?? ''));
+  }
+
+  els.modelSearch.addEventListener('input', renderModelCards);
+  els.modelSearch.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const button = els.modelPicker.querySelector<HTMLButtonElement>('button:enabled');
+    if (!button) return;
+    event.preventDefault();
+    button.focus();
+    button.click();
+  });
   els.modelPicker.addEventListener('click', (event) => {
     if (state.busy !== 'idle') return;
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
@@ -1918,6 +1943,20 @@ function bindEvents(): void {
     if (!modelId || modelId === state.modelId) return;
     els.modelSelect.value = modelId;
     els.modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  els.modelPicker.addEventListener('keydown', (event) => {
+    const arrows = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 } as const;
+    const direction = arrows[event.key as keyof typeof arrows];
+    if (direction === undefined && event.key !== 'Home' && event.key !== 'End') return;
+    const radios = Array.from(els.modelPicker.querySelectorAll<HTMLButtonElement>('[role="radio"]:enabled'));
+    const start = radios.indexOf(event.target as HTMLButtonElement);
+    if (start === -1) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? radios.length - 1 : (start + direction + radios.length) % radios.length;
+    const modelId = radios[next].dataset.modelId;
+    radios[next].click();
+    els.modelPicker.querySelector<HTMLButtonElement>(`[data-model-id="${modelId}"]`)?.focus();
   });
 
   els.modelSelect.addEventListener('change', () => {
@@ -1971,6 +2010,10 @@ function bindEvents(): void {
     if (clearOther) {
       event.preventDefault();
       const row = otherCachedModels[Number(clearOther.dataset.clearOther)];
+      if (row?.cacheName === PADDLEOCR_VL_CACHE && visionBusy && visionTaskId === 'ocr-vl') {
+        showToast('Wait for PaddleOCR-VL to finish before clearing its files.');
+        return;
+      }
       if (!row || !window.confirm(`Delete the cached ${row.label} files (${formatBytes(row.bytes)})? They download again on next use.`)) return;
       clearOther.disabled = true;
       void clearOtherCachedModel(row)
@@ -1978,7 +2021,11 @@ function bindEvents(): void {
           invalidateCacheStatuses();
           return Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
         })
-        .then(() => showToast(`${row.label} removed from this browser.`));
+        .then(() => showToast(`${row.label} removed from this browser.`))
+        .catch((error) => {
+          clearOther.disabled = false;
+          showError(error);
+        });
       return;
     }
 
@@ -1991,6 +2038,7 @@ function bindEvents(): void {
       state.variantId = getVariant(getModel(modelId), variantId).id;
       renderModelPicker();
       handleModelSettingsChange();
+      revealModelSection('model-inspector');
     }
   });
 
@@ -5055,6 +5103,10 @@ async function clearModelCacheForId(modelId: ModelId): Promise<void> {
 
 async function clearAllCache(): Promise<void> {
   if (state.busy !== 'idle') return;
+  if (visionBusy && visionTaskId === 'ocr-vl') {
+    showToast('Wait for PaddleOCR-VL to finish before clearing model files.');
+    return;
+  }
 
   const confirmed = window.confirm(
     translateUi('Delete every cached speech, voice, and vision model from this browser? You will need to download them again before the next run.'),
@@ -5086,11 +5138,10 @@ async function clearAllCache(): Promise<void> {
     // Phonon and Supertonic own their caches and loaded sessions.
     await Promise.allSettled([...TTS_PLUGINS.values()].map((plugin) => plugin.clearCache?.()));
     if (navigator.storage?.getDirectory) {
-      await navigator.storage
-        .getDirectory()
-        .then((root) => Promise.allSettled(['localscribe-reverb', PADDLEOCR_VL_CACHE]
-          .map((name) => root.removeEntry(name, { recursive: true }))))
-        .catch(() => undefined);
+      await Promise.allSettled([
+        navigator.storage.getDirectory().then((root) => root.removeEntry('localscribe-reverb', { recursive: true })),
+        clearPaddleOcrVlStorage(),
+      ]);
     }
     reverbEngine?.dispose();
     reverbEngine = null;
@@ -5571,6 +5622,16 @@ function currentModel(): SupportedModel {
   return getModel(state.modelId);
 }
 
+function revealModelSection(id: string): void {
+  const section = document.getElementById(id);
+  if (id === 'model-inspector' && els.modelSearch.value) {
+    els.modelSearch.value = '';
+    renderModelCards();
+  }
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: 'start' });
+}
+
 function currentVariant(): ModelVariant {
   return getVariant(currentModel(), state.variantId);
 }
@@ -5692,81 +5753,89 @@ function renderModelPicker(): void {
 function renderModelDetails(): void {
   const model = currentModel();
   const variant = currentVariant();
-  const languageBadge =
-    model.languageCount === 1 ? 'English only' : languageCountLabel(model);
+  const fit = modelFit(model, variant, deviceProfile);
+  const languagesOpen = els.modelSpecifications.querySelector('details')?.open ?? false;
 
   els.modelDetails.innerHTML = `
-    <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="model-details-header">
       <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="text-sm font-semibold text-white">${model.name}</p>
+        <h3 id="selected-model-heading" class="text-xl font-semibold tracking-tight text-white sm:text-2xl">${model.name}</h3>
+        <p class="mt-1 text-xs text-slate-400">${model.family}</p>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <span class="text-sm font-medium text-indigo-200">${model.bestFor}</span>
           ${model.recommended ? '<span class="badge badge-good">Recommended</span>' : ''}
-          <span class="badge badge-muted">${languageBadge}</span>
-          <span class="badge badge-muted">${formatBytes(variant.approxBytes)}</span>
-          <span class="badge badge-muted">${model.bestFor}</span>
         </div>
-        <p class="mt-1 text-[11px] text-slate-400">${model.family}</p>
       </div>
       <a
-        class="text-[11px] font-medium text-indigo-300 underline decoration-indigo-300/30 underline-offset-2 transition hover:text-[#8f452b]"
+        class="justify-self-start whitespace-nowrap text-xs font-medium text-indigo-300 underline decoration-indigo-300/40 underline-offset-2 hover:text-white"
         href="https://huggingface.co/${model.repo}"
         target="_blank"
         rel="noreferrer"
       >Model card ↗</a>
     </div>
-    <div class="mt-3 flex flex-wrap items-center gap-2">
+    <p class="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">${model.description}</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2" role="status">
       <span id="model-status-badge" class="badge badge-muted">Checking…</span>
-      <span id="model-status-detail" class="text-[10px] leading-relaxed text-slate-400">Checking Cache Storage…</span>
+      <span id="model-status-detail" class="text-xs leading-relaxed text-slate-400">Checking Cache Storage…</span>
     </div>
-    <p class="mt-3 text-xs leading-relaxed text-slate-400">${model.description}</p>
-    ${
-      model.id === 'fluid-pro'
-        ? '<p class="mt-2 text-[10px] leading-relaxed text-slate-400">Chromium build: only the Compact variant is available; Full precision needs a runtime that can memory-map its 2.59 GB weight file.</p>'
-        : ''
-    }
-    <div class="mt-3 grid gap-3 border-t border-white/5 pt-3 sm:grid-cols-2">
+  `;
+  els.modelSpecifications.innerHTML = `
+    <dl class="model-facts">
       <div>
-        <span class="field-label">Accuracy</span>
-        <p class="mt-1 text-[11px] leading-relaxed text-slate-300">${model.wer}</p>
+        <dt class="field-label">Download size</dt>
+        <dd>${formatBytes(variant.approxBytes)}</dd>
       </div>
       <div>
-        <span class="field-label">Released</span>
-        <p class="mt-1 text-[11px] text-slate-300">${formatRelease(model.release)}</p>
+        <dt class="field-label">Languages</dt>
+        <dd>${languageCountLabel(model)}</dd>
       </div>
       <div>
-        <span class="field-label">License</span>
-        <p class="mt-1 text-[11px] text-slate-300">
-          <a class="underline decoration-white/10 underline-offset-2 transition hover:text-white" href="${model.licenseUrl}" target="_blank" rel="noreferrer">${model.license}</a>
-        </p>
+        <dt class="field-label">Accuracy</dt>
+        <dd>${model.wer}</dd>
       </div>
       <div>
-        <span class="field-label">Variant</span>
-        <p class="mt-1 text-[11px] text-slate-300">${variant.label}</p>
+        <dt class="field-label">Device fit</dt>
+        <dd>
+          <span class="${fit.tone === 'warn' ? 'text-amber-300' : 'text-emerald-300'}">${fit.label}</span>
+          <span class="block text-slate-400">${fit.detail}</span>
+        </dd>
       </div>
+    </dl>
+    <div class="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-xs text-slate-400">
+      <span>Released ${formatRelease(model.release)}</span>
+      <a class="underline decoration-white/20 underline-offset-2 hover:text-white" href="${model.licenseUrl}" target="_blank" rel="noreferrer">${model.license}</a>
     </div>
-    <div class="mt-3 border-t border-white/5 pt-3">
-      <span class="field-label">Exact languages</span>
-      <p class="mt-1 text-[11px] leading-relaxed text-slate-300">${model.languagesDetail.join(', ')}</p>
-      ${
-        model.dialects?.length
-          ? `<p class="mt-1.5 text-[10px] leading-relaxed text-slate-400"><span class="text-slate-400">Chinese dialects:</span> ${model.dialects.join(', ')}</p>`
-          : ''
-      }
-      ${
-        model.languageOptions?.length
-          ? `<p class="mt-1.5 text-[10px] text-slate-400">Inference language: <span class="text-slate-300">${state.language || 'Auto-detect'}</span></p>`
-          : ''
-      }
-    </div>
+    ${model.languageCount > 1 ? `
+      <details class="mt-3 text-xs leading-relaxed text-slate-300" ${languagesOpen ? 'open' : ''}>
+        <summary class="cursor-pointer font-medium text-indigo-200">Supported languages</summary>
+        <p class="mt-1">${model.languagesDetail.join(', ')}</p>
+        ${model.dialects?.length ? `<p class="mt-1 text-slate-400">Chinese dialects · ${model.dialects.join(', ')}</p>` : ''}
+      </details>` : ''}
   `;
 
   renderSelectedModelStatus(modelCacheStates.get(variantCacheKey(model.id, variant.id)));
 }
 
 function renderModelCards(): void {
-  if (!els.modelPicker) return;
+  const normalize = (text: string) => text.toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
+  const query = normalize(els.modelSearch.value.trim());
+  const visible = query ? SUPPORTED_MODELS.filter((model) => {
+    const languages = [...model.languagesDetail, ...(model.dialects ?? [])];
+    const searchable = normalize([model.name, model.family, model.bestFor, ...languages, ...languages.map(translateUi)].join(' '));
+    return query.split(/\s+/).every((term) => searchable.includes(term));
+  }) : SUPPORTED_MODELS;
+  const focused = document.activeElement instanceof HTMLButtonElement && els.modelPicker.contains(document.activeElement)
+    ? document.activeElement.dataset.modelId
+    : undefined;
+  const tabbable = visible.some(({ id }) => id === state.modelId) ? state.modelId : visible[0]?.id;
+  els.modelSearchEmpty.classList.toggle('hidden', visible.length > 0);
+  const selectedHasFiles = currentModel().variants.some(({ id }) => {
+    const status = modelCacheStates.get(variantCacheKey(state.modelId, id));
+    return status?.cached || (status?.filesCached ?? 0) > 0;
+  });
+  els.clearCacheBtn.disabled = state.busy !== 'idle' || !selectedHasFiles;
 
-  els.modelPicker.innerHTML = SUPPORTED_MODELS.map((model) => {
+  els.modelPicker.innerHTML = visible.map((model) => {
     const variant = modelCardVariant(model);
     const status = modelCacheStates.get(variantCacheKey(model.id, variant.id));
     const selected = model.id === state.modelId;
@@ -5774,37 +5843,27 @@ function renderModelCards(): void {
       state.engine?.modelId === model.id &&
       state.engine.variantId === variant.id;
     const blocked = modelNeedsWebGpu(model, state.webgpu);
-    const languageLabel = languageCountLabel(model);
-    const fit = modelFit(model, variant, deviceProfile);
-
     let badge = 'Checking…';
     let tone = 'badge-muted';
-    let detail = 'Checking Cache Storage…';
 
     if (loaded) {
       badge = 'Ready now';
       tone = 'badge-good';
-      detail = `Loaded and validated · ${state.engine?.backend === 'webgpu' ? 'WebGPU' : 'WASM'}`;
     } else if (blocked) {
       badge = 'WebGPU needed';
       tone = 'badge-warn';
-      detail = webGpuRequirement(model);
     } else if (status?.available === false) {
       badge = 'Cache unavailable';
       tone = 'badge-warn';
-      detail = 'This browser does not allow Cache Storage here.';
     } else if (status?.cached) {
       badge = 'Cached';
       tone = 'badge-good';
-      detail = `${formatBytes(status.bytes)} already downloaded · ready to load`;
     } else if (status && status.filesCached > 0) {
       badge = 'Partial';
       tone = 'badge-warn';
-      detail = `${formatBytes(status.bytes)} cached · download can resume`;
     } else if (status) {
       badge = 'Not cached';
       tone = 'badge-muted';
-      detail = `About ${formatBytes(variant.approxBytes)} to download`;
     }
 
     return `
@@ -5813,39 +5872,19 @@ function renderModelCards(): void {
         role="radio"
         aria-checked="${selected}"
         data-model-id="${model.id}"
+        tabindex="${model.id === tabbable ? '0' : '-1'}"
         ${state.busy === 'idle' ? '' : 'disabled'}
-        class="group flex min-h-[112px] flex-col rounded-xl border p-3 text-left transition ${
-          selected
-            ? 'border-indigo-400/50 bg-indigo-500/[0.09] ring-1 ring-indigo-400/25'
-            : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/5'
-        } disabled:cursor-not-allowed disabled:opacity-60"
+        class="model-option"
       >
-        <span class="flex items-start justify-between gap-2">
-          <span class="min-w-0">
-            <span class="block truncate text-xs font-semibold text-white">${model.name}</span>
-            ${model.recommended ? '<span class="mt-0.5 inline-block rounded bg-emerald-400/10 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-emerald-300">Recommended</span>' : ''}
-          </span>
-          <span class="badge ${tone} shrink-0">${badge}</span>
+        <span class="min-w-0">
+          <span class="model-option-name">${model.name}</span>
+          <span class="model-option-summary">${languageCountLabel(model)} · ${formatBytes(variant.approxBytes)}</span>
         </span>
-        <span class="mt-1 block truncate text-[10px] text-slate-400">${model.family}</span>
-        <span class="mt-1 block truncate text-[9px] font-medium text-indigo-300">${model.bestFor}</span>
-        <span class="mt-2 flex flex-wrap gap-1">
-          <span class="rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">${languageLabel}</span>
-          <span class="rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">${formatBytes(variant.approxBytes)}</span>
-          <span class="rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] ${
-            fit.tone === 'warn' ? 'text-amber-300' : 'text-emerald-300'
-          }" title="${fit.detail}">${fit.label}</span>
-        </span>
-        <span class="mt-auto block pt-2 text-[10px] leading-relaxed ${
-          tone === 'badge-good'
-            ? 'text-emerald-300'
-            : tone === 'badge-warn'
-              ? 'text-amber-300'
-              : 'text-slate-400'
-        }">${detail}</span>
+        <span class="badge ${tone}">${badge}</span>
       </button>
     `;
   }).join('');
+  if (focused) els.modelPicker.querySelector<HTMLButtonElement>(`[data-model-id="${focused}"]`)?.focus({ preventScroll: true });
 }
 
 function renderSelectedModelStatus(status?: CacheStatus): void {
@@ -5894,7 +5933,7 @@ function renderSelectedModelStatus(status?: CacheStatus): void {
     )} remaining`;
   } else {
     setBadge(badge, 'Not cached', 'muted');
-    detail.textContent = `About ${formatBytes(variant.approxBytes)} will be downloaded once`;
+    detail.textContent = 'Download once to use this model offline.';
   }
 }
 
@@ -5912,7 +5951,7 @@ function renderModelComparison(): void {
         title="Select ${model.name}"
       >
         <td class="px-3 py-2">
-          <span class="font-medium text-slate-200">${model.name}</span>
+          <button type="button" class="text-left font-medium text-slate-200 hover:text-white hover:underline" aria-label="Select ${model.name}">${model.name}</button>
           ${model.recommended ? '<span class="ml-1.5 rounded bg-emerald-400/10 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-emerald-300">Recommended</span>' : ''}
         </td>
         <td class="max-w-[260px] px-3 py-2 text-slate-400" title="${languages}">${languages}</td>
@@ -5938,6 +5977,7 @@ function renderPerformanceChart(): void {
         state.variantId = model.defaultVariant;
         renderModelPicker();
         handleModelSettingsChange();
+        revealModelSection('model-inspector');
       },
     });
   }).catch((error) => showToast(describeError(error)));
@@ -6038,29 +6078,10 @@ function savePreferences(): void {
 function updatePresetNote(): void {
   const model = currentModel();
   const variant = currentVariant();
-  let note = `${variant.note} About ${formatBytes(variant.approxBytes)} is downloaded once${
-    state.cacheAvailable ? ' and kept in Cache Storage' : ''
-  }.`;
+  let note = variant.note;
 
-  if (model.languageCount === 1) {
-    note +=
-      ' English only; choose Fluid Speech Pro or Parakeet Redux for 25 languages, Rumble for 45, or Qwen3-ASR for 30 plus Chinese dialects.';
-  }
-
-  if (model.languageOptions?.length) {
-    note += state.language
-      ? ` Inference is forced to ${state.language}; choose Auto-detect for mixed audio.`
-      : ' The model will detect the language automatically.';
-  }
-
-  if (modelNeedsWebGpu(model, state.webgpu)) {
-    note += ` ${webGpuRequirement(model)}`;
-  }
-
-  if (model.cleanMode && currentClean()) {
-    note += ' Clean mode is on, so fillers and repeated words may be removed.';
-  } else if (!model.cleanMode) {
-    note += ' Clean mode is not available for this model.';
+  if (model.id === 'fluid-pro') {
+    note += ' The Compact variant fits the browser. Full precision needs a runtime that can memory-map its 2.59 GB weight file.';
   }
 
   if (!state.webgpu.supported && model.id === 'fluid-pro') {
@@ -6121,7 +6142,6 @@ async function refreshCacheStatus(): Promise<void> {
     }
 
     els.preloadBtn.disabled = state.busy !== 'idle' || blocked;
-    els.clearCacheBtn.disabled = state.busy !== 'idle' || !status.available;
     void refreshDownloadedModels();
   } catch {
     if (requestId !== cacheRequestId) return;
@@ -6261,7 +6281,7 @@ async function appendOtherCachedModels(speechListEmpty: boolean): Promise<void> 
       <span class="min-w-0 flex-1">
         <span class="flex items-center gap-2">
           <span class="truncate text-xs font-medium text-slate-200" data-no-i18n>${escapeHtml(row.label)}</span>
-          <span class="badge badge-good">Cached</span>
+          <span class="badge ${row.partial ? 'badge-warn' : 'badge-good'}">${row.partial ? 'Partial' : 'Cached'}</span>
         </span>
         ${row.detail ? `<span class="mt-0.5 block truncate text-[10px] text-slate-400" data-no-i18n>${escapeHtml(row.detail)}</span>` : ''}
       </span>

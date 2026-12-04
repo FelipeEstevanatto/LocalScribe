@@ -1036,5 +1036,19 @@
   "Rien de téléchargé pour l'instant. Les modèles apparaissent ici après leur premier téléchargement.",
   "Corriger le son étouffé",
   "Rétablit les aigus perdus à cause d’un micro couvert, d’un son de téléphone ou de fichiers à faible débit.",
-  "Fichier de sous-titres (SRT ou VTT)"
+  "Fichier de sous-titres (SRT ou VTT)",
+  "Choisissez le modèle utilisé pour la transcription et les traitements par lots.",
+  "Stockage ↓",
+  "Comparer les modèles ↓",
+  "Sur cette page",
+  "Rechercher des modèles de transcription",
+  "Rechercher des modèles ou des langues",
+  "Aucun modèle ne correspond à cette recherche.",
+  "Langue de reconnaissance",
+  "Supprime les mots de remplissage et les répétitions. Désactivez cette option pour une transcription mot à mot.",
+  "Fichiers de modèles enregistrés dans ce navigateur.",
+  "Langues prises en charge",
+  "Compatibilité avec l’appareil",
+  "Taille du téléchargement",
+  "Téléchargez ce modèle une fois pour l’utiliser hors ligne."
 ]

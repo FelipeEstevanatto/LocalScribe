@@ -11,6 +11,7 @@ import type { RawImage } from '@huggingface/transformers';
 import type { PlainImage, VisionWorkerReply, VisionWorkerRequest, VisionWorkerSelection } from './vision-worker';
 import type { OcrLine } from './ocr';
 import type { MirageScene } from './cactus';
+import { PADDLEOCR_VL_BYTES } from './paddleocr-vl-storage';
 
 const MODNET_MODEL = 'Xenova/modnet';
 const RMBG_MODEL = 'briaai/RMBG-1.4';
@@ -19,7 +20,6 @@ const BIREFNET_MODEL = 'studioludens/birefnet-lite-512';
 // this conversion matches the reference model.
 const DFINE_MODEL = 'onnx-community/dfine-nano-coco-ONNX';
 const SAM3_MODEL = 'onnx-community/sam3-tracker-ONNX';
-export const PADDLEOCR_VL_CACHE = 'localscribe-paddleocr-vl-v1';
 
 export type VisionTaskId =
   | 'background-removal'
@@ -263,7 +263,7 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
       id: 'cursedhelm/PaddleOCR-VL-1.8-ONNX',
       label: 'PaddleOCR-VL 1.8',
       note: 'PaddlePaddle’s region recognizer, using an Apache 2.0 community ONNX conversion. Requires WebGPU with shader-f16.',
-      approxBytes: 1_823_327_096,
+      approxBytes: PADDLEOCR_VL_BYTES,
     }],
   },
   {

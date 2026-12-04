@@ -28,6 +28,7 @@ import {
 } from './qwen';
 import { computeWhisperLogMel } from './whisper-mel';
 import { getOrt, type OrtModule } from './ort-runtime';
+import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from './paddleocr-vl-storage';
 import type { QwenWebGpu } from './qwen-webgpu';
 
 /**
@@ -223,6 +224,7 @@ export interface OtherCachedModel {
   label: string;
   bytes: number;
   cacheName: string;
+  partial?: boolean;
   /** For entries inside transformers-cache: the Hugging Face repo prefix. */
   repo?: string;
   /** For a single file inside a shared cache (one vocal remover variant). */
@@ -258,10 +260,16 @@ async function responseBytes(response: Response | undefined): Promise<number> {
  */
 export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
   const storage = cacheStorage();
-  if (!storage) return [];
+  const [names, ocrBytes] = await Promise.all([
+    storage?.keys().catch(() => [] as string[]) ?? [],
+    paddleOcrVlStorageBytes(),
+  ]);
+  const rows: OtherCachedModel[] = ocrBytes > 0 ? [{
+    id: PADDLEOCR_VL_CACHE, label: 'PaddleOCR-VL 1.8', bytes: ocrBytes, cacheName: PADDLEOCR_VL_CACHE,
+    detail: 'Vision Studio text recognition', partial: ocrBytes < PADDLEOCR_VL_BYTES,
+  }] : [];
+  if (!storage) return rows;
   const speechRepos = new Set(SUPPORTED_MODELS.map((model) => model.repo).filter(Boolean));
-  const names = await storage.keys().catch(() => [] as string[]);
-  const rows: OtherCachedModel[] = [];
   for (const name of names) {
     if (name.startsWith('localscribe-app-')) continue;
     const cache = await storage.open(name).catch(() => null);
@@ -317,6 +325,7 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
 
 /** Delete one row returned by listOtherCachedModels. */
 export async function clearOtherCachedModel(row: Pick<OtherCachedModel, 'cacheName' | 'repo' | 'url'>): Promise<void> {
+  if (row.cacheName === PADDLEOCR_VL_CACHE) return clearPaddleOcrVlStorage();
   const storage = cacheStorage();
   if (!storage) return;
   if (row.url) {
