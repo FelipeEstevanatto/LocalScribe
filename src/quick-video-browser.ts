@@ -27,6 +27,7 @@ import {
   VideoSample,
   VideoSampleSink,
   VideoSampleSource,
+  type EncodedPacket,
   type InputVideoTrack,
 } from 'mediabunny';
 import {
@@ -531,7 +532,21 @@ export async function reverseInBrowser(
  * first run). The sound stops at the video's end, like FFmpeg's -shortest.
  * Null when the sound's codec cannot go into an MP4 as it is.
  */
-async function muxWithSound(video: Blob, sound: Blob, signal?: AbortSignal): Promise<Blob | null> {
+/**
+ * Packets from `offset` on, moved back by `offset`: for the sound of a part of
+ * a file. Packet-accurate (about 20 ms for AAC); a packet that starts just
+ * before the offset is kept with a small negative time, which players skip
+ * like encoder priming.
+ */
+async function* shiftPackets(sink: EncodedPacketSink, offset: number): AsyncGenerator<EncodedPacket, void, unknown> {
+  const first = offset > 0 ? await sink.getPacket(offset) : null;
+  for await (const packet of sink.packets(first ?? undefined)) {
+    if (packet.timestamp + packet.duration <= offset) continue;
+    yield offset ? packet.clone({ timestamp: packet.timestamp - offset }) : packet;
+  }
+}
+
+async function muxWithSound(video: Blob, sound: Blob, signal?: AbortSignal, offset = 0): Promise<Blob | null> {
   const videoInput = new Input({ source: new BlobSource(video), formats: ALL_FORMATS });
   const soundInput = new Input({ source: new BlobSource(sound), formats: ALL_FORMATS });
   try {
@@ -552,7 +567,7 @@ async function muxWithSound(video: Blob, sound: Blob, signal?: AbortSignal): Pro
     const videoConfig = await videoTrack.getDecoderConfig();
     const soundConfig = await soundTrack.getDecoderConfig();
     const videoPackets = new EncodedPacketSink(videoTrack).packets();
-    const soundPackets = new EncodedPacketSink(soundTrack).packets();
+    const soundPackets = shiftPackets(new EncodedPacketSink(soundTrack), offset);
     let nextVideo = await videoPackets.next();
     let nextSound = await soundPackets.next();
     let firstVideo = true;
@@ -627,11 +642,15 @@ export async function watermarkInBrowser(
     const colorSpace = await track.getColorSpace();
     const overlay = prepareOverlay(context.getImageData(0, 0, width, height).data, width, height, colorSpace);
     untagged = await hasNoColourTags(track);
-    duration = await track.computeDuration();
+    // The selected part only; frames come out starting at 0.
+    const total = await track.computeDuration();
+    const start = Math.max(0, Math.min(options.range.start, total));
+    const end = Math.min(total, options.range.end || total);
+    duration = end - start;
     const withAudio = probe.hasAudio && options.audio !== 'mute';
     video = await transcodeRawFrames(track, {
-      start: 0,
-      end: duration,
+      start,
+      end,
       width,
       height,
       bitrate: bitrateFor(width, height, probe.fps || 30, options.quality),
@@ -647,7 +666,7 @@ export async function watermarkInBrowser(
   const withAudio = probe.hasAudio && options.audio !== 'mute';
   if (!withAudio && !untagged) return video;
   if (withAudio && !untagged) {
-    const muxed = await muxWithSound(video, file, run.signal);
+    const muxed = await muxWithSound(video, file, run.signal, options.range.start);
     if (muxed) return muxed;
   }
   const untag = untagged ? UNTAG_VIDEO : [];
@@ -655,9 +674,58 @@ export async function watermarkInBrowser(
     ? ['-map', '1:a:0', '-c:a', MP4_AUDIO.has(probe.audioCodec ?? '') ? 'copy' : 'aac', ...(MP4_AUDIO.has(probe.audioCodec ?? '') ? [] : ['-b:a', '192k'])]
     : [];
   const inputs = withAudio ? [video, file] : [video];
-  const sources = inputs.flatMap((_, index) => ['-i', audioInputName(index)]);
+  // The sound input starts where the selected part does.
+  const sources = inputs.flatMap((_, index) => [...(index === 1 && options.range.start > 0 ? ['-ss', String(options.range.start)] : []), '-i', audioInputName(index)]);
   return ffmpeg.run(inputs, [...sources, '-map', '0:v:0', '-c:v', 'copy', ...untag, ...audio, '-shortest', '-movflags', '+faststart', 'watermark.mp4'],
     'watermark.mp4', 'video/mp4', { ...run, duration, onProgress: undefined });
+}
+
+/**
+ * Rotate and mirror (and trim to the selected part) with a Mediabunny
+ * conversion. A vertical mirror is a horizontal one plus a half turn. The
+ * frames are re-encoded, so the cut is exact; the orientation may still be
+ * written as metadata, which every player honours.
+ */
+export async function rotateInBrowser(file: File, probe: MediaProbe, options: VideoOptions, run: QuickVideoRun): Promise<Blob | null> {
+  if (typeof VideoEncoder === 'undefined') return null;
+  const angle = ((options.rotation + (options.flipY ? 180 : 0)) % 360 + 360) % 360 as 0 | 90 | 180 | 270;
+  const flip = options.flipX !== options.flipY;
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const length = Math.max(0, options.range.end - options.range.start);
+  try {
+    const turned = angle === 90 || angle === 270;
+    const width = turned ? probe.height : probe.width;
+    const height = turned ? probe.width : probe.height;
+    const conversion = await Conversion.init({
+      input,
+      output,
+      trim: { start: options.range.start, end: options.range.end },
+      video: {
+        codec: 'avc',
+        rotate: angle,
+        flip,
+        forceTranscode: true,
+        bitrate: bitrateFor(width & ~1, height & ~1, probe.fps || 30, options.quality),
+      },
+      audio: options.audio === 'mute' ? { discard: true } : { codec: 'aac', bitrate: 192_000 },
+    });
+    if (!conversion.isValid) return null;
+    if (options.audio !== 'mute' && probe.hasAudio && conversion.discardedTracks.some((entry) => entry.track.type === 'audio')) return null;
+    conversion.onProgress = (ratio) => run.onProgress?.({ ratio, time: ratio * length });
+    const stop = () => void conversion.cancel();
+    run.signal?.addEventListener('abort', stop, { once: true });
+    try {
+      await conversion.execute();
+    } finally {
+      run.signal?.removeEventListener('abort', stop);
+    }
+    run.signal?.throwIfAborted();
+    return target.buffer ? new Blob([target.buffer], { type: 'video/mp4' }) : null;
+  } finally {
+    input.dispose();
+  }
 }
 
 const evenSize = (value: number): number => Math.max(2, Math.round(value / 2) * 2);

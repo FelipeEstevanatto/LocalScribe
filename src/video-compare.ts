@@ -26,7 +26,7 @@ export interface VideoCompare {
   destroy(): void;
 }
 
-type Mode = 'slider' | 'side' | 'result';
+type Mode = 'slider' | 'side' | 'difference' | 'result';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 8;
@@ -58,13 +58,19 @@ export function createVideoCompare(options: VideoCompareOptions): VideoCompare {
   modes.setAttribute('role', 'group');
   modes.setAttribute('aria-label', t('Comparison'));
   const modeButtons = new Map<Mode, HTMLButtonElement>();
-  for (const [mode, label] of [['slider', 'Slider'], ['side', 'Side by side'], ['result', 'Result only']] as const) {
+  for (const [mode, label] of [['slider', 'Slider'], ['side', 'Side by side'], ['difference', 'Difference'], ['result', 'Result only']] as const) {
     const button = make('button', 'vc-mode', modes);
     button.type = 'button';
     button.textContent = t(label);
     button.addEventListener('click', () => setMode(mode));
     modeButtons.set(mode, button);
   }
+  // Difference mode brightens the blend so small errors show.
+  const boost = make('select', 'vc-difference-boost select', toolbar);
+  boost.setAttribute('aria-label', t('Brighten differences'));
+  boost.title = t('Brighten differences');
+  for (const factor of [1, 4, 16]) boost.add(new Option(`${factor}×`, String(factor), factor === 4, factor === 4));
+  boost.addEventListener('change', () => stage.style.setProperty('--vc-boost', boost.value));
   const zoomGroup = make('div', 'vc-zoom', toolbar);
   const zoomButton = (text: string, label: string, run: () => void) => {
     const button = make('button', 'vc-icon', zoomGroup);
@@ -84,6 +90,8 @@ export function createVideoCompare(options: VideoCompareOptions): VideoCompare {
   const stage = make('div', 'vc-stage', root);
   stage.tabIndex = 0;
   stage.setAttribute('aria-label', t('Comparison. Drag to move the divider; scroll or use + and − to zoom; drag to pan when zoomed.'));
+  stage.dataset.differenceLabel = t('Bright areas changed');
+  stage.style.setProperty('--vc-boost', '4');
   const layer = (side: 'before' | 'after', source: CompareSide) => {
     const box = make('div', `vc-layer vc-${side}`, stage);
     const video = make('video', 'vc-video', box);

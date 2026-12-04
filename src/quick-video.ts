@@ -420,6 +420,36 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
   let compressAudio: { bitrate: number; channels: number } | null = null;
   // Quality mode's size is an estimate for the fallbacks, not a limit to enforce.
   let qualityMode = false;
+  // The converter re-encodes to MP4, WebM, MKV or MOV with the compressor's
+  // engine (any codec the browser encodes), keeping most of the quality.
+  if (operation === 'video-converter' && !options.copy && ['mp4', 'webm', 'mkv', 'mov'].includes(options.format) &&
+    !options.rotation && !options.flipX && !options.flipY && !options.overlay) {
+    const { COMPRESS_CODECS, COMPRESS_FORMATS, compressInBrowser, defaultCodec, describePlan, nativeAacFloor, planCompression } = await import('./video-compressor');
+    type Format = keyof typeof COMPRESS_FORMATS;
+    type Codec = keyof typeof COMPRESS_CODECS;
+    const format = options.format as Format;
+    const codec: Codec = options.videoCodec && options.videoCodec in COMPRESS_CODECS && COMPRESS_FORMATS[format].codecs.includes(options.videoCodec as Codec)
+      ? options.videoCodec as Codec : defaultCodec(format);
+    const plan = planCompression(file.size, probe, {
+      format, codec, targetMB: 0, quality: options.quality, resolution: Math.max(0, options.resolution), fps: 0,
+      audioKbps: options.audio === 'mute' ? -1 : 0, range: options.range, aacFloorKbps: await nativeAacFloor(), purpose: 'convert',
+    });
+    try {
+      const blob = await compressInBrowser(file, plan, options.range, run);
+      if (blob) {
+        if (run.disk) {
+          const writable = await run.disk.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        }
+        return { files: [{ name: `${base}-${operation}.${format}`, blob }], note: `Converted in the browser · ${describePlan(plan, probe.fps || 30)}` };
+      }
+    } catch (error) {
+      run.signal?.throwIfAborted();
+      console.warn('Browser conversion unavailable; using the fallback.', error);
+    }
+    compressNote = codec === defaultCodec(format) ? '' : `${COMPRESS_CODECS[codec].label} is not available here; used ${COMPRESS_CODECS[defaultCodec(format)].label}. `;
+  }
   if (operation === 'video-compressor') {
     const { COMPRESS_CODECS, COMPRESS_FORMATS, compressInBrowser, defaultCodec, describePlan, nativeAacFloor, planCompression } = await import('./video-compressor');
     type Format = keyof typeof COMPRESS_FORMATS;
@@ -444,13 +474,24 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     qualityMode = !plan.limit;
     const described = describePlan(plan, probe.fps || 30);
     try {
-      let blob = await compressInBrowser(file, probe, plan, options.range, run);
-      // Encoders overshoot a little; if the file misses a size limit, encode once more at the measured ratio.
-      if (blob && plan.limit && blob.size > options.targetMB * 1_000_000) {
-        const ratio = (options.targetMB * 1_000_000) / blob.size;
-        const total = plan.videoBitrate + (plan.audio?.bitrate ?? 0);
-        const retry = await compressInBrowser(file, probe, { ...plan, videoBitrate: Math.max(24_000, Math.round(total * ratio * 0.97 - (plan.audio?.bitrate ?? 0))) }, options.range, run);
-        if (retry && retry.size < blob.size) blob = retry;
+      // With a size limit, the first pass fills 85% of the bar; re-encodes
+      // (if the encoder overshoots) fill the rest, so the bar never goes back.
+      const span = (from: number, to: number) => ({
+        signal: run.signal,
+        onProgress: ({ ratio, time }: { ratio: number | null; time: number }) => run.onProgress?.({ ratio: ratio === null ? null : from + (to - from) * ratio, time }),
+      });
+      const limitBytes = options.targetMB * 1_000_000;
+      let blob = await compressInBrowser(file, plan, options.range, plan.limit ? span(0, 0.85) : run);
+      // Encoders overshoot, most on short clips (keyframes and the container
+      // weigh more): up to two more passes at the measured ratio.
+      let aimed = plan;
+      for (let pass = 0; pass < 2 && blob && plan.limit && blob.size > limitBytes; pass += 1) {
+        const audioBits = aimed.audio?.bitrate ?? 0;
+        const total = aimed.videoBitrate + audioBits;
+        aimed = { ...aimed, videoBitrate: Math.max(24_000, Math.round(total * (limitBytes / blob.size) * 0.96 - audioBits)) };
+        const retry = await compressInBrowser(file, aimed, options.range, pass === 0 ? span(0.85, 0.95) : span(0.95, 1));
+        if (!retry || retry.size >= blob.size) break;
+        blob = retry;
       }
       if (blob) {
         if (run.disk) {
@@ -536,6 +577,17 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
       run.signal?.throwIfAborted();
     }
   }
+  // Flips, re-encoded turns and parts of a file: a browser conversion before FFmpeg.
+  if (operation === 'rotate-video' && (options.rotation || options.flipX || options.flipY)) {
+    try {
+      const { rotateInBrowser } = await import('./quick-video-browser');
+      const fast = await rotateInBrowser(file, probe, options, run);
+      if (fast) return one(fast, 'mp4', 'Re-encoded in the browser.');
+    } catch (error) {
+      run.signal?.throwIfAborted();
+      console.warn('Browser rotation unavailable; using FFmpeg.', error);
+    }
+  }
   if (operation === 'change-speed') {
     try {
       const { changeSpeedInBrowser } = await import('./quick-video-browser');
@@ -546,8 +598,7 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
       console.warn('Browser speed change unavailable; using FFmpeg.', error);
     }
   }
-  // The browser watermark path renders the whole file; FFmpeg handles a part of it.
-  if (operation === 'video-watermark' && options.overlay && full) {
+  if (operation === 'video-watermark' && options.overlay) {
     try {
       const { watermarkInBrowser } = await import('./quick-video-browser');
       const fast = await watermarkInBrowser(ffmpeg, file, probe, options, run);

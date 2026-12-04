@@ -208,6 +208,16 @@ Auto|Automático|Automático|Auto|Automatisch|自动|自動|자동|Авто
 Remove audio|Remover áudio|Quitar audio|Supprimer l’audio|Audio entfernen|移除音频|音声を削除|오디오 제거|Удалить звук
 Very low|Muito baixa|Muy baja|Très basse|Sehr niedrig|很低|非常に低い|매우 낮음|Очень низкое
 Minimum|Mínima|Mínima|Minimale|Minimal|最低|最低|최저|Минимальное
+Difference|Diferença|Diferencia|Différence|Differenz|差异|差分|차이|Разница
+Brighten differences|Realçar diferenças|Resaltar diferencias|Accentuer les différences|Unterschiede aufhellen|增亮差异|差分を明るくする|차이 밝게 표시|Усилить разницу
+Bright areas changed|Áreas claras mudaram|Las zonas claras cambiaron|Les zones claires ont changé|Helle Bereiche haben sich geändert|亮处有变化|明るい部分が変化|밝은 부분이 바뀜|Светлые области изменились
+from a test encode|de uma codificação de teste|según una codificación de prueba|d’après un encodage d’essai|aus einer Probecodierung|基于测试编码|テストエンコードより|테스트 인코딩 기준|по пробному кодированию
+measuring…|medindo…|midiendo…|mesure…|wird gemessen…|测量中…|測定中…|측정 중…|измерение…
+files|arquivos|archivos|fichiers|Dateien|个文件|ファイル|파일|файлов
+Each whole file is compressed with these settings; the start and end apply to none of them.|Cada arquivo inteiro é comprimido com estas configurações; início e fim não se aplicam.|Cada archivo completo se comprime con estos ajustes; el inicio y el final no se aplican.|Chaque fichier entier est compressé avec ces réglages ; le début et la fin ne s’appliquent pas.|Jede Datei wird vollständig mit diesen Einstellungen komprimiert; Start und Ende gelten nicht.|每个文件都按这些设置完整压缩；开始和结束时间不适用。|各ファイル全体をこの設定で圧縮します。開始と終了は適用されません。|각 파일 전체를 이 설정으로 압축합니다. 시작과 끝은 적용되지 않습니다.|Каждый файл сжимается целиком с этими настройками; начало и конец не применяются.
+File|Arquivo|Archivo|Fichier|Datei|文件|ファイル|파일|Файл
+files compressed.|arquivos comprimidos.|archivos comprimidos.|fichiers compressés.|Dateien komprimiert.|个文件已压缩。|ファイルを圧縮しました。|파일 압축 완료.|файлов сжато.
+over the size target|acima do tamanho alvo|por encima del tamaño objetivo|au-dessus de la taille visée|über der Zielgröße|超过目标大小|目標サイズを超過|목표 크기 초과|больше целевого размера
 `;
 
 export const QUICK_TERMS: ReadonlyMap<string, readonly string[]> = new Map(terms.trim().split('\n').map(line => {

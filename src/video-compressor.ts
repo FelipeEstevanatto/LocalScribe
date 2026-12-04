@@ -50,6 +50,8 @@ export interface CompressChoice {
    * only rises to this when it costs little.
    */
   aacFloorKbps?: number;
+  /** A converter keeps the quality (most of the source bitrate); a compressor trades it for size. */
+  purpose?: 'compress' | 'convert';
 }
 
 export interface CompressPlan {
@@ -119,7 +121,7 @@ export function planCompression(fileBytes: number, probe: MediaProbe, choice: Co
     const sourceVideo = Math.max(150_000, sourceTotal - (probe.hasAudio ? 128_000 : 0));
     const pixelShare = Math.min(1, (size.width * size.height) / Math.max(1, probe.width * probe.height));
     const quality = Math.min(100, Math.max(1, choice.quality || 80)) / 100;
-    const share = 0.03 + 0.77 * quality * quality;
+    const share = choice.purpose === 'convert' ? 0.3 + 0.7 * quality : 0.03 + 0.77 * quality * quality;
     const relative = efficiency / sourceEfficiency(probe.videoCodec);
     const ceiling = (0.003 + quality * quality * 0.27) * size.width * size.height * outFps * efficiency;
     const videoBitrate = Math.round(Math.max(MIN_VIDEO_BITRATE, Math.min(
@@ -225,10 +227,12 @@ export async function encodableCodecs(width: number, height: number): Promise<Se
 
 /**
  * Encode `plan` with WebCodecs. Returns null when this browser cannot encode
- * the planned codecs (the caller falls back), or when the source is rotated.
+ * the planned codecs (the caller falls back).
  */
-export async function compressInBrowser(file: File, probe: MediaProbe, plan: CompressPlan, range: { start: number; end: number }, run: CompressRun): Promise<Blob | null> {
-  if (typeof VideoEncoder === 'undefined' || (probe.rotation ?? 0) % 360 !== 0) return null;
+export async function compressInBrowser(file: File, plan: CompressPlan, range: { start: number; end: number }, run: CompressRun): Promise<Blob | null> {
+  // Rotated sources (most phone videos) are fine: sizes are in display
+  // orientation, and Mediabunny keeps the rotation as metadata.
+  if (typeof VideoEncoder === 'undefined') return null;
   const mediabunny = await import('mediabunny');
   const { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Output, canEncodeAudio, canEncodeVideo } = mediabunny;
   if (!(await canEncodeVideo(plan.codec, { width: plan.width, height: plan.height, bitrate: plan.videoBitrate }).catch(() => false))) return null;
@@ -282,4 +286,26 @@ export async function compressInBrowser(file: File, probe: MediaProbe, plan: Com
   } finally {
     input.dispose();
   }
+}
+
+/**
+ * Size estimate from a short test encode: how much a given picture
+ * compresses depends on its content (noise and motion cost far more), so a
+ * sample from the middle of the range, encoded with the plan,
+ * predicts quality mode much better than the bitrate alone. Six seconds:
+ * shorter samples over-weight the first keyframe and the encoder's settling
+ * (2 s: H.264 +10%, AV1 -16%; 6 s: +4% and -1%, about 2 to 3 s of work at
+ * 1080p). Returns the
+ * expected MB for the whole range, or null when the sample cannot be made.
+ */
+export async function measurePlan(file: File, plan: CompressPlan, range: { start: number; end: number }, signal?: AbortSignal, seconds = 6): Promise<number | null> {
+  const length = range.end - range.start;
+  if (length <= 0) return null;
+  const sample = Math.min(seconds, length);
+  const middle = range.start + (length - sample) / 2;
+  // The audio is known exactly; only the picture is measured.
+  const blob = await compressInBrowser(file, { ...plan, audio: null }, { start: middle, end: middle + sample }, { signal });
+  if (!blob) return null;
+  const videoBits = (blob.size * 8) / sample;
+  return ((videoBits + (plan.audio?.bitrate ?? 0)) * length) / 8_000_000;
 }

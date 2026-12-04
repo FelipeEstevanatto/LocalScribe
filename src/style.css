@@ -6622,6 +6622,17 @@ body.sidebar-collapsed .sidebar-locale {
 .vc[data-mode="side"] .vc-after .vc-label { right: auto; left: 8px; }
 .vc[data-mode="side"] .vc-divider, .vc[data-mode="result"] .vc-divider, .vc[data-mode="result"] .vc-before { display: none; }
 .vc[data-mode="result"] .vc-after { clip-path: none; }
+/* Difference: the result blended over the original; matching pixels go black,
+   lost detail lights up. Brightened so small errors are visible. */
+.vc[data-mode="difference"] .vc-stage { isolation: isolate; cursor: default; filter: brightness(var(--vc-boost, 4)); }
+.vc[data-mode="difference"] .vc-stage.vc-zoomed { cursor: grab; }
+.vc[data-mode="difference"] .vc-after { clip-path: none; mix-blend-mode: difference; }
+.vc[data-mode="difference"] .vc-divider, .vc[data-mode="difference"] .vc-label { display: none; }
+.vc[data-mode="difference"] .vc-layer { filter: none; }
+.vc[data-mode="difference"] .vc-stage::after { content: attr(data-difference-label); position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 6px; background: rgb(2 6 23 / 0.72); color: #e2e8f0; font-size: 11px; font-weight: 550; pointer-events: none; mix-blend-mode: normal; }
+.vc-difference-boost { display: none; width: auto; height: 30px; padding-block: 0; }
+.vc[data-mode="difference"] .vc-difference-boost { display: block; }
+
 .vc[data-mode="result"] .vc-stage { cursor: default; }
 .vc[data-mode="result"] .vc-stage.vc-zoomed { cursor: grab; }
 .vc-controls { display: flex; align-items: center; gap: 4px; }
