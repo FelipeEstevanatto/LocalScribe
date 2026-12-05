@@ -424,10 +424,10 @@ const VIEW_META: Record<
       'Convert video, audio, images, and documents on this device.',
   },
   documents: {
-    eyebrow: 'Documents & privacy',
+    eyebrow: 'Files',
     title: 'Documents & privacy',
     description:
-      'OCR and redact images or PDFs, then strip metadata, hash files, and package clean copies locally.',
+      'Inspect metadata, redact documents, and prepare files to share. Processing stays on this device.',
   },
   record: {
     eyebrow: 'Video',
@@ -1438,9 +1438,7 @@ function navigate(
     }).catch(error => showToast(describeError(error)));
   } else quickTools?.pause();
   if (view === 'documents') {
-    void loadDocumentStudio().then((studio) => {
-      if (currentView === 'documents') studio.show();
-    }).catch((error) => showToast(describeError(error)));
+    void loadDocumentStudio().catch((error) => showToast(describeError(error)));
   }
   if (view === 'record') {
     void loadRecordStudio().then((studio) => {

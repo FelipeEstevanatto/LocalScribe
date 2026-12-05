@@ -293,6 +293,8 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   };
 
   const canvas = $<HTMLCanvasElement>('doc-canvas');
+  const surface = canvas.parentElement!;
+  const viewport = $('doc-preview-viewport');
   const maybeContext = canvas.getContext('2d', { willReadFrequently: true });
   if (!maybeContext) throw new Error('Canvas is not available.');
   const context = maybeContext;
@@ -307,31 +309,29 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     const element = document.createElement('canvas');
     element.id = 'doc-overlay';
     element.setAttribute('aria-hidden', 'true');
-    Object.assign(element.style, {
-      position: 'absolute',
-      left: '0',
-      top: '0',
-      width: '100%',
-      height: '100%',
-      pointerEvents: 'none',
-    });
-    const parent = canvas.parentElement;
-    if (parent) {
-      if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-      parent.append(element);
-    }
+    element.width = canvas.width;
+    element.height = canvas.height;
+    surface.append(element);
     overlay = element;
     overlayContext = element.getContext('2d');
     return overlayContext;
   }
 
   const input = $<HTMLInputElement>('doc-input');
+  const openDocument = root.querySelector<HTMLButtonElement>('[data-doc-pick="doc-input"]')!;
   const meta = $('doc-meta');
   const status = $('doc-status');
   const empty = $('doc-empty');
   const pagesNav = $('doc-pages');
   const pageLabel = $('doc-page-label');
   const linesBox = $('doc-lines');
+  const linesNote = $('doc-lines-note');
+  const textTools = $('doc-text-tools');
+  const reviewTextButton = $('doc-review-text');
+  const previewTools = $('doc-preview-tools');
+  const redactionTools = $('doc-redaction-tools');
+  const redactionSummary = $('doc-redaction-summary');
+  const fitWidth = $<HTMLButtonElement>('doc-fit-width');
   const detectButton = $<HTMLButtonElement>('doc-ocr');
   const piiButton = $<HTMLButtonElement>('doc-pii');
   const drawButton = $<HTMLButtonElement>('doc-draw');
@@ -347,6 +347,11 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const metadataInput = $<HTMLInputElement>('doc-metadata-input');
   const metadataGroups = $('doc-metadata-groups');
   const metadataStatus = $('doc-metadata-status');
+  const metadataWorkspace = $('doc-metadata-workspace');
+  const metadataEmpty = $('doc-metadata-empty');
+  const metadataName = $('doc-metadata-name');
+  const metadataFilterField = $('doc-metadata-filter-field');
+  const metadataFilter = $<HTMLInputElement>('doc-metadata-filter');
   const metadataViewer = $<HTMLButtonElement>('doc-metadata-viewer');
   const metadataRaw = $<HTMLButtonElement>('doc-metadata-raw');
   const metadataJson = $<HTMLButtonElement>('doc-metadata-json');
@@ -377,7 +382,11 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   function selectTab(id: string | undefined): void {
     if (!id) return;
-    for (const item of tabs) item.setAttribute('aria-selected', String(item.dataset.docTab === id));
+    for (const item of tabs) {
+      const selected = item.dataset.docTab === id;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+    }
     for (const panel of panels) panel.classList.toggle('hidden', panel.dataset.docPanel !== id);
   }
 
@@ -407,23 +416,36 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   function updateButtons(): void {
-    const ready = Boolean(bitmap) && !busy;
+    const hasPage = Boolean(bitmap);
+    const ready = hasPage && !busy;
+    const pageBoxes = currentPage()?.boxes.length ?? 0;
+    const markedPages = pages.filter((page) => page.boxes.length).length;
+    const hasText = pages.some((page) => page.lines.length);
+    input.disabled = busy;
+    openDocument.disabled = busy;
     detectButton.disabled = !ready;
-    piiButton.disabled = !ready || !pages.some((page) => page.lines.length);
+    piiButton.disabled = !ready || !hasText;
     drawButton.disabled = !ready;
-    undoButton.disabled = !ready || !currentPage()?.boxes.length;
-    clearButton.disabled = !ready || !currentPage()?.boxes.length;
+    undoButton.disabled = !ready || !pageBoxes;
+    clearButton.disabled = !ready || !pageBoxes;
     prevButton.disabled = index <= 0 || busy;
     nextButton.disabled = index >= pages.length - 1 || busy;
-    pngButton.disabled = !ready;
-    pdfButton.disabled = !ready || !pages.length;
-    copyButton.disabled = !ready;
-    textButton.disabled = !ready;
+    pngButton.disabled = !ready || !pageBoxes;
+    pdfButton.disabled = !ready || !markedPages;
+    copyButton.disabled = !ready || !hasText;
+    textButton.disabled = !ready || !hasText;
     pagesNav.classList.toggle('hidden', pages.length < 2);
     pageLabel.textContent = `${index + 1} / ${Math.max(1, pages.length)}`;
-    empty.classList.toggle('hidden', Boolean(bitmap));
-    canvas.classList.toggle('hidden', !bitmap);
-    drawButton.classList.toggle('active', drawMode);
+    empty.classList.toggle('hidden', hasPage);
+    viewport.classList.toggle('hidden', !hasPage);
+    previewTools.classList.toggle('hidden', !hasPage);
+    redactionTools.classList.toggle('hidden', !hasPage);
+    textTools.classList.toggle('hidden', !hasText);
+    reviewTextButton.classList.toggle('hidden', !hasText);
+    const summary = markedPages
+      ? `${pageBoxes} ${pageBoxes === 1 ? 'box' : 'boxes'} on this page · ${markedPages} of ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} marked`
+      : 'Draw a box or select a detected line to enable redacted export.';
+    if (redactionSummary.textContent !== summary) redactionSummary.textContent = summary;
   }
 
   function renderBase(): void {
@@ -445,10 +467,6 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     painter.clearRect(0, 0, canvas.width, canvas.height);
     const page = currentPage();
     if (!page || !bitmap) return;
-    for (const box of page.boxes) {
-      painter.fillStyle = '#05070d';
-      painter.fillRect(box.x, box.y, box.width, box.height);
-    }
     painter.lineWidth = Math.max(1, canvas.width / 900);
     for (const line of page.lines) {
       const box = lineBox(line);
@@ -457,6 +475,8 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       painter.strokeRect(box.x, box.y, box.width, box.height);
     }
     painter.setLineDash([]);
+    painter.fillStyle = '#05070d';
+    for (const box of page.boxes) painter.fillRect(box.x, box.y, box.width, box.height);
     if (drag) {
       painter.strokeStyle = '#818cf8';
       painter.fillStyle = 'rgba(99, 102, 241, 0.18)';
@@ -483,11 +503,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   function renderLines(): void {
     const page = currentPage();
     linesBox.replaceChildren();
+    linesNote.textContent = page?.lines.length
+      ? 'Check the lines you want to redact. Text downloads contain the original detected text.'
+      : page?.scanned ? 'No text found on this page.' : 'Run text detection to review lines for redaction.';
     if (!page?.lines.length) return;
-    const title = document.createElement('p');
-    title.className = 'doc-lines-title';
-    title.textContent = `${page.lines.length} detected line${page.lines.length === 1 ? '' : 's'}`;
-    linesBox.append(title);
     page.lines.forEach((line, lineIndex) => {
       const selected = page.boxes.some((box) => box.line === lineIndex);
       const label = document.createElement('label');
@@ -517,7 +536,6 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     }
     render();
     updateButtons();
-    renderLines();
   }
 
   function setStatus(message: string, tone: 'normal' | 'error' | 'good' = 'normal'): void {
@@ -526,19 +544,24 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   async function loadPage(next: number): Promise<void> {
-    if (next < 0 || next >= pages.length) return;
-    index = next;
-    await ensurePageRendered(pages[index], index);
+    const page = pages[next];
+    if (!page) return;
+    await ensurePageRendered(page, next);
+    const nextBitmap = await createImageBitmap(page.image.blob);
     bitmap?.close();
-    bitmap = await createImageBitmap(pages[index].image.blob);
-    canvas.width = pages[index].image.width;
-    canvas.height = pages[index].image.height;
+    bitmap = nextBitmap;
+    index = next;
+    canvas.width = page.image.width;
+    canvas.height = page.image.height;
+    surface.style.setProperty('--doc-page-ratio', String(canvas.width / canvas.height));
+    viewport.scrollTop = 0;
     render();
     renderLines();
     updateButtons();
   }
 
   async function loadFile(file: File): Promise<void> {
+    if (busy) return;
     busy = true;
     updateButtons();
     try {
@@ -546,7 +569,15 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       index = 0;
       bitmap?.close();
       bitmap = null;
-      linesBox.replaceChildren();
+      drawMode = false;
+      drag = null;
+      drawButton.setAttribute('aria-pressed', 'false');
+      drawButton.classList.remove('active');
+      viewport.classList.remove('is-drawing');
+      renderLines();
+      updateButtons();
+      meta.textContent = file.name;
+      setStatus('Opening document…');
       sourceName = baseName(file.name);
       const pdf = isPdfFile(file);
       sourceKind = pdf ? 'pdf' : 'image';
@@ -691,14 +722,30 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   function setDrawMode(next: boolean): void {
     drawMode = next;
     drawButton.classList.toggle('active', drawMode);
-    setStatus(drawMode ? 'Drag on the page to add a redaction box.' : 'Redaction boxes stay on this device.');
+    drawButton.setAttribute('aria-pressed', String(drawMode));
+    viewport.classList.toggle('is-drawing', drawMode);
+    setStatus(drawMode ? 'Drag on the page to add a redaction box.' : 'Box drawing off.');
+  }
+
+  async function goToPage(next: number): Promise<void> {
+    if (busy) return;
+    busy = true;
+    updateButtons();
+    try {
+      await loadPage(next);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error), 'error');
+    } finally {
+      busy = false;
+      updateButtons();
+    }
   }
 
   function canvasPoint(event: PointerEvent): { x: number; y: number } {
     const rect = canvas.getBoundingClientRect();
     return {
-      x: (event.clientX - rect.left) * (canvas.width / Math.max(1, rect.width)),
-      y: (event.clientY - rect.top) * (canvas.height / Math.max(1, rect.height)),
+      x: Math.max(0, Math.min(canvas.width, (event.clientX - rect.left) * (canvas.width / Math.max(1, rect.width)))),
+      y: Math.max(0, Math.min(canvas.height, (event.clientY - rect.top) * (canvas.height / Math.max(1, rect.height)))),
     };
   }
 
@@ -749,14 +796,18 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   async function downloadPng(): Promise<void> {
     const page = currentPage();
-    if (!page) return;
-    const output = await pageWithRedactions(page);
-    options.download(output.blob, `${sourceName}-redacted.png`);
-    setStatus('Redacted PNG downloaded.', 'good');
+    if (busy || !page?.boxes.length) return;
+    try {
+      const output = await pageWithRedactions(page);
+      options.download(output.blob, `${sourceName}-redacted.png`);
+      setStatus('Redacted PNG downloaded.', 'good');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error), 'error');
+    }
   }
 
   async function downloadPdf(): Promise<void> {
-    if (!pages.length || busy) return;
+    if (!pages.some((page) => page.boxes.length) || busy) return;
     busy = true;
     updateButtons();
     try {
@@ -827,6 +878,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
   let metadata: MetadataResult | null = null;
   let metadataMode: MetadataMode = 'viewer';
+  let metadataRequest = 0;
 
   function metadataSetStatus(message: string, tone: 'normal' | 'error' | 'good' = 'normal'): void {
     metadataStatus.textContent = message;
@@ -878,12 +930,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   function renderMetadata(): void {
     metadataGroups.replaceChildren();
     metadataPreview.replaceChildren();
+    metadataWorkspace.classList.toggle('hidden', !metadata);
+    metadataEmpty.classList.toggle('hidden', Boolean(metadata));
     if (!metadata) {
       metadataPreview.classList.add('hidden');
-      const note = document.createElement('p');
-      note.className = 'doc-meta-note';
-      note.innerHTML = 'Choose a file to inspect its EXIF, GPS, XMP, IPTC, PDF, media, and filesystem metadata. The same idea as <a class="doc-meta-link" href="https://exif.tools/" target="_blank" rel="noreferrer">exif.tools</a>, processed locally.';
-      metadataGroups.append(note);
       metadataCopy.disabled = true;
       metadataDownload.disabled = true;
       metadataRecover.classList.add('hidden');
@@ -920,6 +970,28 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     } else {
       metadataPreview.classList.add('hidden');
     }
+    renderMetadataContent();
+  }
+
+  function renderMetadataContent(): void {
+    if (!metadata) return;
+    metadataGroups.replaceChildren();
+    for (const [button, mode] of [[metadataViewer, 'viewer'], [metadataRaw, 'exiftool'], [metadataJson, 'json'], [metadataFile, 'file']] as const) {
+      button.classList.toggle('active', metadataMode === mode);
+      button.setAttribute('aria-pressed', String(metadataMode === mode));
+    }
+    const filterable = metadataMode === 'viewer' || metadataMode === 'exiftool';
+    metadataFilterField.classList.toggle('hidden', !filterable);
+    const label = metadataDownload.querySelector('[data-label]');
+    if (label) label.textContent = metadataMode === 'viewer' || metadataMode === 'json' ? 'Download JSON' : 'Download text';
+    const query = metadataFilter.value.toLocaleLowerCase().trim();
+    const matches = (...parts: string[]) => !query || parts.join(' ').toLocaleLowerCase().includes(query);
+    const noMatches = (): void => {
+      const note = document.createElement('p');
+      note.className = 'doc-meta-note';
+      note.textContent = 'No metadata matches this search.';
+      metadataGroups.append(note);
+    };
 
     if (metadataMode === 'file' || metadataMode === 'word' || metadataMode === 'json') {
       const pre = document.createElement('pre');
@@ -937,12 +1009,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     }
 
     if (metadataMode === 'exiftool') {
-      const tags = metadata.tags.length
+      const tags = (metadata.tags.length
         ? metadata.tags
-        : metadata.groups.flatMap((group) => group.entries.map(([tag, value]) => ({ tag, path: group.title, value })));
-      const note = document.createElement('p');
-      note.className = 'doc-meta-note';
-      note.textContent = 'Flat tag list derived from the document information and XMP streams.';
+        : metadata.groups.flatMap((group) => group.entries.map(([tag, value]) => ({ tag, path: group.title, value }))))
+        .filter(({ tag, path, value }) => matches(tag, path, value));
+      if (!tags.length) {
+        noMatches();
+        return;
+      }
       const details = document.createElement('details');
       details.className = 'doc-meta-group';
       details.open = true;
@@ -953,19 +1027,22 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         path: tag.path,
         value: tag.value,
       }))));
-      metadataGroups.append(note, details);
+      metadataGroups.append(details);
       return;
     }
 
     for (const group of metadata.groups) {
+      const entries = group.entries.filter(([key, value]) => matches(group.title, key, value));
+      if (!entries.length) continue;
       const details = document.createElement('details');
       details.className = 'doc-meta-group';
       details.open = true;
       const summary = document.createElement('summary');
       summary.textContent = group.title;
-      details.append(summary, metadataTable(group.entries.map(([label, value]) => ({ label, value }))));
+      details.append(summary, metadataTable(entries.map(([label, value]) => ({ label, value }))));
       metadataGroups.append(details);
     }
+    if (!metadataGroups.childElementCount) noMatches();
   }
 
   async function identifyFile(file: File, head: Uint8Array, checksums: FileChecksums | null): Promise<string> {
@@ -995,9 +1072,16 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   async function readMetadata(file: File): Promise<void> {
+    const request = ++metadataRequest;
     metadataSetStatus('Reading metadata locally…');
     if (metadata?.previewUrl) URL.revokeObjectURL(metadata.previewUrl);
     metadata = null;
+    metadataName.setAttribute('data-no-i18n', '');
+    metadataName.textContent = file.name;
+    metadataFilter.value = '';
+    pdfPassword.value = '';
+    if (metadataMode === 'word') metadataMode = 'viewer';
+    renderMetadata();
     let previewUrl = '';
     let previewCaption = '';
     try {
@@ -1131,6 +1215,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       ]);
 
       const fileText = await identifyFile(file, head, checksums);
+      if (request !== metadataRequest) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        return;
+      }
       metadata = {
         file,
         groups,
@@ -1185,6 +1273,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       renderMetadata();
     } catch (error) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (request !== metadataRequest) return;
       metadata = null;
       metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
       renderMetadata();
@@ -1193,11 +1282,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   function selectMetadataMode(mode: MetadataMode): void {
     metadataMode = mode;
-    metadataViewer.classList.toggle('active', mode === 'viewer');
-    metadataRaw.classList.toggle('active', mode === 'exiftool');
-    metadataJson.classList.toggle('active', mode === 'json');
-    metadataFile.classList.toggle('active', mode === 'file');
-    renderMetadata();
+    renderMetadataContent();
   }
 
   function downloadMetadata(): void {
@@ -1273,17 +1358,19 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   async function viewWordText(): Promise<void> {
     if (!metadata || !/\.docx$/i.test(metadata.file.name)) return;
+    const selected = metadata;
     metadataSetStatus('Extracting Word text locally…');
     try {
       const mammoth = await import('mammoth') as unknown as {
         extractRawText: (input: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }>;
       };
-      const result = await mammoth.extractRawText({ arrayBuffer: await metadata.file.arrayBuffer() });
-      metadata.wordText = result.value.trim() || '(No text found in this DOCX.)';
+      const result = await mammoth.extractRawText({ arrayBuffer: await selected.file.arrayBuffer() });
+      if (metadata !== selected) return;
+      selected.wordText = result.value.trim() || '(No text found in this DOCX.)';
       selectMetadataMode('word');
       metadataSetStatus('Word text extracted. Formatting is reduced to plain text.', 'good');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      if (metadata === selected) metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1407,14 +1494,27 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const privacyInput = $<HTMLInputElement>('doc-privacy-input');
   const privacyAction = $<HTMLSelectElement>('doc-privacy-action');
   const privacyPattern = $<HTMLInputElement>('doc-privacy-pattern');
+  const privacyPatternField = $('doc-privacy-pattern-field');
+  const privacyActionNote = $('doc-privacy-action-note');
   const privacyRun = $<HTMLButtonElement>('doc-privacy-run');
   const privacyClear = $<HTMLButtonElement>('doc-privacy-clear');
   const privacyStatus = $('doc-privacy-status');
   const privacyList = $('doc-privacy-list');
+  const privacyEmpty = $('doc-privacy-empty');
+  const privacyCount = $('doc-privacy-count');
   const privacyZip = $<HTMLButtonElement>('doc-privacy-zip');
+  const privacyAdd = root.querySelector<HTMLButtonElement>('[data-doc-pick="doc-privacy-input"]')!;
   let privacyFiles: File[] = [];
   let privacyOutputs: { name: string; blob: Blob }[] = [];
   let checksums: string[] = [];
+  let privacyBusy: 'process' | 'zip' | null = null;
+
+  const privacyDescriptions: Record<string, string> = {
+    strip: 'Remove metadata from supported photos, audio, video, and PDFs.',
+    checksums: 'Keep files unchanged and add a SHA-256 manifest to the ZIP.',
+    rename: 'Package copies with the names you specify.',
+    all: 'Remove supported metadata, rename cleaned copies, and add a SHA-256 manifest.',
+  };
 
   function privacySetStatus(message: string, tone: 'normal' | 'error' | 'good' = 'normal'): void {
     privacyStatus.textContent = message;
@@ -1422,6 +1522,9 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   function renderPrivacy(): void {
+    const count = privacyFiles.length;
+    privacyEmpty.classList.toggle('hidden', count > 0);
+    privacyCount.textContent = count ? `${count} ${count === 1 ? 'file' : 'files'} · ${formatSize(privacyFiles.reduce((sum, file) => sum + file.size, 0))}` : '';
     privacyList.replaceChildren();
     privacyFiles.forEach((file, index) => {
       const row = document.createElement('li');
@@ -1435,17 +1538,43 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       remove.type = 'button';
       remove.className = 'doc-file-remove';
       remove.textContent = '×';
+      remove.disabled = Boolean(privacyBusy);
       remove.setAttribute('aria-label', `Remove ${file.name}`);
       remove.addEventListener('click', () => {
+        if (privacyBusy) return;
         privacyFiles.splice(index, 1);
-        renderPrivacy();
+        resetPrivacyOutput();
+        const remaining = privacyList.querySelectorAll<HTMLButtonElement>('.doc-file-remove');
+        (remaining[Math.min(index, remaining.length - 1)] ?? privacyAdd).focus();
       });
       row.append(remove);
       privacyList.append(row);
     });
-    privacyRun.disabled = !privacyFiles.length;
-    privacyClear.disabled = !privacyFiles.length;
-    privacyZip.disabled = !privacyOutputs.length && !checksums.length;
+    updatePrivacyControls();
+  }
+
+  function updatePrivacyControls(): void {
+    const patternAction = privacyAction.value === 'rename' || privacyAction.value === 'all';
+    privacyPatternField.classList.toggle('hidden', !patternAction);
+    privacyActionNote.textContent = privacyDescriptions[privacyAction.value] ?? '';
+    const working = Boolean(privacyBusy);
+    privacyInput.disabled = working;
+    privacyAction.disabled = working;
+    privacyPattern.disabled = working;
+    privacyAdd.disabled = working;
+    privacyRun.disabled = working || !privacyFiles.length;
+    privacyClear.disabled = working || !privacyFiles.length;
+    privacyZip.disabled = working || !privacyOutputs.length;
+    privacyRun.textContent = privacyBusy === 'process' ? 'Processing…' : 'Process files';
+    privacyZip.textContent = privacyBusy === 'zip' ? 'Building the ZIP…' : 'Download ZIP';
+  }
+
+  function resetPrivacyOutput(filesChanged = true): void {
+    privacyOutputs = [];
+    checksums = [];
+    if (filesChanged) renderPrivacy();
+    else updatePrivacyControls();
+    privacySetStatus(privacyFiles.length ? `${privacyFiles.length} file${privacyFiles.length === 1 ? '' : 's'} queued.` : '');
   }
 
   async function stripImage(file: File): Promise<File> {
@@ -1526,9 +1655,9 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   async function processPrivacy(): Promise<void> {
-    if (!privacyFiles.length || busy) return;
-    busy = true;
-    privacyRun.disabled = true;
+    if (!privacyFiles.length || privacyBusy) return;
+    privacyBusy = 'process';
+    renderPrivacy();
     privacySetStatus('Processing locally…');
     const action = privacyAction.value;
     const includeChecksums = action === 'checksums' || action === 'all';
@@ -1587,14 +1716,15 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         failures.length || uncleaned.length ? 'error' : 'good',
       );
     } finally {
-      busy = false;
+      privacyBusy = null;
       renderPrivacy();
-      privacyRun.disabled = !privacyFiles.length;
     }
   }
 
   async function downloadPrivacyZip(): Promise<void> {
-    if (!privacyOutputs.length) return;
+    if (!privacyOutputs.length || privacyBusy) return;
+    privacyBusy = 'zip';
+    renderPrivacy();
     try {
       privacySetStatus('Building the ZIP…');
       const zip = await createZip(privacyOutputs);
@@ -1602,29 +1732,69 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       privacySetStatus(`ZIP ready (${formatSize(zip.size)}).`, 'good');
     } catch (error) {
       privacySetStatus(error instanceof Error ? error.message : String(error), 'error');
+    } finally {
+      privacyBusy = null;
+      renderPrivacy();
     }
   }
 
   // Events -------------------------------------------------------------------
-  input.addEventListener('change', () => {
-    const file = input.files?.[0];
-    input.value = '';
-    if (file) void loadFile(file).catch(() => undefined);
-  });
   function addPrivacyFiles(files: File[]): void {
+    if (!files.length || privacyBusy) return;
     privacyFiles.push(...files);
-    privacyOutputs = [];
-    checksums = [];
-    renderPrivacy();
-    privacySetStatus(`${privacyFiles.length} file${privacyFiles.length === 1 ? '' : 's'} queued.`);
+    resetPrivacyOutput();
   }
 
-  metadataInput.addEventListener('change', () => {
-    const file = metadataInput.files?.[0];
-    metadataInput.value = '';
-    pdfPassword.value = '';
-    if (file) void readMetadata(file);
-  });
+  const fileInputs = new Map<string, HTMLInputElement>([input, metadataInput, privacyInput].map((fileInput) => [fileInput.id, fileInput]));
+  function openPickedFiles(fileInput: HTMLInputElement, files: File[]): void {
+    if (!files.length || fileInput.disabled) return;
+    if (fileInput === privacyInput) {
+      addPrivacyFiles(files);
+    } else if (fileInput === metadataInput) {
+      if (files.length > 1) {
+        metadataSetStatus('Choose one file to inspect.', 'error');
+        return;
+      }
+      void readMetadata(files[0]);
+    } else if (files.length === 1 && (isImageFile(files[0]) || isPdfFile(files[0]))) {
+      void loadFile(files[0]).catch(() => undefined);
+    } else {
+      setStatus('Choose one image or PDF.', 'error');
+    }
+  }
+
+  for (const fileInput of fileInputs.values()) {
+    fileInput.addEventListener('change', () => {
+      const files = Array.from(fileInput.files ?? []);
+      fileInput.value = '';
+      openPickedFiles(fileInput, files);
+    });
+  }
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-doc-pick]')) {
+    button.addEventListener('click', () => fileInputs.get(button.dataset.docPick ?? '')?.click());
+  }
+  for (const zone of root.querySelectorAll<HTMLElement>('[data-doc-drop]')) {
+    const fileInput = fileInputs.get(zone.dataset.docDrop ?? '');
+    if (!fileInput) continue;
+    zone.addEventListener('dragover', (event) => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = fileInput.disabled ? 'none' : 'copy';
+      if (!fileInput.disabled) zone.classList.add('is-dragover');
+    });
+    zone.addEventListener('dragleave', (event) => {
+      if (!(event.relatedTarget instanceof Node) || !zone.contains(event.relatedTarget)) zone.classList.remove('is-dragover');
+    });
+    zone.addEventListener('drop', (event) => {
+      zone.classList.remove('is-dragover');
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (!files.length) return;
+      event.preventDefault();
+      openPickedFiles(fileInput, files);
+    });
+  }
+
+  metadataFilter.addEventListener('input', renderMetadataContent);
   metadataViewer.addEventListener('click', () => selectMetadataMode('viewer'));
   metadataRaw.addEventListener('click', () => selectMetadataMode('exiftool'));
   metadataJson.addEventListener('click', () => selectMetadataMode('json'));
@@ -1648,13 +1818,15 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   imageRotate.addEventListener('click', () => void imageVariant('rotate'));
   imageStrip.addEventListener('click', () => {
     if (!metadata || !isImageFile(metadata.file)) return;
+    if (privacyBusy) return;
     selectTab('privacy');
+    privacyAction.value = 'strip';
     addPrivacyFiles([metadata.file]);
   });
   pdfView.addEventListener('click', () => {
     if (!metadata || !isPdfFile(metadata.file)) return;
     selectTab('ocr');
-    void loadFile(metadata.file);
+    void loadFile(metadata.file).catch(() => undefined);
   });
   pdfFlatten.addEventListener('click', () => void flattenPdf());
   pdfPages.addEventListener('click', () => void extractPdfPageImages());
@@ -1662,39 +1834,55 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   pdfUnlock.addEventListener('click', () => void unlockPdf());
   pdfLock.addEventListener('click', () => void lockPdf());
 
-  privacyInput.addEventListener('change', () => {
-    const files = Array.from(privacyInput.files ?? []);
-    privacyInput.value = '';
-    addPrivacyFiles(files);
-  });
-
-  for (const tab of tabs) {
+  for (const [position, tab] of tabs.entries()) {
     tab.addEventListener('click', () => selectTab(tab.dataset.docTab));
+    tab.addEventListener('keydown', (event) => {
+      let next: number;
+      if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else if (event.key === 'ArrowLeft') next = (position + tabs.length - 1) % tabs.length;
+      else if (event.key === 'ArrowRight') next = (position + 1) % tabs.length;
+      else return;
+      event.preventDefault();
+      selectTab(tabs[next].dataset.docTab);
+      tabs[next].focus();
+    });
   }
 
   detectButton.addEventListener('click', () => void detectText());
+  reviewTextButton.addEventListener('click', () => {
+    const heading = $('doc-detected-text');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
+  });
   piiButton.addEventListener('click', selectPii);
   drawButton.addEventListener('click', () => setDrawMode(!drawMode));
   undoButton.addEventListener('click', undoBox);
   clearButton.addEventListener('click', clearBoxes);
-  prevButton.addEventListener('click', () => void loadPage(index - 1));
-  nextButton.addEventListener('click', () => void loadPage(index + 1));
+  prevButton.addEventListener('click', () => void goToPage(index - 1));
+  nextButton.addEventListener('click', () => void goToPage(index + 1));
+  fitWidth.addEventListener('click', () => {
+    const enabled = viewport.classList.toggle('is-fit-width');
+    fitWidth.classList.toggle('active', enabled);
+    fitWidth.setAttribute('aria-pressed', String(enabled));
+    viewport.scrollTop = 0;
+  });
   pngButton.addEventListener('click', () => void downloadPng());
   pdfButton.addEventListener('click', () => void downloadPdf());
   copyButton.addEventListener('click', () => void copyText());
   textButton.addEventListener('click', downloadText);
   privacyRun.addEventListener('click', () => void processPrivacy());
+  privacyAction.addEventListener('change', () => resetPrivacyOutput(false));
+  privacyPattern.addEventListener('input', () => resetPrivacyOutput(false));
   privacyClear.addEventListener('click', () => {
+    if (privacyBusy) return;
     privacyFiles = [];
-    privacyOutputs = [];
-    checksums = [];
-    renderPrivacy();
-    privacySetStatus('');
+    resetPrivacyOutput();
   });
   privacyZip.addEventListener('click', () => void downloadPrivacyZip());
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (!drawMode || !bitmap) return;
+    if (!drawMode || !bitmap || busy) return;
     canvas.setPointerCapture(event.pointerId);
     const point = canvasPoint(event);
     drag = { x: point.x, y: point.y, width: 0, height: 0 };
@@ -1721,6 +1909,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       updateButtons();
     }
   });
+  canvas.addEventListener('pointercancel', () => {
+    drag = null;
+    scheduleOverlay();
+  });
 
   renderPrivacy();
   renderMetadata();
@@ -1728,13 +1920,11 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   return {
     activity(): { tone: 'busy' | 'ready' | 'warn'; label: string } | null {
-      if (busy) return { tone: 'busy', label: 'Processing documents' };
+      if (busy || privacyBusy) return { tone: 'busy', label: 'Processing documents' };
       if (pages.length) return { tone: 'ready', label: 'Document open' };
+      if (metadata) return { tone: 'ready', label: 'File open in metadata viewer' };
       if (privacyFiles.length) return { tone: 'ready', label: 'Document batch open' };
       return null;
-    },
-    show(): void {
-      if (!pages.length) setStatus('Choose an image or PDF to begin.');
     },
     async open(files: File[]): Promise<void> {
       if (!files.length) return;

@@ -2552,35 +2552,44 @@
       <!-- ───────────────────────── Documents & privacy ───────────────────────── -->
       <div id="view-documents" class="hidden doc-studio">
         <div class="doc-tabs" role="tablist" aria-label="Document tools">
-          <button type="button" class="doc-tab" data-doc-tab="metadata" role="tab" aria-selected="true">Metadata viewer</button>
-          <button type="button" class="doc-tab" data-doc-tab="ocr" role="tab" aria-selected="false">OCR &amp; redaction</button>
-          <button type="button" class="doc-tab" data-doc-tab="privacy" role="tab" aria-selected="false">Metadata &amp; privacy</button>
+          <button id="doc-tab-metadata" type="button" class="doc-tab" data-doc-tab="metadata" role="tab" aria-selected="true" aria-controls="doc-panel-metadata">Inspect metadata</button>
+          <button id="doc-tab-ocr" type="button" class="doc-tab" data-doc-tab="ocr" role="tab" aria-selected="false" aria-controls="doc-panel-ocr" tabindex="-1">OCR &amp; redaction</button>
+          <button id="doc-tab-privacy" type="button" class="doc-tab" data-doc-tab="privacy" role="tab" aria-selected="false" aria-controls="doc-panel-privacy" tabindex="-1">Batch privacy</button>
         </div>
 
-        <section data-doc-panel="metadata" class="doc-panel">
-          <div class="doc-privacy-grid">
-            <aside class="card doc-side">
-              <input id="doc-metadata-input" type="file" hidden />
-              <label for="doc-metadata-input" class="btn-primary cursor-pointer">Choose any file</label>
-              <p class="doc-meta">
-                Images, PDFs, audio, video, documents, and other files. Metadata is parsed on this device.
-                Inspired by <a class="underline decoration-white/20 underline-offset-2" href="https://exif.tools/" target="_blank" rel="noreferrer">exif.tools</a>.
-              </p>
-              <div class="doc-actions">
-                <a class="btn-ghost" href="https://exif.tools/excel-escape-gene" target="_blank" rel="noreferrer">Excel gene tools ↗</a>
-              </div>
-              <div class="doc-actions">
-                <button id="doc-metadata-viewer" type="button" class="btn-secondary active">Viewer</button>
-                <button id="doc-metadata-raw" type="button" class="btn-ghost">ExifTool</button>
-                <button id="doc-metadata-json" type="button" class="btn-ghost">JSON</button>
-                <button id="doc-metadata-file" type="button" class="btn-ghost">file(1)</button>
-              </div>
+        <section id="doc-panel-metadata" data-doc-panel="metadata" class="doc-panel" role="tabpanel" aria-labelledby="doc-tab-metadata">
+          <div class="card doc-workbar" data-doc-drop="doc-metadata-input">
+            <div class="doc-workbar-copy">
+              <p id="doc-metadata-name" class="doc-file-name">Inspect tags, file details, and embedded metadata.</p>
               <p id="doc-metadata-status" class="doc-status" role="status"></p>
+            </div>
+            <input id="doc-metadata-input" type="file" hidden />
+            <button type="button" class="btn-primary" data-doc-pick="doc-metadata-input">Choose any file</button>
+          </div>
+          <div id="doc-metadata-empty" class="card doc-empty-state" data-doc-drop="doc-metadata-input">
+            <p class="doc-section-title">No file open</p>
+            <p class="doc-meta">Drop a file here to inspect its metadata.</p>
+          </div>
+          <section id="doc-metadata-workspace" class="card doc-metadata-results hidden" aria-label="Metadata results">
+            <div class="doc-result-toolbar">
+              <div class="doc-actions" role="group" aria-label="Metadata format">
+                <button id="doc-metadata-viewer" type="button" class="btn-ghost active" aria-pressed="true">Viewer</button>
+                <button id="doc-metadata-raw" type="button" class="btn-ghost" aria-pressed="false">ExifTool</button>
+                <button id="doc-metadata-json" type="button" class="btn-ghost" aria-pressed="false">JSON</button>
+                <button id="doc-metadata-file" type="button" class="btn-ghost" aria-pressed="false">file(1)</button>
+              </div>
               <div class="doc-actions">
                 <button id="doc-metadata-copy" type="button" class="btn-ghost" disabled>Copy JSON</button>
-                <button id="doc-metadata-download" type="button" class="btn-ghost" disabled>Download JSON</button>
-                <button id="doc-metadata-recover" type="button" class="btn-ghost hidden">Recover thumbnail</button>
+                <button id="doc-metadata-download" type="button" class="btn-secondary" disabled><span data-label>Download JSON</span></button>
               </div>
+            </div>
+            <label id="doc-metadata-filter-field" class="doc-search">
+              <span class="sr-only">Search metadata</span>
+              <input id="doc-metadata-filter" type="search" class="select" placeholder="Search metadata" autocomplete="off" />
+            </label>
+            <details class="doc-file-tools">
+              <summary>File tools</summary>
+              <button id="doc-metadata-recover" type="button" class="btn-ghost hidden">Recover thumbnail</button>
               <div id="doc-word-tools" class="doc-actions hidden">
                 <button id="doc-word-view" type="button" class="btn-ghost">View Word text</button>
               </div>
@@ -2610,54 +2619,91 @@
                 </div>
                 <p class="doc-meta">Unlock removes protection from a PDF you can already open. Lock adds a password. Passwords are used in this tab and never stored.</p>
               </div>
-            </aside>
-            <div class="card doc-metadata-results">
+              <div class="doc-actions">
+                <a class="btn-ghost" href="https://exif.tools/excel-escape-gene" target="_blank" rel="noreferrer">Excel gene tools ↗</a>
+                <a class="btn-ghost" href="https://exif.tools/" target="_blank" rel="noreferrer">exif.tools ↗</a>
+              </div>
+            </details>
+            <div class="doc-metadata-body">
               <div id="doc-metadata-preview" class="doc-meta-preview hidden"></div>
               <div id="doc-metadata-groups" class="doc-metadata-groups"></div>
             </div>
-          </div>
+          </section>
         </section>
 
-        <section data-doc-panel="ocr" class="doc-panel hidden">
-          <div class="doc-layout">
-            <aside class="card doc-side">
-              <input id="doc-input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden />
-              <label for="doc-input" class="btn-primary cursor-pointer">Choose image or PDF</label>
-              <p id="doc-meta" class="doc-meta">Images and PDFs stay on this device. OCR runs locally; the model downloads once.</p>
-              <div class="doc-actions">
-                <button id="doc-ocr" type="button" class="btn-secondary" disabled>Detect text</button>
-                <button id="doc-pii" type="button" class="btn-ghost" disabled>Select PII</button>
-                <button id="doc-draw" type="button" class="btn-ghost" disabled>Draw box</button>
-                <button id="doc-undo" type="button" class="btn-ghost" disabled>Undo box</button>
-                <button id="doc-clear" type="button" class="btn-ghost" disabled>Clear boxes</button>
-              </div>
+        <section id="doc-panel-ocr" data-doc-panel="ocr" class="doc-panel hidden" role="tabpanel" aria-labelledby="doc-tab-ocr">
+          <div class="card doc-workbar" data-doc-drop="doc-input">
+            <div class="doc-workbar-copy">
+              <p id="doc-meta" class="doc-file-name">Read text or cover sensitive areas in an image or PDF.</p>
               <p id="doc-status" class="doc-status" role="status"></p>
-              <div id="doc-pages" class="doc-pages hidden">
-                <button id="doc-prev" type="button" class="btn-ghost">Previous</button>
-                <span id="doc-page-label">1 / 1</span>
-                <button id="doc-next" type="button" class="btn-ghost">Next</button>
-              </div>
-              <div id="doc-lines" class="doc-lines"></div>
-            </aside>
-            <div class="card doc-canvas-card">
-              <canvas id="doc-canvas" width="900" height="640" aria-label="Document preview"></canvas>
-              <div id="doc-empty" class="doc-empty">Choose an image or PDF to begin. Redaction boxes can be drawn by hand or selected from detected text.</div>
             </div>
+            <input id="doc-input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden />
+            <button type="button" class="btn-primary" data-doc-pick="doc-input">Choose image or PDF</button>
           </div>
-          <div class="doc-export">
-            <button id="doc-download-png" type="button" class="btn-secondary" disabled>Redacted PNG</button>
-            <button id="doc-download-pdf" type="button" class="btn-secondary" disabled>Redacted PDF</button>
-            <button id="doc-copy-text" type="button" class="btn-ghost" disabled>Copy text</button>
-            <button id="doc-download-text" type="button" class="btn-ghost" disabled>Download text</button>
+          <div class="doc-layout">
+            <div class="card doc-canvas-card">
+              <div id="doc-preview-tools" class="doc-result-toolbar doc-preview-toolbar hidden">
+                <div class="doc-actions">
+                  <button id="doc-ocr" type="button" class="btn-secondary" disabled>Detect text</button>
+                  <button id="doc-draw" type="button" class="btn-ghost" aria-pressed="false" disabled>Draw box</button>
+                  <button id="doc-review-text" type="button" class="btn-ghost hidden" aria-controls="doc-detected-text">Detected text</button>
+                </div>
+                <div class="doc-actions">
+                  <div id="doc-pages" class="doc-pages hidden" role="group" aria-label="PDF pages">
+                    <button id="doc-prev" type="button" class="btn-ghost" aria-label="Previous page">‹</button>
+                    <span id="doc-page-label" aria-live="polite">1 / 1</span>
+                    <button id="doc-next" type="button" class="btn-ghost" aria-label="Next page">›</button>
+                  </div>
+                  <button id="doc-fit-width" type="button" class="btn-ghost" aria-pressed="false">Fit width</button>
+                </div>
+                <div class="doc-actions">
+                  <button id="doc-download-pdf" type="button" class="btn-primary" disabled>Redacted PDF</button>
+                  <button id="doc-download-png" type="button" class="btn-secondary" disabled>Page PNG</button>
+                </div>
+              </div>
+              <div id="doc-empty" class="doc-empty-state" data-doc-drop="doc-input">
+                <p class="doc-section-title">No document open</p>
+                <p class="doc-meta">Drop an image or PDF here.</p>
+              </div>
+              <div id="doc-preview-viewport" class="doc-preview-viewport hidden" data-doc-drop="doc-input">
+                <div class="doc-preview-surface"><canvas id="doc-canvas" width="900" height="640" aria-label="Document preview"></canvas></div>
+              </div>
+            </div>
+            <aside id="doc-redaction-tools" class="card doc-side hidden" aria-label="Redaction tools">
+              <div class="doc-review-section">
+                <h3 class="doc-section-title">Redactions</h3>
+                <p id="doc-redaction-summary" class="doc-meta" role="status"></p>
+                <div class="doc-actions">
+                  <button id="doc-undo" type="button" class="btn-ghost" disabled>Undo box</button>
+                  <button id="doc-clear" type="button" class="btn-ghost" disabled>Clear boxes</button>
+                </div>
+              </div>
+              <div class="doc-review-section">
+                <h3 id="doc-detected-text" class="doc-section-title" tabindex="-1">Detected text</h3>
+                <p id="doc-lines-note" class="doc-meta">Run text detection to review lines for redaction.</p>
+                <div id="doc-text-tools" class="doc-actions hidden">
+                  <button id="doc-pii" type="button" class="btn-secondary" disabled>Select likely sensitive text</button>
+                  <button id="doc-copy-text" type="button" class="btn-ghost" disabled>Copy text</button>
+                  <button id="doc-download-text" type="button" class="btn-ghost" disabled>Download text</button>
+                </div>
+                <div id="doc-lines" class="doc-lines"></div>
+              </div>
+            </aside>
           </div>
         </section>
 
-        <section data-doc-panel="privacy" class="doc-panel hidden">
+        <section id="doc-panel-privacy" data-doc-panel="privacy" class="doc-panel hidden" role="tabpanel" aria-labelledby="doc-tab-privacy">
+          <div class="card doc-workbar" data-doc-drop="doc-privacy-input">
+            <div class="doc-workbar-copy">
+              <p class="doc-file-name">Prepare copies of multiple files to share.</p>
+              <p id="doc-privacy-status" class="doc-status" role="status"></p>
+            </div>
+            <input id="doc-privacy-input" type="file" multiple hidden />
+            <button type="button" class="btn-primary" data-doc-pick="doc-privacy-input">Add files</button>
+          </div>
           <div class="doc-privacy-grid">
             <aside class="card doc-side">
-              <input id="doc-privacy-input" type="file" multiple hidden />
-              <label for="doc-privacy-input" class="btn-primary cursor-pointer">Add files</label>
-              <p class="doc-meta">Strip image/media/PDF metadata, compute SHA-256 checksums, and package renamed copies. Files never leave the tab.</p>
+              <h3 class="doc-section-title">Batch settings</h3>
               <label class="doc-field">Action
                 <select id="doc-privacy-action" class="select">
                   <option value="strip">Strip metadata</option>
@@ -2666,18 +2712,28 @@
                   <option value="all">Strip, checksum, and rename</option>
                 </select>
               </label>
-              <label class="doc-field">Name pattern
+              <p id="doc-privacy-action-note" class="doc-meta"></p>
+              <label id="doc-privacy-pattern-field" class="doc-field hidden">Name pattern
                 <input id="doc-privacy-pattern" class="select" value="{name}-clean" />
+                <span class="doc-meta doc-pattern-hint">Use {name} for the original name and {index} for numbering.</span>
               </label>
               <div class="doc-actions">
                 <button id="doc-privacy-run" type="button" class="btn-primary" disabled>Process files</button>
-                <button id="doc-privacy-clear" type="button" class="btn-ghost" disabled>Clear</button>
               </div>
-              <p id="doc-privacy-status" class="doc-status" role="status"></p>
             </aside>
             <div class="card doc-privacy-results">
+              <div class="doc-result-toolbar">
+                <div><h3 class="doc-section-title">Files</h3><p id="doc-privacy-count" class="doc-meta"></p></div>
+                <div class="doc-actions">
+                  <button id="doc-privacy-clear" type="button" class="btn-ghost" disabled>Clear</button>
+                  <button id="doc-privacy-zip" type="button" class="btn-secondary" disabled>Download ZIP</button>
+                </div>
+              </div>
+              <div id="doc-privacy-empty" class="doc-empty-state" data-doc-drop="doc-privacy-input">
+                <p class="doc-section-title">No files queued</p>
+                <p class="doc-meta">Drop files here to build a batch.</p>
+              </div>
               <ul id="doc-privacy-list" class="doc-file-list"></ul>
-              <button id="doc-privacy-zip" type="button" class="btn-secondary" disabled>Download ZIP</button>
             </div>
           </div>
         </section>
