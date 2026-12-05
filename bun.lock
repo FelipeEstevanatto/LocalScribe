@@ -12,6 +12,7 @@
         "@huggingface/transformers": "^4.3.2",
         "@jsquash/avif": "2.1.1",
         "@mediabunny/aac-encoder": "1.66.5",
+        "@mediabunny/ac3": "1.66.5",
         "@mediabunny/flac-encoder": "1.66.5",
         "@mediabunny/mp3-encoder": "1.66.5",
         "amr-js": "0.0.2",
@@ -182,6 +183,8 @@
     "@jsquash/avif": ["@jsquash/avif@2.1.1", "", { "dependencies": { "wasm-feature-detect": "^1.2.11" } }, "sha512-LMRxd0fMgfCLtobDh0/sFYJMMiRJTNYSEEWvRDKXlAeZ08t3gI5V+1thIT0XjXJ+SVG7Zug9B0XPyx0Ti5VRNA=="],
 
     "@mediabunny/aac-encoder": ["@mediabunny/aac-encoder@1.66.5", "", { "peerDependencies": { "mediabunny": "^1.0.0" } }, "sha512-yXzNzlaYFVvhssuh4c6jMq0fbTMPiWTg5+6/Q1FkJ2H9ds7yXqM2597vFKb0YJh2jsQhTRFdpJp5L28Gxd3bHg=="],
+
+    "@mediabunny/ac3": ["@mediabunny/ac3@1.66.5", "", { "peerDependencies": { "mediabunny": "^1.0.0" } }, "sha512-LeDRDKwcYNlIGatthtITVvThjMnro6Ht4uhXvwowsk2hepwynLwoxGYoxYHXSWKmpyM/N8IqedAEiFh/wCrbAg=="],
 
     "@mediabunny/flac-encoder": ["@mediabunny/flac-encoder@1.66.5", "", { "peerDependencies": { "mediabunny": "^1.0.0" } }, "sha512-sqj9iTslEs7PNj6JekAR8s8mm3npAO96qhLvoTK0EOX5FQxXHVhtEauHFEDXD8l/glJooyUnZDe7pCEcOpA1iA=="],
 

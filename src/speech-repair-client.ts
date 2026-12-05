@@ -68,15 +68,14 @@ interface Pool {
   run(request: RepairWorkerRequest, transfer: Transferable[], onProgress?: (done: number, total: number) => void): Promise<Float32Array | undefined>;
   /** Like run, with the worker's extra result details. */
   runWithInfo(request: RepairWorkerRequest, transfer: Transferable[]): Promise<{ samples?: Float32Array; info?: { cutoff: number; boost: number } }>;
-  /** Send the same request to every worker (to load the model). */
-  each(make: () => RepairWorkerRequest): Promise<void>;
   close(): void;
 }
 
-function createPool(size: number, signal: AbortSignal): Pool {
-  const workers = Array.from({ length: size }, () => new Worker(new URL('./speech-repair-worker.ts', import.meta.url), { type: 'module', name: 'speech-repair' }));
-  const idle = [...workers];
-  const waiting: ((worker: Worker) => void)[] = [];
+function createPool(size: number, signal: AbortSignal, model: Promise<ArrayBuffer> | null): Pool {
+  const workers: Worker[] = [];
+  const idle: Worker[] = [];
+  const waiting: { resolve: (worker: Worker) => void; reject: (error: Error) => void }[] = [];
+  const denoisers = new WeakSet<Worker>();
   const pending = new Map<number, { resolve: (samples?: Float32Array, info?: { cutoff: number; boost: number }) => void; reject: (error: Error) => void; progress?: (done: number, total: number) => void }>();
   let nextId = 0;
   let failure: Error | null = null;
@@ -84,8 +83,11 @@ function createPool(size: number, signal: AbortSignal): Pool {
     failure ??= error;
     for (const request of pending.values()) request.reject(error);
     pending.clear();
+    for (const request of waiting.splice(0)) request.reject(error);
   };
-  for (const worker of workers) {
+  const startWorker = () => {
+    const worker = new Worker(new URL('./speech-repair-worker.ts', import.meta.url), { type: 'module', name: 'speech-repair' });
+    workers.push(worker);
     worker.onmessage = ({ data }: MessageEvent<RepairWorkerResponse>) => {
       const request = pending.get(data.id);
       if (!request) return;
@@ -101,14 +103,13 @@ function createPool(size: number, signal: AbortSignal): Pool {
       event.preventDefault();
       fail(new Error(event.message || 'A speech repair worker stopped.'));
     };
-  }
+    return worker;
+  };
   const close = () => {
     for (const worker of workers) worker.terminate();
-  };
-  signal.addEventListener('abort', () => {
-    close();
     fail(abortError());
-  }, { once: true });
+  };
+  signal.addEventListener('abort', close, { once: true });
 
   const sendWithInfo = (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
     new Promise<{ samples?: Float32Array; info?: { cutoff: number; boost: number } }>((resolve, reject) => {
@@ -121,10 +122,13 @@ function createPool(size: number, signal: AbortSignal): Pool {
     });
   const send = async (worker: Worker, request: RepairWorkerRequest, transfer: Transferable[], progress?: (done: number, total: number) => void) =>
     (await sendWithInfo(worker, request, transfer, progress)).samples;
-  const acquire = async () => idle.pop() ?? (await new Promise<Worker>((resolve) => waiting.push(resolve)));
+  const acquire = async () => {
+    if (failure) throw failure;
+    return idle.pop() ?? (workers.length < size ? startWorker() : new Promise<Worker>((resolve, reject) => waiting.push({ resolve, reject })));
+  };
   const releaseWorker = (worker: Worker) => {
     const next = waiting.shift();
-    if (next) next(worker);
+    if (next) next.resolve(worker);
     else idle.push(worker);
   };
 
@@ -133,6 +137,11 @@ function createPool(size: number, signal: AbortSignal): Pool {
     async run(request, transfer, progress) {
       const worker = await acquire();
       try {
+        if (request.type === 'denoise' && model && !denoisers.has(worker)) {
+          const bytes = await model;
+          await send(worker, { type: 'load', id: ++nextId, model: bytes }, []);
+          denoisers.add(worker);
+        }
         return await send(worker, { ...request, id: ++nextId }, transfer, progress);
       } finally {
         releaseWorker(worker);
@@ -145,9 +154,6 @@ function createPool(size: number, signal: AbortSignal): Pool {
       } finally {
         releaseWorker(worker);
       }
-    },
-    async each(make) {
-      await Promise.all(workers.map((worker) => send(worker, { ...make(), id: ++nextId }, [])));
     },
     close,
   };
@@ -238,7 +244,7 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
   const local = new AbortController();
   const stop = () => local.abort(signal.reason);
   signal.addEventListener('abort', stop, { once: true });
-  const pool = createPool(poolSize(), local.signal);
+  const pool = createPool(poolSize(), local.signal, model);
   try {
     let current = pcm;
     let clipped = 0;
@@ -249,9 +255,8 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
       clipped = result.clipped;
     }
     if (model) {
-      const bytes = await model;
+      await model;
       onProgress({ stage: 'denoise', fraction: 0 });
-      await pool.each(() => ({ type: 'load', id: 0, model: bytes }));
       if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
       signal.throwIfAborted();
       const channels = await denoiseChannels(pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));

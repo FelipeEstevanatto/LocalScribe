@@ -41,7 +41,9 @@ import {
 import { errorMessage, isAbortError } from './errors';
 import { translateUi } from './i18n';
 import { MicrophoneRecorder } from './recorder';
-import { audioContext, bufferPeaks } from './studio-player';
+import { audioContext } from './studio-player';
+import { addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, readWaveColumn, readWaveRange, type WaveEnvelope, type Waveform, type WaveformProgress } from './video-waveform';
+import { requestWaveform } from './video-waveform-client';
 import { pruneCachedAssets, readCachedAsset, writeCachedAsset } from './video-asset-cache';
 import { createGlPreview, type GlPreview, type PreviewFallbackReason } from './video-gl-preview';
 import { createWebGpuPreview, type WebGpuPreview } from './video-webgpu-preview';
@@ -384,6 +386,9 @@ const FILMSTRIP_CACHE_VERSION = 3;
 const PEAKS_PER_SECOND = 120;
 const MIN_PEAK_BUCKETS = 8192;
 const MAX_PEAK_BUCKETS = 32768;
+const WAVEFORM_CACHE_VERSION = 1;
+const waveforms = new WeakMap<Float32Array, Waveform>();
+const waveformLoudness = new WeakMap<Float32Array, number>();
 /** Keep waveform canvases sharp at deep zoom without unbounded GPU memory. */
 const MAX_WAVE_CANVAS_WIDTH = 32767;
 const MAX_WAVE_COLUMNS = 8192;
@@ -398,6 +403,15 @@ const SECOND_TICK_MIN_PX = 10;
 const FIVE_BAND_MIN_PX = 24;
 const peakBucketCount = (duration: number): number =>
   Math.min(MAX_PEAK_BUCKETS, Math.max(MIN_PEAK_BUCKETS, Math.ceil(Math.max(0, duration) * PEAKS_PER_SECOND)));
+
+function peakLoudness(peaks: Float32Array): number {
+  const known = waveformLoudness.get(peaks);
+  if (known !== undefined) return known;
+  let loudest = 0;
+  for (const value of peaks) if (value > loudest) loudest = value;
+  waveformLoudness.set(peaks, loudest);
+  return loudest;
+}
 
 /** Highest peak in a fractional bucket range, so transients survive deep zoom. */
 function peakEnvelope(peaks: Float32Array, start: number, end: number): number {
@@ -786,9 +800,7 @@ function detailStripFor(
   return job;
 }
 
-interface DetailEnvelope {
-  min: Float32Array;
-  max: Float32Array;
+interface DetailEnvelope extends WaveEnvelope {
   at: number;
 }
 
@@ -854,32 +866,12 @@ function trimDecodedAudioCache(): void {
   }
 }
 
-function bufferEnvelopeRange(
-  buffer: AudioBuffer,
-  start: number,
-  end: number,
-  buckets: number,
-): { min: Float32Array; max: Float32Array } {
-  const count = Math.max(1, Math.floor(buckets));
-  const min = new Float32Array(count);
-  const max = new Float32Array(count);
-  const duration = Math.max(0.001, buffer.duration);
-  const from = Math.max(0, Math.min(duration, start));
-  const to = Math.max(from, Math.min(duration, end));
-  const span = Math.max(0.000001, to - from);
-  const first = Math.max(0, Math.floor((from / duration) * buffer.length));
-  const last = Math.min(buffer.length, Math.ceil((to / duration) * buffer.length));
+function bufferEnvelopeRange(buffer: AudioBuffer, start: number, end: number, buckets: number): WaveEnvelope {
+  const envelope = makeEnvelope(buckets);
   for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    const data = buffer.getChannelData(channel);
-    for (let index = first; index < last; index += 1) {
-      const time = (index / buffer.length) * duration;
-      const bucket = Math.min(count - 1, Math.max(0, Math.floor(((time - from) / span) * count)));
-      const value = data[index];
-      if (value < min[bucket]) min[bucket] = value;
-      if (value > max[bucket]) max[bucket] = value;
-    }
+    addWavePlane(envelope, buffer.getChannelData(channel), 0, buffer.sampleRate, start, end);
   }
-  return { min, max };
+  return envelope;
 }
 
 async function decodedAudioFor(
@@ -912,8 +904,10 @@ function envelopeForRange(
   buckets: number,
   cacheKey: string,
   signal: AbortSignal,
+  track = 0,
+  fallbackFile: () => Promise<File> = async () => file,
 ): Promise<DetailEnvelope | null> {
-  const key = `${cacheKey}:${start.toFixed(3)}:${end.toFixed(3)}:${buckets}`;
+  const key = `${cacheKey}:${track}:${start}:${end}:${buckets}`;
   const cached = detailEnvelopeCache.get(key);
   if (cached) {
     cached.at = Date.now();
@@ -923,14 +917,13 @@ function envelopeForRange(
   if (existing) return existing;
   const job = queueDetailEnvelope(async () => {
     try {
-      const { streamAudioEnvelopeRange } = await import('./mediabunny-engine');
-      const envelope = await streamAudioEnvelopeRange(file, start, end, buckets, signal, 1);
+      const envelope = await requestWaveform({ kind: 'range', file, track, start, end, buckets }, signal);
       if (envelope) return storeDetailEnvelope(key, { ...envelope, at: Date.now() });
     } catch (error) {
       if (isAbortError(error)) throw error;
     }
     try {
-      const buffer = await decodedAudioFor(file, cacheKey, signal);
+      const buffer = await decodedAudioFor(await fallbackFile(), `${cacheKey}:${track}`, signal);
       if (!buffer) return null;
       const envelope = bufferEnvelopeRange(buffer, start, end, buckets);
       return storeDetailEnvelope(key, { ...envelope, at: Date.now() });
@@ -3694,7 +3687,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       updateProjectBar();
       refreshSavedThumbnails();
       const peaksSignal = new AbortController().signal;
-      for (const clip of videos) if (!clip.peaks || clip.peaks.length < MIN_PEAK_BUCKETS) loadVideoPeaks(clip, peaksSignal);
+      for (const clip of videos) loadVideoPeaks(clip, peaksSignal);
       for (const clip of audios) loadAudioPeaks(clip, peaksSignal);
       status.textContent = `Opened “${project.name}” from this browser.`;
     } catch (error) {
@@ -3892,6 +3885,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   function ensureAudioSource(element: HTMLAudioElement, file: File, index: number): boolean {
     const current = audioSources.get(element);
     if (current?.file === file && current.index === index) return Boolean(current.url);
+    // A movie's full playback transcode would compete with the waveform scan.
+    if (!playing && largeMkvWaveformPending(file, index)) return false;
     clearAudioSource(element);
     const requested: { file: File; index: number; url?: string } = { file, index };
     audioSources.set(element, requested);
@@ -4028,7 +4023,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function prepareCompatibilityPreview(clip: VideoClip, retry = false): void {
     const file = clip.file;
-    if (operation || clip.image || (!retry && attemptedCompatibilityPreview.has(file))) return;
+    if (operation || clip.image || (!retry && (attemptedCompatibilityPreview.has(file) || largeMkvWaveformPending(file)))) return;
     attemptedCompatibilityPreview.add(file);
     void run(`Preparing a playable preview for ${clip.name}…`, async (signal) => {
       const asset = assets.find((entry) => entry.key === mediaKey(file));
@@ -4112,7 +4107,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (autoProxyTimer || autoProxyJob || playing || scrubbing || operation || recording ||
         previewQuality === 'full' || !root.checkVisibility()) return;
     const eligible = (entry: MediaAsset): boolean => entry.kind === 'video' && !entry.proxy &&
-      Math.max(entry.probe.width, entry.probe.height) >= 3840 && !attemptedAutoProxies.has(entry);
+      Math.max(entry.probe.width, entry.probe.height) >= 3840 && !attemptedAutoProxies.has(entry) &&
+      !largeMkvWaveformPending(entry.file);
     const asset = assets.find((entry) => entry.file === activeVideo?.file && eligible(entry)) ??
       assets.find(eligible);
     if (!asset) return;
@@ -4796,6 +4792,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       audios.push(clip);
       audioRowsCache = null;
       selected = { kind: 'audio', id: clip.id };
+      loadAudioPeaks(clip, new AbortController().signal);
     } else {
       const url = URL.createObjectURL(asset.file);
       const duration = asset.kind === 'image' ? Math.max(0.5, asset.duration || IMAGE_SECONDS) : asset.duration;
@@ -5310,9 +5307,16 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     selectedGraphic = -1;
     transcriptEdits = state.transcriptEdits.map((span) => ({ ...span }));
     mergeTranscriptEdits();
+    const audioPeaks = new Map<string, Float32Array>();
+    for (const clip of audios) {
+      if (clip.peaks && waveforms.has(clip.peaks)) audioPeaks.set(mediaKey(clip.file) + ':' + (clip.sourceTrack ?? 0), clip.peaks);
+    }
     audios = state.audios.map((clip) => {
       const url = urlFor(`a${clip.id}`, clip.file);
-      return { ...clip, sourceTrack: restoreSourceTrack(clip), url, ...makeAudio(url) };
+      const sourceTrack = restoreSourceTrack(clip);
+      const current = audioPeaks.get(mediaKey(clip.file) + ':' + sourceTrack);
+      const peaks = current ?? clip.peaks ?? (sourceTrack === 0 ? builtPeaks.get(mediaKey(clip.file)) : null) ?? null;
+      return { ...clip, sourceTrack, peaks, url, ...makeAudio(url) };
     });
     for (const { url } of oldUrls.values()) URL.revokeObjectURL(url);
     for (const clip of videos) if (clip.effects.speed !== 1 || clip.effects.speedPoints?.length) syncRetimeAudio(clip);
@@ -5348,6 +5352,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     for (const clip of videos) {
       if (!clip.image && !clip.peaks && clip.probe?.hasAudio) loadVideoPeaks(clip, new AbortController().signal);
     }
+    for (const clip of audios) loadAudioPeaks(clip, new AbortController().signal);
     scheduleAudioMix();
     updateHistoryButtons();
     if (captionSource.value === 'embedded') updateCaptions();
@@ -5578,81 +5583,25 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     });
   }
 
-  let peaksWorker: Worker | null = null;
-  function peaksWorkerFor(): Worker | null {
-    if (typeof Worker === 'undefined') return null;
-    if (peaksWorker) return peaksWorker;
-    const source = `self.onmessage = (event) => {
-      const { channels, length, buckets } = event.data;
-      const count = Math.max(1, Math.min(buckets, length));
-      const size = length / count;
-      const peaks = new Float32Array(count);
-      for (const data of channels) {
-        for (let bucket = 0; bucket < count; bucket += 1) {
-          const start = Math.floor(bucket * size);
-          const end = Math.min(length, Math.floor((bucket + 1) * size));
-          let peak = peaks[bucket];
-          for (let index = start; index < end; index += 4) {
-            const value = Math.abs(data[index]);
-            if (value > peak) peak = value;
-          }
-          peaks[bucket] = peak;
-        }
-      }
-      self.postMessage(peaks, [peaks.buffer]);
-    };`;
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    peaksWorker = new Worker(url);
-    return peaksWorker;
-  }
-
-  function workerPeaks(buffer: AudioBuffer, buckets: number): Promise<Float32Array | null> {
-    const worker = peaksWorkerFor();
-    if (!worker) return Promise.resolve(bufferPeaks(buffer, buckets));
-    const channels = Array.from(
-      { length: buffer.numberOfChannels },
-      (_, index) => buffer.getChannelData(index),
-    );
-    return new Promise((resolve) => {
-      const finish = (value: Float32Array | null): void => {
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-        resolve(value);
-      };
-      const onMessage = (event: MessageEvent<Float32Array>): void => finish(event.data);
-      const onError = (): void => {
-        worker.terminate();
-        peaksWorker = null;
-        finish(null);
-      };
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onError);
-      worker.postMessage(
-        { channels, length: buffer.length, buckets },
-        channels.map((channel) => channel.buffer),
-      );
-    });
-  }
-
-  async function decodePeaks(file: File, signal: AbortSignal, duration = 0): Promise<Float32Array | null> {
-    const buckets = peakBucketCount(duration);
+  async function decodeWaveform(
+    file: File, index: number, duration: number, signal: AbortSignal, fallbackFile: () => Promise<File>,
+    onProgress: (progress: WaveformProgress) => void,
+  ): Promise<Waveform | null> {
     try {
-      const { streamAudioPeaks } = await import('./mediabunny-engine');
-      const peaks = await streamAudioPeaks(file, buckets, signal);
-      if (peaks) return peaks;
+      const waveform = await requestWaveform({ kind: 'overview', file, track: index, duration }, signal, onProgress);
+      if (waveform) return waveform;
     } catch (error) {
       if (isAbortError(error)) throw error;
     }
-    // The streaming path above handles large files without loading them into
-    // memory. Only the Web Audio fallback needs a size guard.
     if (file.size > 400_000_000) return null;
     try {
-      const buffer = await audioContext().decodeAudioData(await file.arrayBuffer());
+      const fallback = await fallbackFile();
       signal.throwIfAborted();
-      if (buffer.length * buffer.numberOfChannels < 20_000_000) return bufferPeaks(buffer, buckets);
-      const peaks = await workerPeaks(buffer, buckets);
+      if (fallback.size > 400_000_000) return null;
+      const buffer = await audioContext().decodeAudioData(await fallback.arrayBuffer());
       signal.throwIfAborted();
-      return peaks;
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
+      return await requestWaveform({ kind: 'pcm', channels, sampleRate: buffer.sampleRate, duration }, signal);
     } catch (error) {
       if (isAbortError(error)) throw error;
       return null;
@@ -5661,13 +5610,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   let peaksActive = 0;
   const peaksQueue: Array<() => void> = [];
-  const peaksJobs = new Map<string, Promise<Float32Array | null>>();
   const peaksPending = new Set<string>();
+  const isLargeMkv = (file: File): boolean => file.size > 1024 ** 3 && /\.mkv$/i.test(file.name);
 
-  function peaksPendingFor(file: File): boolean {
-    const prefix = `${mediaKey(file)}:`;
-    for (const key of peaksPending) if (key.startsWith(prefix)) return true;
-    return false;
+  function largeMkvWaveformPending(file: File, index = 0): boolean {
+    return isLargeMkv(file) && peaksPending.has(mediaKey(file) + ':' + index);
   }
 
   function queuePeaks<T>(task: () => Promise<T>): Promise<T> {
@@ -5684,57 +5631,81 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     });
   }
 
-  function peaksFor(file: File, signal: AbortSignal, duration = 0): Promise<Float32Array | null> {
-    const buckets = peakBucketCount(duration);
-    const key = `${mediaKey(file)}:${buckets}`;
-    const existing = peaksJobs.get(key);
-    if (existing) return existing;
-    const job = queuePeaks(async () => {
-      const cacheKey = `peaks:${key}`;
-      const cached = await readCachedAsset<Float32Array>(cacheKey);
-      if (cached) return cached;
-      const peaks = await decodePeaks(file, signal, duration);
-      if (peaks) void writeCachedAsset(cacheKey, peaks);
-      return peaks;
-    });
+  function loadPeaks(
+    file: File, index: number, duration: number, signal: AbortSignal, fallbackFile: () => Promise<File>,
+  ): void {
+    const sourceKey = mediaKey(file);
+    const key = sourceKey + ':' + index;
+    if (peaksPending.has(key)) return;
     peaksPending.add(key);
-    refreshWaveLoading(mediaKey(file));
-    peaksJobs.set(key, job);
-    void job.finally(() => {
-      peaksJobs.delete(key);
+    refreshWaveLoading(sourceKey);
+    const cacheKey = 'waveform:v' + WAVEFORM_CACHE_VERSION + ':' + key;
+    const bucketCount = peakBucketCount(duration);
+    const peaks = new Float32Array(bucketCount);
+    const bounds = makeEnvelope(1);
+    const publish = (waveform: Waveform, from: number): void => {
+      const step = waveform.duration / bucketCount;
+      const end = Math.min(bucketCount, Math.ceil((waveform.scannedUntil ?? waveform.duration) / step));
+      for (let column = Math.floor(from / step); column < end; column += 1) {
+        readWaveColumn(waveform, column * step, (column + 1) * step, bounds, 0);
+        peaks[column] = Math.max(bounds.max[0], -bounds.min[0]);
+      }
+      waveforms.set(peaks, waveform);
+      waveformLoudness.set(peaks, waveform.loudest);
+      if (index === 0) {
+        for (const clip of videos) if (!clip.image && mediaKey(clip.file) === sourceKey) clip.peaks = peaks;
+        if (waveform.scannedUntil === undefined) {
+          const asset = assets.find((entry) => entry.key === sourceKey);
+          if (asset) asset.peaks = peaks;
+        }
+      }
+      for (const clip of audios) {
+        if ((clip.sourceTrack ?? 0) === index && mediaKey(clip.file) === sourceKey) clip.peaks = peaks;
+      }
+      scheduleImportedDecorations();
+    };
+    void (async () => {
+      let waveform = await readCachedAsset<Waveform>(cacheKey);
+      if (!waveform) {
+        let partial: Waveform | undefined;
+        waveform = await queuePeaks(() => decodeWaveform(file, index, duration, signal, fallbackFile, (progress) => {
+          partial ??= buildWaveform(makeEnvelope(progress.bucketCount), duration);
+          const from = partial.scannedUntil ?? 0;
+          appendWaveformProgress(partial, progress);
+          publish(partial, from);
+        }));
+        if (!waveform) return;
+        void writeCachedAsset(cacheKey, waveform);
+      }
+      publish(waveform, 0);
+    })().catch(() => undefined).finally(() => {
       peaksPending.delete(key);
-      refreshWaveLoading(mediaKey(file));
-    }).catch(() => undefined);
-    return job;
+      refreshWaveLoading(sourceKey);
+      if (isLargeMkv(file) && activeVideo && mediaKey(activeVideo.file) === sourceKey) {
+        syncMedia();
+        checkPreviewCompatibility();
+        scheduleAutoProxy();
+      }
+    });
   }
 
-  /** Read a video file's own audio into peaks for its timeline waveform. */
+  function hasCompleteWaveform(peaks: Float32Array | null): boolean {
+    const waveform = peaks && waveforms.get(peaks);
+    return Boolean(waveform && waveform.scannedUntil === undefined);
+  }
+
   function loadVideoPeaks(clip: VideoClip, signal: AbortSignal): void {
-    if (clip.image || !clip.probe.hasAudio) return;
-    if (clip.peaks && clip.peaks.length >= MIN_PEAK_BUCKETS) return;
-    void peaksFor(clip.file, signal, clip.duration).then((peaks) => {
-      if (!peaks || !videos.includes(clip)) return;
-      clip.peaks = peaks;
-      const linkedAudio = linkedAudioFor(clip);
-      if (linkedAudio && !needsEmbeddedAudio(linkedAudio.file, linkedAudio.tracks.length)) linkedAudio.peaks = peaks;
-      const asset = assets.find((entry) => entry.key === mediaKey(clip.file));
-      if (asset) asset.peaks = peaks;
-      scheduleImportedDecorations();
-    }).catch(() => undefined);
+    if (clip.image || !clip.probe.hasAudio || hasCompleteWaveform(clip.peaks)) return;
+    loadPeaks(clip.file, 0, clip.duration, signal, () => needsEmbeddedAudio(clip.file, clip.probe.audioStreams?.length ?? 0)
+      ? embeddedAudioFile(clip.file, 0) : Promise.resolve(clip.file));
   }
 
-  /** Upgrade old low-resolution audio peaks after a project is opened. */
   function loadAudioPeaks(clip: AudioClip, signal: AbortSignal): void {
-    if (clip.peaks && clip.peaks.length >= MIN_PEAK_BUCKETS) return;
+    if (hasCompleteWaveform(clip.peaks)) return;
+    const file = clip.file;
     const index = clip.sourceTrack ?? 0;
-    const original = clip.file;
-    void previewAudioFile(clip).then((file) => peaksFor(file, signal, clip.duration)).then((peaks) => {
-      if (!peaks || !audios.includes(clip) || clip.file !== original || (clip.sourceTrack ?? 0) !== index) return;
-      clip.peaks = peaks;
-      const asset = index === 0 ? assets.find((entry) => entry.key === mediaKey(clip.file)) : null;
-      if (asset) asset.peaks = peaks;
-      scheduleImportedDecorations();
-    }).catch(() => undefined);
+    const embedded = needsEmbeddedAudio(file, clip.tracks.length);
+    loadPeaks(file, index, clip.duration, signal, () => embedded ? embeddedAudioFile(file, index) : Promise.resolve(file));
   }
 
   async function addAudios(files: File[]): Promise<void> {
@@ -5756,7 +5727,6 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           URL.revokeObjectURL(url);
           throw new Error(`${file.name} has no readable audio.`);
         }
-        const peaks = await decodePeaks(file, signal, duration);
         signal.throwIfAborted();
         // Append after the existing audio. With no video yet, do not clamp to 0.
         const lastEnd = Math.max(0, ...audios.map((clip) => clip.offset + audioClipLength(clip)));
@@ -5767,11 +5737,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           track: findFreeAudioTrack(offset, offset + duration),
           muted: false,
           tracks: (probe?.audioStreams ?? []).map(describeTrack),
-          url, peaks, ...makeAudio(url),
+          url, peaks: null, ...makeAudio(url),
         };
         audios.push(clip);
         audioRowsCache = null;
-        addAsset(file, 'audio', duration, probe ?? probeFallback(duration, false), null, peaks);
+        const asset = addAsset(file, 'audio', duration, probe ?? probeFallback(duration, false));
+        clip.peaks = asset.peaks;
+        loadAudioPeaks(clip, new AbortController().signal);
         selected = { kind: 'audio', id: clip.id };
       }
       // The image-first podcast flow: a lone cover should grow to the audio.
@@ -7191,11 +7163,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function videoWaveKey(clip: VideoClip, width: number): string {
-    return `${clip.trimStart}|${clip.trimEnd}|${clip.duration}|${clip.peaks?.length ?? 0}|${Math.round(width)}`;
+    return `${clip.trimStart}|${clip.trimEnd}|${clip.duration}|${clip.peaks?.length ?? 0}|${clip.peaks && (waveforms.get(clip.peaks)?.scannedUntil ?? hasCompleteWaveform(clip.peaks))}|${Math.round(width)}`;
   }
 
   function audioWaveKey(clip: AudioClip, width: number): string {
-    return `${clip.trimStart}|${clip.trimEnd}|${clip.fadeIn}|${clip.fadeOut}|${clip.muted}|${clip.peaks?.length ?? 0}|${Math.round(width)}`;
+    return `${clip.trimStart}|${clip.trimEnd}|${clip.fadeIn}|${clip.fadeOut}|${clip.muted}|${clip.sourceTrack ?? 0}|${clip.peaks?.length ?? 0}|${clip.peaks && (waveforms.get(clip.peaks)?.scannedUntil ?? hasCompleteWaveform(clip.peaks))}|${Math.round(width)}`;
   }
 
   const clipBadgeKeys = new WeakMap<HTMLElement, string>();
@@ -8092,7 +8064,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function updateAudioLoading(entry: AudioBlockEntry): void {
-    const loading = entry.detailPending || peaksPendingFor(entry.clip.file);
+    const clip = entry.clip;
+    const loading = entry.detailPending || peaksPending.has(mediaKey(clip.file) + ':' + (clip.sourceTrack ?? 0));
     entry.waveLoading?.classList.toggle('hidden', !loading);
   }
 
@@ -8146,7 +8119,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     image.src = detail.url;
   }
 
-  function drawWaveDetail(entry: AudioBlockEntry, source: Float32Array | DetailEnvelope): void {
+  function drawWaveDetail(entry: AudioBlockEntry, source: Float32Array | WaveEnvelope): void {
     const canvas = entry.detailCanvas;
     const range = entry.detailRange;
     if (!canvas || !range) return;
@@ -8174,7 +8147,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     let loudest = 0;
     if (clip.peaks) {
-      for (const value of clip.peaks) if (value > loudest) loudest = value;
+      loudest = peakLoudness(clip.peaks);
     } else if (asymmetric) {
       for (let index = 0; index < count; index += 1) {
         if (envelope!.max[index] > loudest) loudest = envelope!.max[index];
@@ -8358,7 +8331,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   }
 
-  function drawVideoSoundDetail(entry: VideoBlockEntry, source: Float32Array | DetailEnvelope): void {
+  function drawVideoSoundDetail(entry: VideoBlockEntry, source: Float32Array | WaveEnvelope): void {
     const canvas = entry.soundDetailCanvas;
     const range = entry.soundDetailRange;
     if (!canvas || !range) return;
@@ -8386,7 +8359,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     let loudest = 0;
     if (clip.peaks) {
-      for (const value of clip.peaks) if (value > loudest) loudest = value;
+      loudest = peakLoudness(clip.peaks);
     } else if (asymmetric) {
       for (let index = 0; index < count; index += 1) {
         if (envelope!.max[index] > loudest) loudest = envelope!.max[index];
@@ -8461,11 +8434,12 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       return;
     }
     const fullWidth = entry.el.clientWidth || Math.max(12, videoClipLength(clip) * scale - 2);
-    const bucketSeconds = clip.duration / peaks.length;
+    const waveform = waveforms.get(peaks);
+    const bucketSeconds = waveform ? waveform.duration / waveform.levels[0].min.length : clip.duration / peaks.length;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const needsDetail = bucketSeconds * scale > DETAIL_WAVE_PIXELS_PER_BUCKET
-      || fullWidth * dpr > MAX_WAVE_CANVAS_WIDTH;
-    if (!needsDetail) {
+    const needsDetail = bucketSeconds * scale * dpr > DETAIL_WAVE_PIXELS_PER_BUCKET
+      || fullWidth * dpr > MAX_WAVE_COLUMNS;
+    if (!needsDetail && waveform?.scannedUntil === undefined) {
       hideVideoSoundDetail(entry);
       return;
     }
@@ -8484,6 +8458,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const speed = normalizeEffects(clip.effects).speed;
     const sourceFrom = clipSourceTime(clip, visibleStart - clipStart);
     const sourceTo = clipSourceTime(clip, visibleEnd - clipStart);
+    const unscanned = waveform?.scannedUntil !== undefined && sourceTo > waveform.scannedUntil;
+    const needsZoomDecode = bucketSeconds * (visibleEnd - visibleStart) * scale * dpr
+      > (sourceTo - sourceFrom) * DETAIL_WAVE_PIXELS_PER_BUCKET;
+    if ((!needsDetail && !unscanned) || (unscanned && sourceTo - sourceFrom > 45)) {
+      hideVideoSoundDetail(entry);
+      return;
+    }
     const sourceVisibleFrom = clipSourceTime(clip, Math.max(clipStart, detailView.viewStart) - clipStart);
     const sourceVisibleTo = clipSourceTime(clip, Math.min(clipEnd, detailView.viewEnd) - clipStart);
     if (!entry.soundDetailDraft
@@ -8499,25 +8480,31 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const detailWidth = Math.max(1, (visibleEnd - visibleStart) * scale);
     const sampleRate = clip.probe.audioStreams?.[0]?.sampleRate ?? DETAIL_WAVE_SAMPLE_FLOOR;
     const buckets = detailWaveBuckets(detailWidth, dpr, sourceFrom, sourceTo, sampleRate);
-    const key = `${mediaKey(clip.file)}:${sourceFrom.toFixed(3)}:${sourceTo.toFixed(3)}:${buckets}:${scale.toFixed(3)}:sound`;
+    const key = `${mediaKey(clip.file)}:${sourceFrom.toFixed(6)}:${sourceTo.toFixed(6)}:${buckets}:${scale.toFixed(3)}:sound`;
     if (entry.soundDetailKey === key) return;
     entry.soundDetailKey = key;
-    const baseFrom = Math.max(0, Math.floor((sourceFrom / Math.max(0.001, clip.duration)) * peaks.length));
-    const baseTo = Math.min(peaks.length, Math.ceil((sourceTo / Math.max(0.001, clip.duration)) * peaks.length));
-    if (baseTo > baseFrom) {
-      const slice = peaks.subarray(baseFrom, baseTo);
-      entry.soundDetailRange = {
-        start: sourceFrom,
-        end: sourceTo,
-        scale,
-        buckets: slice.length,
-        trimStart: clip.trimStart,
-        speed,
-        left: detailLeft,
-        width: detailWidth,
-      };
-      drawVideoSoundDetail(entry, slice);
+    const baseCount = Math.max(1, Math.ceil((sourceTo - sourceFrom) / bucketSeconds));
+    const draftBuckets = Math.min(buckets, baseCount);
+    const needsDecode = !waveform || unscanned || needsZoomDecode;
+    entry.soundDetailRange = {
+      start: sourceFrom,
+      end: sourceTo,
+      scale,
+      buckets: draftBuckets,
+      trimStart: clip.trimStart,
+      speed,
+      left: detailLeft,
+      width: detailWidth,
+    };
+    if (waveform) {
+      drawVideoSoundDetail(entry, readWaveRange(waveform, sourceFrom, sourceTo, draftBuckets));
+    } else {
+      const baseFrom = Math.max(0, Math.floor(sourceFrom / bucketSeconds));
+      const baseTo = Math.min(peaks.length, Math.ceil(sourceTo / bucketSeconds));
+      drawVideoSoundDetail(entry, peaks.subarray(baseFrom, baseTo));
     }
+    entry.soundDetailDraft = needsDecode;
+    if (!needsDecode) return;
     void envelopeForRange(
       clip.file,
       sourceFrom,
@@ -8549,12 +8536,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       hideAudioDetail(entry);
       return;
     }
-    const bucketSeconds = clip.duration / peaks.length;
+    const waveform = waveforms.get(peaks);
+    const bucketSeconds = waveform ? waveform.duration / waveform.levels[0].min.length : clip.duration / peaks.length;
     const fullWidth = entry.el.clientWidth || Math.max(12, audioClipLength(clip) * scale);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const needsDetail = bucketSeconds * scale > DETAIL_WAVE_PIXELS_PER_BUCKET
-      || fullWidth * dpr > MAX_WAVE_CANVAS_WIDTH;
-    if (!needsDetail) {
+    const needsDetail = bucketSeconds * scale * dpr > DETAIL_WAVE_PIXELS_PER_BUCKET
+      || fullWidth * dpr > MAX_WAVE_COLUMNS;
+    if (!needsDetail && waveform?.scannedUntil === undefined) {
       hideAudioDetail(entry);
       return;
     }
@@ -8572,6 +8560,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     }
     const sourceFrom = clipSourceTime(clip, visibleStart - clipStart);
     const sourceTo = clipSourceTime(clip, visibleEnd - clipStart);
+    const unscanned = waveform?.scannedUntil !== undefined && sourceTo > waveform.scannedUntil;
+    const needsZoomDecode = bucketSeconds * (visibleEnd - visibleStart) * scale * dpr
+      > (sourceTo - sourceFrom) * DETAIL_WAVE_PIXELS_PER_BUCKET;
+    if ((!needsDetail && !unscanned) || (unscanned && sourceTo - sourceFrom > 45)) {
+      hideAudioDetail(entry);
+      return;
+    }
     const sourceVisibleFrom = clipSourceTime(clip, Math.max(clipStart, detailView.viewStart) - clipStart);
     const sourceVisibleTo = clipSourceTime(clip, Math.min(clipEnd, detailView.viewEnd) - clipStart);
     if (!entry.detailDraft
@@ -8587,32 +8582,39 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const asset = assets.find((entry) => entry.key === mediaKey(clip.file));
     const sampleRate = asset?.probe.audioStreams?.[clip.sourceTrack ?? 0]?.sampleRate ?? DETAIL_WAVE_SAMPLE_FLOOR;
     const buckets = detailWaveBuckets(detailWidth, dpr, sourceFrom, sourceTo, sampleRate);
-    const key = `${clip.sourceTrack ?? 0}:${mediaKey(clip.file)}:${sourceFrom.toFixed(3)}:${sourceTo.toFixed(3)}:${buckets}:${scale.toFixed(3)}`;
+    const key = `${clip.sourceTrack ?? 0}:${mediaKey(clip.file)}:${sourceFrom.toFixed(6)}:${sourceTo.toFixed(6)}:${buckets}:${scale.toFixed(3)}`;
     if (entry.detailKey === key) return;
     entry.detailKey = key;
-    // Draw what the base peaks know immediately at native canvas resolution.
-    // This removes the stretched-low-res look while the signed envelope
-    // decoder works on the exact range.
-    const baseFrom = Math.max(0, Math.floor((sourceFrom / Math.max(0.001, clip.duration)) * peaks.length));
-    const baseTo = Math.min(peaks.length, Math.ceil((sourceTo / Math.max(0.001, clip.duration)) * peaks.length));
-    if (baseTo > baseFrom) {
-      const slice = peaks.subarray(baseFrom, baseTo);
-      entry.detailRange = {
-        start: sourceFrom,
-        end: sourceTo,
-        scale,
-        buckets: slice.length,
-        trimStart: clip.trimStart,
-        left: detailLeft,
-        width: detailWidth,
-      };
-      drawWaveDetail(entry, slice);
+    const baseCount = Math.max(1, Math.ceil((sourceTo - sourceFrom) / bucketSeconds));
+    const draftBuckets = Math.min(buckets, baseCount);
+    const needsDecode = !waveform || unscanned || needsZoomDecode;
+    entry.detailRange = {
+      start: sourceFrom,
+      end: sourceTo,
+      scale,
+      buckets: draftBuckets,
+      trimStart: clip.trimStart,
+      left: detailLeft,
+      width: detailWidth,
+    };
+    if (waveform) {
+      drawWaveDetail(entry, readWaveRange(waveform, sourceFrom, sourceTo, draftBuckets));
+    } else {
+      const baseFrom = Math.max(0, Math.floor(sourceFrom / bucketSeconds));
+      const baseTo = Math.min(peaks.length, Math.ceil(sourceTo / bucketSeconds));
+      drawWaveDetail(entry, peaks.subarray(baseFrom, baseTo));
     }
-    entry.detailPending = true;
+    entry.detailDraft = needsDecode;
+    entry.detailPending = needsDecode;
     updateAudioLoading(entry);
-    void previewAudioFile(clip).then((file) => envelopeForRange(
-      file, sourceFrom, sourceTo, buckets, mediaKey(file), new AbortController().signal,
-    )).catch(() => null).then((detailEnvelope) => {
+    if (!needsDecode) return;
+    const file = clip.file;
+    const track = clip.sourceTrack ?? 0;
+    const embedded = needsEmbeddedAudio(file, clip.tracks.length);
+    void envelopeForRange(
+      file, sourceFrom, sourceTo, buckets, mediaKey(file), new AbortController().signal, track,
+      () => embedded ? embeddedAudioFile(file, track) : Promise.resolve(file),
+    ).catch(() => null).then((detailEnvelope) => {
       if (entry.detailKey !== key) return;
       entry.detailPending = false;
       updateAudioLoading(entry);
@@ -9213,6 +9215,32 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     else image.addEventListener('load', draw, { once: true });
   }
 
+  function paintWaveColumns(
+    ctx: CanvasRenderingContext2D, clip: VideoClip | AudioClip, peaks: Float32Array,
+    length: number, width: number, columns: number, height: number, amplitude: number, gain: number, power: number,
+  ): void {
+    const waveform = waveforms.get(peaks);
+    const bounds = makeEnvelope(1);
+    const duration = Math.max(0.001, clip.duration);
+    const step = width / columns;
+    let from = clipSourceTime(clip, 0);
+    for (let column = 0; column < columns; column += 1) {
+      if (waveform?.scannedUntil !== undefined && from >= waveform.scannedUntil) break;
+      const to = clipSourceTime(clip, ((column + 1) / columns) * length);
+      if (waveform) {
+        readWaveColumn(waveform, from, to, bounds, 0);
+      } else {
+        const peak = peakEnvelope(peaks, (from / duration) * peaks.length, (to / duration) * peaks.length);
+        bounds.min[0] = -peak;
+        bounds.max[0] = peak;
+      }
+      const positive = Math.pow(Math.min(1, bounds.max[0] * gain), power) * amplitude;
+      const negative = Math.pow(Math.min(1, -bounds.min[0] * gain), power) * amplitude;
+      ctx.fillRect(column * step, height / 2 - positive, step + 0.5, Math.max(1, positive + negative));
+      from = to;
+    }
+  }
+
   /** Draw the video's own audio as a compact waveform over its filmstrip. */
   function drawVideoWave(canvas: HTMLCanvasElement, clip: VideoClip, width: number): void {
     const peaks = clip.peaks;
@@ -9226,8 +9254,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (!ctx) return;
     ctx.setTransform(pixelWidth / Math.max(1, width), 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    let loudest = 0;
-    for (const value of peaks) if (value > loudest) loudest = value;
+    const loudest = peakLoudness(peaks);
     // Quiet recordings should still read as a waveform, but never amplify
     // silence into a solid bar.
     const gain = Math.min(8, 0.92 / Math.max(0.001, loudest));
@@ -9237,18 +9264,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     gradient.addColorStop(1, 'rgba(56, 189, 248, 0.82)');
     ctx.fillStyle = gradient;
     const length = videoClipLength(clip);
-    const duration = Math.max(0.001, clip.duration);
-    const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, Math.ceil(width)));
-    const step = width / columns;
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      const sourceStart = clipSourceTime(clip, (x / Math.max(1, width)) * length);
-      const sourceEnd = clipSourceTime(clip, ((x + step) / Math.max(1, width)) * length);
-      const peak = peakEnvelope(peaks, (sourceStart / duration) * peaks.length, (sourceEnd / duration) * peaks.length);
-      const shaped = Math.pow(Math.min(1, peak * gain), 0.72);
-      const h = Math.max(1, shaped * (height - 3));
-      ctx.fillRect(x, (height - h) / 2, step + 0.5, h);
-    }
+    const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, pixelWidth));
+    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 3) / 2, gain, 0.72);
     ctx.fillStyle = 'rgba(125, 211, 252, 0.38)';
     ctx.fillRect(0, height / 2, width, 0.5);
   }
@@ -9536,11 +9553,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     const ctx = canvas.getContext('2d');
-    if (!ctx || !peaks?.length) return;
+    if (!ctx) return;
     ctx.setTransform(pixelWidth / Math.max(1, width), 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    let loudest = 0;
-    for (const value of peaks) if (value > loudest) loudest = value;
+    if (!peaks?.length) return;
+    const loudest = peakLoudness(peaks);
     const gain = Math.min(6, 0.92 / Math.max(0.001, loudest));
     if (clip.muted) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
@@ -9552,18 +9569,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       ctx.fillStyle = gradient;
     }
     const length = audioClipLength(clip);
-    const duration = Math.max(0.001, clip.duration);
-    const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, Math.ceil(width)));
-    const step = width / columns;
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      const sourceStart = clipSourceTime(clip, (x / Math.max(1, width)) * length);
-      const sourceEnd = clipSourceTime(clip, ((x + step) / Math.max(1, width)) * length);
-      const peak = peakEnvelope(peaks, (sourceStart / duration) * peaks.length, (sourceEnd / duration) * peaks.length);
-      const shaped = Math.pow(Math.min(1, peak * gain), 0.78);
-      const h = Math.max(1, shaped * (height - 5));
-      ctx.fillRect(x, (height - h) / 2, step + 0.5, h);
-    }
+    const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, pixelWidth));
+    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 5) / 2, gain, 0.78);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.fillRect(0, height / 2, width, 0.5);
     const fadeIn = Math.min(clip.fadeIn, length / 2);
@@ -11267,7 +11274,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         ...state, id: ++nextId, start: at, track,
         transform: { ...state.transform }, effects: normalizeEffects(cloneEffects(state.effects)),
         animation: normalizeAnimation(state.animation), url, proxyUrl, linkGroup: undefined, linkOffset: undefined,
-        peaks: state.peaks ? new Float32Array(state.peaks) : null,
+        peaks: state.peaks,
       };
       videos.push(clip);
       selected = { kind: 'video', id: clip.id };
@@ -11277,10 +11284,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       const url = URL.createObjectURL(state.file);
       const clip: AudioClip = {
         ...state, id: ++nextId, offset: at, url,
-        tracks: [...state.tracks], peaks: state.peaks ? new Float32Array(state.peaks) : null,
+        tracks: [...state.tracks], peaks: state.peaks,
         ...makeAudio(url), linkGroup: undefined,
       };
       audios.push(clip);
+      loadAudioPeaks(clip, new AbortController().signal);
       audioRowsCache = null;
       selected = { kind: 'audio', id: clip.id };
     }
@@ -18546,8 +18554,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       URL.revokeObjectURL(url);
       throw new Error('The voiceover was recorded, but its length could not be read.');
     }
-    const peaks = await decodePeaks(file, signal, duration);
-    const asset = addAsset(file, 'audio', duration, probe ?? probeFallback(duration, false), null, peaks);
+    signal.throwIfAborted();
+    const asset = addAsset(file, 'audio', duration, probe ?? probeFallback(duration, false));
     const wasEmpty = !videos.length && !audios.length;
     const clip: AudioClip = {
       id: ++nextId, file, name: file.name, duration, offset: Math.min(at, playbackEnd()),
@@ -18555,9 +18563,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       track: findFreeAudioTrack(at, at + duration),
       muted: false,
       tracks: (probe?.audioStreams ?? []).map(describeTrack),
-      url, peaks, ...makeAudio(url),
+      url, peaks: asset.peaks, ...makeAudio(url),
     };
     audios.push(clip);
+    loadAudioPeaks(clip, signal);
     audioRowsCache = null;
     selected = { kind: 'audio', id: clip.id };
     if (wasEmpty) fitTimeline();

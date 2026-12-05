@@ -28,6 +28,7 @@
     "@huggingface/transformers": "^4.3.2",
     "@jsquash/avif": "2.1.1",
     "@mediabunny/aac-encoder": "1.66.5",
+    "@mediabunny/ac3": "1.66.5",
     "@mediabunny/flac-encoder": "1.66.5",
     "@mediabunny/mp3-encoder": "1.66.5",
     "amr-js": "0.0.2",
