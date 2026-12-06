@@ -143,6 +143,45 @@ test('ZIP suffixes avoid original and previously assigned filenames', async () =
   expect(await Promise.all(entries.map(({ blob }) => blob.text()))).toEqual(['0', '1', '2', '3']);
 });
 
+test('ZIP64 stores a large entry and later offsets and reads a sparse archive by range', async () => {
+  const largeSize = 4_400_000_000;
+  class SparseEntry extends Blob {
+    override get size(): number { return largeSize; }
+  }
+  const stored = await createZip([
+    { name: 'video', blob: new SparseEntry(['x']) },
+    { name: 'project.json', blob: new Blob(['{"name":"Large project"}']) },
+  ]);
+  const compact = new Uint8Array(await stored.arrayBuffer());
+  const end = new DataView(compact.buffer, compact.length - 98);
+  expect(end.getUint32(0, true)).toBe(0x06064b50);
+  expect(end.getBigUint64(48, true)).toBeGreaterThan(BigInt(largeSize));
+  expect(end.getUint32(92, true)).toBe(0xffffffff);
+
+  const header = new DataView(compact.buffer);
+  const firstData = 30 + header.getUint16(26, true) + header.getUint16(28, true);
+  const nextHeader = firstData + largeSize;
+  class SparseZip extends Blob {
+    override get size(): number { return compact.length + largeSize - 1; }
+    override arrayBuffer(): Promise<ArrayBuffer> { throw new Error('The whole archive cannot be loaded.'); }
+    override slice(start = 0, end = this.size): Blob {
+      if (start === firstData && end === nextHeader) return new SparseEntry([]);
+      if (end - start > 1024 * 1024) throw new Error('Read beyond one directory window.');
+      const chunks = new Uint8Array(end - start);
+      if (start < firstData) chunks.set(compact.subarray(start, Math.min(firstData, end)));
+      if (end > nextHeader) {
+        const from = Math.max(start, nextHeader);
+        chunks.set(compact.subarray(from - largeSize + 1, end - largeSize + 1), from - start);
+      }
+      return new Blob([chunks]);
+    }
+  }
+  const files = await readZip(new SparseZip());
+  expect(files.map(({ name }) => name)).toEqual(['video', 'project.json']);
+  expect(files[0].blob.size).toBe(largeSize);
+  expect(await files[1].blob.text()).toBe('{"name":"Large project"}');
+});
+
 test('float WAV reader and format lists', () => {
   const header = new DataView(new ArrayBuffer(44 + 8));
   header.setUint32(0, 0x52494646);

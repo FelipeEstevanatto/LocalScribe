@@ -33,3 +33,22 @@ test('full checksum set works for a browser-style blob', async () => {
   expect(result?.crc32).toBe('352441c2');
   expect(result?.adler32).toBe('024d0127');
 });
+
+test('checksum calculation consumes multiple chunks without reading a whole-file buffer', async () => {
+  class StreamOnlyFile extends Blob {
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      throw new Error('The checksum path tried to read the whole file.');
+    }
+
+    override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+      return new ReadableStream({
+        start(controller) {
+          controller.enqueue(abc.slice(0, 1));
+          controller.enqueue(abc.slice(1));
+          controller.close();
+        },
+      });
+    }
+  }
+  expect(await checksumsFor(new StreamOnlyFile([abc]))).toEqual(await checksumsFor(new Blob([abc])));
+});

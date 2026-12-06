@@ -12,12 +12,6 @@ export interface FileChecksums {
   adler32: string;
 }
 
-export const CHECKSUM_SIZE_LIMIT = 100 * 1024 * 1024;
-
-function hex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export function hexPreview(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
@@ -52,13 +46,17 @@ function makeCrcTable(): Uint32Array {
   return table;
 }
 
-export function crc32Hex(bytes: Uint8Array): string {
+export function crc32(bytes: Uint8Array, seed = 0): number {
   crcTable ??= makeCrcTable();
-  let crc = 0xffffffff;
+  let crc = ~seed >>> 0;
   for (let index = 0; index < bytes.length; index += 1) {
     crc = crcTable[(crc ^ bytes[index]) & 0xff] ^ (crc >>> 8);
   }
-  return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+  return ~crc >>> 0;
+}
+
+export function crc32Hex(bytes: Uint8Array): string {
+  return crc32(bytes).toString(16).padStart(8, '0');
 }
 
 export function adler32Hex(bytes: Uint8Array): string {
@@ -77,32 +75,28 @@ export function adler32Hex(bytes: Uint8Array): string {
   return (((b << 16) | a) >>> 0).toString(16).padStart(8, '0');
 }
 
-export async function checksumsFor(file: Blob): Promise<FileChecksums | null> {
-  if (file.size > CHECKSUM_SIZE_LIMIT) return null;
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const { default: SparkMD5 } = await import('spark-md5');
+export type ChecksumMode = 'all' | 'sha256' | 'crc32';
 
-  let sha1 = '';
-  let sha256 = '';
-  let sha512 = '';
-  if (globalThis.crypto?.subtle) {
-    const [one, two, five] = await Promise.all([
-      crypto.subtle.digest('SHA-1', buffer),
-      crypto.subtle.digest('SHA-256', buffer),
-      crypto.subtle.digest('SHA-512', buffer),
-    ]);
-    sha1 = hex(new Uint8Array(one));
-    sha256 = hex(new Uint8Array(two));
-    sha512 = hex(new Uint8Array(five));
+export async function fingerprint(file: Blob, mode: ChecksumMode): Promise<FileChecksums | string> {
+  const wasm = await import('hash-wasm');
+  const algorithms = mode === 'all'
+    ? [wasm.createMD5, wasm.createSHA1, wasm.createSHA256, wasm.createSHA512, wasm.createCRC32, wasm.createAdler32]
+    : [mode === 'sha256' ? wasm.createSHA256 : wasm.createCRC32];
+  const hashers = await Promise.all(algorithms.map((create) => create()));
+  const reader = file.stream().getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const hasher of hashers) hasher.update(value);
+    }
+  } finally {
+    await reader.cancel();
   }
+  const [md5, sha1, sha256, sha512, crc32, adler32] = hashers.map((hasher) => hasher.digest());
+  return mode === 'all' ? { md5, sha1, sha256, sha512, crc32, adler32 } : md5;
+}
 
-  return {
-    md5: SparkMD5.ArrayBuffer.hash(buffer),
-    sha1,
-    sha256,
-    sha512,
-    crc32: crc32Hex(bytes),
-    adler32: adler32Hex(bytes),
-  };
+export async function checksumsFor(file: Blob): Promise<FileChecksums> {
+  return await fingerprint(file, 'all') as FileChecksums;
 }

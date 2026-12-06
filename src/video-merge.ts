@@ -45,6 +45,7 @@ import { audioContext } from './studio-player';
 import { addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, readWaveColumn, readWaveRange, type WaveEnvelope, type Waveform, type WaveformProgress } from './video-waveform';
 import { requestWaveform } from './video-waveform-client';
 import { pruneCachedAssets, readCachedAsset, writeCachedAsset } from './video-asset-cache';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, compatibilityProxySettings } from './video-preview-proxy';
 import { createGlPreview, type GlPreview, type PreviewFallbackReason } from './video-gl-preview';
 import { createWebGpuPreview, type WebGpuPreview } from './video-webgpu-preview';
 import { buildPreviewFramePlan, gpuPreviewWithinBudget } from './video-preview-plan';
@@ -4023,7 +4024,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   const attemptedCompatibilityPreview = new WeakSet<File>();
 
-  async function previewHasPicture(blob: Blob, signal: AbortSignal): Promise<boolean> {
+  async function previewHasPicture(blob: Blob, signal: AbortSignal, minimumDuration: number): Promise<boolean> {
     const element = document.createElement('video');
     const url = URL.createObjectURL(blob);
     try {
@@ -4036,7 +4037,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         const abort = () => finish(false);
         const timer = window.setTimeout(() => finish(false), 5000);
         signal.addEventListener('abort', abort, { once: true });
-        element.onloadeddata = () => finish(element.videoWidth > 0);
+        element.onloadeddata = () => finish(element.videoWidth > 0 && element.duration >= minimumDuration);
         element.onerror = () => finish(false);
         element.preload = 'auto';
         if (signal.aborted) abort();
@@ -4057,31 +4058,35 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     attemptedCompatibilityPreview.add(file);
     void run(`Preparing a playable preview for ${clip.name}…`, async (signal) => {
       const asset = assets.find((entry) => entry.key === mediaKey(file));
-      const key = `preview-compat-v1:${mediaKey(file)}`;
+      const key = `preview-compat-v2:${mediaKey(file)}`;
+      const minimumDuration = Math.max(0, clip.duration - Math.max(0.5, 2 / (clip.probe.fps || 24)));
       let proxy = await readCachedAsset<ClipProxy>(key);
       if (!proxy) {
         const { remuxVideoPreview } = await import('./mediabunny-engine');
         const copied = await remuxVideoPreview(file, signal).catch(() => null);
         signal.throwIfAborted();
-        if (copied && await previewHasPicture(copied, signal)) {
+        if (copied && await previewHasPicture(copied, signal, minimumDuration)) {
           proxy = { blob: copied, width: clip.probe.width, height: clip.probe.height, compatibility: true };
         } else {
-          const scale = Math.min(1, 1280 / (clip.probe.width || 1280), 720 / (clip.probe.height || 720));
-          const width = Math.max(2, Math.round((clip.probe.width || 1280) * scale / 2) * 2);
-          const height = Math.max(2, Math.round((clip.probe.height || 720) * scale / 2) * 2);
+          const { width, height, bitrate } = compatibilityProxySettings({ ...clip.probe, duration: clip.duration });
           const blob = await ffmpeg.run(file, [
             '-i', 'input.media', '-map', '0:v:0', '-an',
             '-vf', `scale=${width}:${height},setsar=1`,
-            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', String(bitrate),
+            '-maxrate', String(bitrate), '-bufsize', String(bitrate * 2), '-pix_fmt', 'yuv420p',
+            '-fs', String(COMPATIBILITY_PREVIEW_MAX_BYTES),
             '-force_key_frames', 'expr:gte(t,n_forced*0.5)', '-movflags', '+faststart', 'preview.mp4',
           ], 'preview.mp4', 'video/mp4', {
             signal, duration: clip.duration,
+            requireMountedInputs: file.size >= COMPATIBILITY_PREVIEW_MAX_BYTES,
             onProgress: ({ ratio }) => bar(ratio === null ? null : ratio * 100),
           });
           proxy = { blob, width, height, compatibility: true };
         }
         signal.throwIfAborted();
-        if (!(await previewHasPicture(proxy.blob, signal))) throw new Error('This browser could not play the generated preview.');
+        if (!(await previewHasPicture(proxy.blob, signal, minimumDuration))) {
+          throw new Error('The generated preview could not play the full clip.');
+        }
         void writeCachedAsset(key, proxy);
       }
       signal.throwIfAborted();

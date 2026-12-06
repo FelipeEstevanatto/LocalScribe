@@ -7,7 +7,7 @@
  */
 
 import { sharedFfmpeg } from './audio-ffmpeg';
-import { checksumsOffThread } from './checksum-client';
+import { checksumsOffThread, sha256OffThread } from './checksum-client';
 import { asciiPreview, headText, hexPreview, type FileChecksums } from './file-metadata';
 import { sharedMedia } from './media-router';
 import type { OcrLine } from './ocr-client';
@@ -1066,7 +1066,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         `Adler32: ${checksums.adler32}`,
       );
     } else {
-      lines.push('Checksums: skipped for files over 100 MB');
+      lines.push('Checksums: unavailable');
     }
     return lines.join('\n');
   }
@@ -1088,7 +1088,6 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
       const magic = magicType(head);
       const signature = `${magic} (${hexPreview(head.slice(0, 16))})`;
-      // Hashing up to 100 MB blocked the page for about a second; it runs in a worker.
       const checksums = await checksumsOffThread(file).catch(() => null);
       const groups: MetadataGroup[] = [];
       const tags: MetadataTag[] = [];
@@ -1199,7 +1198,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
           ['CRC32', checksums.crc32],
           ['Adler32', checksums.adler32],
         ]
-        : [['Checksums', 'Skipped for files over 100 MB']];
+        : [['Checksums', 'Unavailable']];
       addMetadataGroup(groups, 'Technical details & checksums', [
         ['Name', file.name],
         ['Source', 'Local file'],
@@ -1640,12 +1639,6 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     return { file: new File([file], file.name, { type: file.type }), cleaned: false };
   }
 
-  async function sha256(file: Blob): Promise<string> {
-    if (file.size > 512 * 1024 * 1024) throw new Error('Files over 512 MB are skipped for checksums.');
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-
   function renamed(file: File, pattern: string, position: number): string {
     const ext = extensionOf(file.name);
     const proposed = safeName(pattern
@@ -1697,7 +1690,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       if (includeChecksums) {
         for (const item of privacyOutputs) {
           try {
-            checksums.push(`${await sha256(item.blob)}  ${item.name}`);
+            checksums.push(`${await sha256OffThread(item.blob)}  ${item.name}`);
           } catch (error) {
             failures.push(`${item.name}: ${error instanceof Error ? error.message : String(error)}`);
           }

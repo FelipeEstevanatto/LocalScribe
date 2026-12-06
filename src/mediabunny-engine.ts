@@ -37,6 +37,7 @@ import {
   type MediaEngine,
 } from './media-types';
 import { concatFloat32, writeFloatWav } from './pcm-audio';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES } from './video-preview-proxy';
 
 const MAX_FAST_DECODE_SECONDS = 20 * 60;
 
@@ -88,6 +89,7 @@ export async function remuxAudioTrack(
 
 /** Repackage playable video for the native preview without encoding frames. */
 export async function remuxVideoPreview(file: Blob, signal: AbortSignal): Promise<Blob | null> {
+  if (file.size >= COMPATIBILITY_PREVIEW_MAX_BYTES) return null;
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack();

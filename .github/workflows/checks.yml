@@ -1,0 +1,37 @@
+name: Pull request checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run typecheck
+      - run: bun run build
+      - name: Install browser and fixture tools
+        run: |
+          bunx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Check the built app in Chromium
+        env:
+          SMOKE_URL: http://127.0.0.1:4174/
+        run: |
+          bun run preview --host 127.0.0.1 --port 4174 --strictPort &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "$SMOKE_URL" > /dev/null
+          bun run smoke
+          bun run smoke:media

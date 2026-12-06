@@ -43,7 +43,7 @@ import { setupJobTray, type JobHandle } from './jobs';
 import { renderEngineStorage, setupOpenMenu, setupShortcutSheet, showTipFor } from './app-ux';
 import { sharedFfmpeg } from './audio-ffmpeg';
 import { SAMPLE_TRANSCRIPT, wordErrorRate } from './benchmark';
-import { openWaveSource, planWaveChunks, summarizeWave, type WaveSource } from './wave-source';
+import { addWavePeaks, openWaveSource, streamWaveChunks, summarizeWave, type WaveSource } from './wave-source';
 import { buildExport, EXPORT_FORMATS, realignSegments, realignSpeakerSegments, type ExportFormat, type ExportSegment } from './exports';
 import {
   clearRecoverySegments, isRecoveryEnabled, loadRecoveryQueue, pendingRecoveryFile, recoveryFile,
@@ -542,6 +542,34 @@ let waveformFrame = 0;
 let waveformAnimation = 0;
 let waveformPeaks: Float32Array | null = null;
 let waveformPeaksFor: AppState['audio'] = null;
+let sourceWaveController: AbortController | null = null;
+let sourceWaveComplete = false;
+
+function publishSourcePeaks(peaks: Float32Array): void {
+  state.sourcePeaks = peaks;
+  waveformPeaksFor = null;
+  scheduleWaveformDraw();
+}
+
+function startSourceWaveOverview(source: WaveSource): void {
+  if (sourceWaveComplete || sourceWaveController) return;
+  const controller = new AbortController();
+  sourceWaveController = controller;
+  void summarizeWave(source, controller.signal, (peaks) => {
+    if (state.audio === source) publishSourcePeaks(peaks);
+  }).then(({ peaks }) => {
+    if (state.audio !== source || controller.signal.aborted) return;
+    sourceWaveComplete = true;
+    publishSourcePeaks(peaks);
+  }).catch(() => undefined).finally(() => {
+    if (sourceWaveController === controller) sourceWaveController = null;
+  });
+}
+
+function stopSourceWaveOverview(): void {
+  sourceWaveController?.abort();
+  sourceWaveController = null;
+}
 let waveformPeaksBuckets = 0;
 let waveformGradient: CanvasGradient | null = null;
 let waveformGradientWidth = -1;
@@ -2372,17 +2400,17 @@ async function handleFile(file: File): Promise<'cancelled' | void> {
 
   try {
     const source = await openWaveSource(file);
-    const streamed = source && source.duration >= 120 ? source : null;
+    const streamed = source ? (source.duration >= 120 ? source : null) : await import('./media-wave-source')
+      .then(({ openMediaWaveSource }) => openMediaWaveSource(file, controller.signal));
     const decoded = streamed ?? await decodeAudioFile(file, {
       signal: controller.signal,
       onFallback: (message) => {
         els.fileMeta.textContent = `${formatBytes(file.size)} · ${message}`;
       },
     });
-    if (controller.signal.aborted) throw controller.signal.reason;
-    if (streamed) {
-      const { peaks } = await summarizeWave(streamed, controller.signal);
-      state.sourcePeaks = peaks;
+    if (controller.signal.aborted) {
+      streamed?.dispose?.();
+      throw controller.signal.reason;
     }
     state.audio = decoded;
 
@@ -2398,6 +2426,7 @@ async function handleFile(file: File): Promise<'cancelled' | void> {
     scheduleWaveformDraw();
     els.transcribeBtn.disabled = false;
     setStatus(`Ready to transcribe ${formatDuration(decoded.duration)} of audio on this device.`);
+    if (streamed) startSourceWaveOverview(streamed);
   } catch (error) {
     resetAudio();
     if (controller.signal.aborted) {
@@ -4413,6 +4442,9 @@ async function installApp(): Promise<void> {
 }
 
 function resetAudio(): void {
+  stopSourceWaveOverview();
+  if (state.audio?.samples === null) state.audio.dispose?.();
+  sourceWaveComplete = false;
   if (state.objectUrl) {
     URL.revokeObjectURL(state.objectUrl);
     state.objectUrl = null;
@@ -4594,10 +4626,8 @@ async function detectSpeakers(): Promise<void> {
       ({ probs, frames } = speakerProbCache);
       els.speakersStatus.textContent = 'Reusing the speaker analysis for this audio.';
     } else {
-      const samples = audio.samples ?? await (audio as unknown as { read: (a: number, b: number) => Promise<Float32Array>; sampleCount: number })
-        .read(0, (audio as unknown as { sampleCount: number }).sampleCount);
       const work = new WorkMeter();
-      ({ probs, frames } = await speakerProbabilities(samples, {
+      ({ probs, frames } = await speakerProbabilities(audio.samples === null ? audio : audio.samples, {
         signal: controller.signal,
         onProgress: (progress) => {
           if (progress.fraction === undefined) return;
@@ -4643,9 +4673,13 @@ function renderSegments(): void {
   }
 
   els.segmentPanel.classList.remove('hidden');
-  els.segmentList.innerHTML = segments
-    .map(
-      (segment, index) => `
+  els.segmentList.innerHTML = segments.map(segmentRowMarkup).join('');
+
+  highlightSegmentAtTime();
+}
+
+function segmentRowMarkup(segment: AppState['segments'][number], index: number): string {
+  return `
         <button
           type="button"
           data-segment-index="${index}"
@@ -4658,11 +4692,7 @@ function renderSegments(): void {
             segment.text ? 'text-slate-300' : 'text-slate-400'
           }">${escapeHtml(segment.text || (segment.partial ? 'Listening…' : 'No speech'))}</span>
         </button>
-      `,
-    )
-    .join('');
-
-  highlightSegmentAtTime();
+      `;
 }
 
 function updateSegmentRow(index: number): void {
@@ -4671,7 +4701,8 @@ function updateSegmentRow(index: number): void {
   const row = els.segmentList.querySelector<HTMLElement>(`[data-segment-index="${index}"]`);
   const text = row?.querySelector<HTMLElement>('[data-segment-text]');
   if (!text) {
-    renderSegments();
+    els.segmentPanel.classList.remove('hidden');
+    els.segmentList.insertAdjacentHTML('beforeend', segmentRowMarkup(segment, index));
     return;
   }
   const label = segment.text || (segment.partial ? 'Listening…' : 'No speech');
@@ -5161,20 +5192,13 @@ async function clearAllCache(): Promise<void> {
 /* Transcription                                                              */
 /* -------------------------------------------------------------------------- */
 
-async function planAudioChunks(audio: DecodedAudio | WaveSource, signal: AbortSignal): Promise<Array<{
-  startSample: number;
-  endSample: number;
-  samples?: Float32Array;
-}>> {
+function planAudioChunks(audio: DecodedAudio, signal: AbortSignal) {
   signal.throwIfAborted();
   const seconds = currentModel().chunkSeconds ?? 30;
-  if (audio.samples) {
-    return splitAtSilence(audio.samples, TARGET_SAMPLE_RATE, seconds).map((chunk) => ({
-      ...chunk,
-      endSample: chunk.startSample + chunk.samples.length,
-    }));
-  }
-  return planWaveChunks(audio, seconds, { signal });
+  return splitAtSilence(audio.samples, TARGET_SAMPLE_RATE, seconds).map((chunk) => ({
+    ...chunk,
+    endSample: chunk.startSample + chunk.samples.length,
+  }));
 }
 
 async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' | 'empty' | 'cancelled' | 'failed' | undefined> {
@@ -5198,6 +5222,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
   state.controller = new AbortController();
   const signal = state.controller.signal;
 
+  stopSourceWaveOverview();
   setBusy('transcribing');
   transcribeJob = startJob(`Transcribing ${state.file?.name ?? 'audio'}`, 'transcribe');
   // What the job tray reports when this run ends. Each exit path sets it.
@@ -5217,9 +5242,11 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
     const loadMs = performance.now() - loadStart;
     modelReady = true;
     const runStart = performance.now();
-    const chunks = await planAudioChunks(audio, signal);
+    const wave = audio.samples === null ? audio : null;
+    const plan = audio.samples === null ? null : planAudioChunks(audio, signal);
+    const chunks = plan ?? streamWaveChunks(wave!, currentModel().chunkSeconds ?? 30, signal);
 
-    if (!chunks.length) {
+    if (plan?.length === 0 || wave?.sampleCount === 0) {
       throw new AppError('That file did not contain any audio to transcribe.', {
         code: 'NO_AUDIO',
       });
@@ -5229,41 +5256,65 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
     els.inferenceProgress.classList.remove('hidden');
     els.progressStatus.textContent = 'Transcribing on this device…';
 
-    const timeline = chunks.map((chunk) => ({
+    const segmentFor = (chunk: { startSample: number; endSample: number }) => ({
       start: chunk.startSample / TARGET_SAMPLE_RATE,
       end: chunk.endSample / TARGET_SAMPLE_RATE,
       text: '',
       partial: true,
-    }));
-    const restored = source ? resumeSegments(recoveryRun, source, settings, timeline) : [];
-    state.segments = timeline.map((segment, index) => index < restored.length
-      ? { ...restored[index], partial: false } : segment);
+    });
+    const timeline = plan?.map(segmentFor);
+    let restored = source ? resumeSegments(recoveryRun, source, settings, timeline) : [];
+    state.segments = timeline?.map((segment, index) => index < restored.length
+      ? { ...restored[index], partial: false } : segment) ?? [];
     renderSegments();
 
     let lastPartialUi = 0;
     // Segments fill in order, so the transcript is the finished segments plus
     // the one in progress. Keep the finished part instead of re-joining every
     // segment on each update (O(n²) over a long file).
-    let finishedText = restored.map((segment) => segment.text).filter(Boolean).join(' ');
-    if (restored.length) {
+    let finishedText = plan ? restored.map((segment) => segment.text).filter(Boolean).join(' ') : '';
+    if (plan && restored.length) {
       els.transcript.value = finishedText;
       updateCounts();
       updateTranscriptButtons();
-      updateInference(restored.length, chunks.length, 0, `Resumed after segment ${restored.length} of ${chunks.length}`);
+      updateInference(restored.length, plan.length, 0, `Resumed after segment ${restored.length} of ${plan.length}`);
     }
     const joinText = (head: string, tail: string): string => (head && tail ? `${head} ${tail}` : head || tail);
-    for (let index = restored.length; index < chunks.length; index += 1) {
-      if (signal.aborted) throw new DOMException('Transcription cancelled.', 'AbortError');
+    let segmentIndex = 0;
+    const peaks = wave ? state.sourcePeaks ?? new Float32Array(900) : null;
+    for await (const chunk of chunks) {
+      signal.throwIfAborted();
+      const index = segmentIndex++;
+      if (plan && index < restored.length) continue;
+      const label = `Segment ${index + 1}${plan ? ` of ${plan.length}` : ''} · ${formatDuration(chunk.startSample / TARGET_SAMPLE_RATE)}`;
+      const report = (fraction: number, message = label): void => {
+        if (wave) updateInference(chunk.startSample, wave.sampleCount, fraction, message, chunk.endSample - chunk.startSample);
+        else updateInference(index, plan!.length, fraction, message);
+      };
+      const samples = chunk.samples;
+      if (wave) {
+        if (peaks && !sourceWaveComplete) {
+          addWavePeaks(peaks, samples, chunk.startSample, wave.sampleCount);
+          publishSourcePeaks(peaks);
+        }
+        const segment = segmentFor(chunk);
+        const saved = restored[index];
+        if (saved?.start === segment.start && saved.end === segment.end) {
+          state.segments.push({ ...saved, partial: false });
+          finishedText = joinText(finishedText, saved.text);
+          els.transcript.value = finishedText;
+          updateCounts();
+          updateTranscriptButtons();
+          updateSegmentRow(index);
+          report(1, 'Resumed segment ' + (index + 1));
+          continue;
+        }
+        if (saved) restored = restored.slice(0, index);
+        state.segments.push(segment);
+        updateSegmentRow(index);
+      }
+      report(0);
 
-      const chunk = chunks[index];
-      updateInference(
-        index,
-        chunks.length,
-        0,
-        `Segment ${index + 1} of ${chunks.length} · ${formatDuration(chunk.startSample / TARGET_SAMPLE_RATE)}`,
-      );
-
-      const samples = audio.samples ? chunk.samples! : await audio.read(chunk.startSample, chunk.endSample);
       const result = await engine.transcribe(samples, {
         signal,
         onPartial: (text) => {
@@ -5281,12 +5332,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
           updateSegmentRow(index);
         },
         onProgress: (progress) => {
-          updateInference(
-            index,
-            chunks.length,
-            progress.framesTotal > 0 ? progress.framesDone / progress.framesTotal : 0,
-            `Segment ${index + 1} of ${chunks.length} · ${formatDuration(chunk.startSample / TARGET_SAMPLE_RATE)}`,
-          );
+          report(progress.framesTotal > 0 ? progress.framesDone / progress.framesTotal : 0);
         },
       });
 
@@ -5305,7 +5351,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
       }
       if (source && canCheckpoint && isRecoveryEnabled()) {
         if (!saveRecoverySegments(recoveryRun, {
-          source, settings, total: chunks.length, segments: state.segments.slice(0, index + 1),
+          source, settings, total: plan?.length ?? 0, segments: state.segments.slice(0, index + 1),
         })) warnRecoveryStorage();
       }
 
@@ -5316,8 +5362,9 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
       // The rows already exist; patch this one instead of rebuilding the list.
       updateSegmentRow(index);
       highlightSegmentAtTime();
-      updateInference(index + 1, chunks.length, 0, `Segment ${index + 1} of ${chunks.length} complete`);
+      report(1, `Segment ${index + 1}${plan ? ` of ${plan.length}` : ''} complete`);
     }
+    if (wave) sourceWaveComplete = true;
 
     const rawText = state.segments
       .map((entry) => entry.text)
@@ -5354,7 +5401,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
         runMs: performance.now() - runStart,
         audioSeconds: audio.duration,
         backend: engine.backend ?? 'wasm',
-        segments: chunks.length,
+        segments: state.segments.length,
       };
       showRunStats(lastRunStats, currentModel().name);
       persistTranscript(text);
@@ -5366,8 +5413,8 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
     if (text) {
       setStatus(
         `Done in ${elapsed.toFixed(1)} s · ${decodeSeconds.toFixed(1)} s decode · ${
-          chunks.length
-        } segment${chunks.length === 1 ? '' : 's'}. The text is fully editable.`,
+          state.segments.length
+        } segment${state.segments.length === 1 ? '' : 's'}. The text is fully editable.`,
       );
       showToast('Transcript ready.');
       jobOutcome = { message: 'Transcript ready.', ok: true };
@@ -5410,6 +5457,7 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
     els.downloadProgress.classList.add('hidden');
     els.inferenceProgress.classList.add('hidden');
     endReceiptRun();
+    if (state.audio === audio && audio.samples === null) startSourceWaveOverview(audio);
     void refreshCacheStatus();
     void refreshStorageStatus();
   }
@@ -5433,7 +5481,7 @@ async function transcribeLyrics(
     const decoded = await decodeAudioFile(file, { signal });
     onProgress(0.02, `Loading ${currentModel().name}`);
     const engine = await ensureEngine(signal);
-    const chunks = await planAudioChunks(decoded, signal);
+    const chunks = planAudioChunks(decoded, signal);
     const lines: { start: number; end: number; text: string; words?: { text: string; start: number; end: number | null }[] }[] = [];
     for (const [index, chunk] of chunks.entries()) {
       signal.throwIfAborted();
@@ -5472,11 +5520,12 @@ function updateInference(
   segmentCount: number,
   segmentFraction: number,
   label: string,
+  segmentWeight = 1,
 ): void {
   const fraction = Math.max(0, Math.min(1, segmentFraction));
   const percent = Math.max(
     0,
-    Math.min(100, ((segmentIndex + fraction) / Math.max(1, segmentCount)) * 100),
+    Math.min(100, ((segmentIndex + fraction * segmentWeight) / Math.max(1, segmentCount)) * 100),
   );
 
   if (

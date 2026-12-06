@@ -136,8 +136,9 @@ function mountInputs(core, inputs) {
   }
 }
 
-async function writeInputs(core, inputs) {
+async function writeInputs(core, inputs, requireMountedInputs) {
   if (mountInputs(core, inputs)) return true;
+  if (requireMountedInputs) throw new Error('This browser could not mount the source for bounded media decoding.');
   for (const { name, blob } of inputs) core.FS.writeFile(name, new Uint8Array(await blob.arrayBuffer()));
   return false;
 }
@@ -152,7 +153,7 @@ function cleanup(core, inputs, texts, output, mounted) {
 }
 
 async function handle(data) {
-  const { id, kind, inputs = [], texts = [], args = [], output, duration } = data;
+  const { id, kind, inputs = [], texts = [], args = [], output, duration, requireMountedInputs } = data;
   let core = null;
   let mounted = false;
   const logs = [];
@@ -182,7 +183,7 @@ async function handle(data) {
       self.postMessage({ id, type: 'progress', ratio: ratio === null ? null : Math.min(1, ratio), time: seconds });
     });
 
-    mounted = await writeInputs(core, inputs);
+    mounted = await writeInputs(core, inputs, requireMountedInputs);
     for (const { name, content } of texts) core.FS.writeFile(name, content);
 
     if (kind === 'probe') {

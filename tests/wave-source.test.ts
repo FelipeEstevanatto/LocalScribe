@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { analyzeAudio, TARGET_SAMPLE_RATE } from '../src/audio';
-import { openWaveSource, planWaveChunks, summarizeWave } from '../src/wave-source';
+import { openWaveSource, planWaveChunks, streamWaveChunks, summarizeWave } from '../src/wave-source';
 
 // Include an odd-sized metadata chunk so this exercises RIFF padding too.
 function makeWave(samples: Int16Array, rate = TARGET_SAMPLE_RATE): Blob {
@@ -92,4 +92,30 @@ test('planWaveChunks stops after the pending read when cancelled', async () => {
   };
   await expect(planWaveChunks(source, 30, { signal: controller.signal })).rejects.toHaveProperty('name', 'AbortError');
   expect(reads).toBe(1);
+});
+
+test('streaming transcription gets its first silence-aligned segment before reading the rest', async () => {
+  const samples = new Float32Array(75 * TARGET_SAMPLE_RATE).fill(0.25);
+  samples.fill(0, 28.4 * TARGET_SAMPLE_RATE, 28.6 * TARGET_SAMPLE_RATE);
+  samples.fill(0, 56.9 * TARGET_SAMPLE_RATE, 57.1 * TARGET_SAMPLE_RATE);
+  const reads: number[][] = [];
+  const source = {
+    sampleCount: samples.length,
+    async read(start: number, end: number) {
+      reads.push([start, end]);
+      return samples.slice(start, end);
+    },
+  };
+  const chunks = streamWaveChunks(source, 30, new AbortController().signal);
+  const first = (await chunks.next()).value!;
+  expect(reads).toEqual([[0, 32.5 * TARGET_SAMPLE_RATE]]);
+  expect(Math.abs(first.endSample / TARGET_SAMPLE_RATE - 28.5)).toBeLessThan(0.1);
+  let previous = first;
+  for await (const chunk of chunks) {
+    expect(chunk.startSample).toBe(previous.endSample);
+    expect(chunk.samples.length).toBe(chunk.endSample - chunk.startSample);
+    previous = chunk;
+  }
+  expect(previous.endSample).toBe(samples.length);
+  expect(reads.slice(1).every(([start], index) => start === reads[index][1])).toBe(true);
 });

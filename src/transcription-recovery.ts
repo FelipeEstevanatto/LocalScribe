@@ -89,12 +89,16 @@ export function resumeSegments(
   run: RecoveryRun,
   source: RecoveryFile,
   settings: string,
-  timeline: ReadonlyArray<Pick<ExportSegment, 'start' | 'end'>>,
+  timeline?: ReadonlyArray<Pick<ExportSegment, 'start' | 'end'>>,
 ): ExportSegment[] {
   const checkpoint = isRecoveryEnabled() ? read(run) : null;
   if (!checkpoint || !sameRecoveryFile(checkpoint.source, source)
-    || checkpoint.settings !== settings || checkpoint.total !== timeline.length
-    || !Array.isArray(checkpoint.segments) || checkpoint.segments.length > timeline.length) return [];
+    || checkpoint.settings !== settings || !Array.isArray(checkpoint.segments)) return [];
+  if (!timeline) {
+    // The streaming caller validates each saved boundary as it plans that segment.
+    return checkpoint.segments.every((segment) => segment && typeof segment.text === 'string') ? checkpoint.segments : [];
+  }
+  if (checkpoint.total !== timeline.length || checkpoint.segments.length > timeline.length) return [];
   return checkpoint.segments.every((segment, i) =>
     segment.start === timeline[i].start && segment.end === timeline[i].end && typeof segment.text === 'string',
   ) ? checkpoint.segments : [];

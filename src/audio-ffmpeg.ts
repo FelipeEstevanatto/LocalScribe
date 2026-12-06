@@ -37,6 +37,8 @@ export interface FfmpegLoadProgress {
 
 export interface RunOptions {
   signal?: AbortSignal;
+  /** Read inputs through WORKERFS so a failed mount cannot allocate the whole file. */
+  requireMountedInputs?: boolean;
   /** Expected output duration in seconds, used for an accurate percentage. */
   duration?: number;
   onProgress?: (progress: FfmpegProgress) => void;
@@ -306,7 +308,10 @@ export class AudioFfmpeg {
     const inputs = blobs.map((blob, index) => ({ name: audioInputName(index), blob }));
     try {
       const bytes = await this.send<Uint8Array<ArrayBuffer>>(
-        { kind: 'run', inputs, texts: options.texts ?? [], args, output, duration: options.duration ?? 0 },
+        {
+          kind: 'run', inputs, texts: options.texts ?? [], args, output, duration: options.duration ?? 0,
+          requireMountedInputs: options.requireMountedInputs,
+        },
         options.signal,
         options.onProgress,
       );

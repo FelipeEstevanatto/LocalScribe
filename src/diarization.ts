@@ -10,6 +10,7 @@
  */
 
 import { computeNemoLogMel } from './mel';
+import type { WaveSource } from './wave-source';
 import { getOrt } from './ort-runtime';
 import { fetchWithProgress } from './transfer';
 
@@ -267,11 +268,14 @@ export function diarizerReady(): boolean {
  * Per-speaker activity probabilities, one row of 8 every 10 ms, for 16 kHz
  * mono audio.
  */
-export async function speakerProbabilities(samples: Float32Array, options: { signal?: AbortSignal; onProgress?: (progress: DiarizationProgress) => void } = {}): Promise<{ probs: Float32Array; frames: number }> {
+export async function speakerProbabilities(samples: Float32Array | WaveSource, options: { signal?: AbortSignal; onProgress?: (progress: DiarizationProgress) => void } = {}): Promise<{ probs: Float32Array; frames: number }> {
   if (!loaded) throw new Error('Load the speaker model first.');
   const { session, ort } = loaded;
-  const mel = computeNemoLogMel(samples, { layout: 'time-first', normalize: false });
-  const melFrames = mel.validFrames;
+  const mel = samples instanceof Float32Array
+    ? computeNemoLogMel(samples, { layout: 'time-first', normalize: false })
+    : null;
+  const hop = 160;
+  const melFrames = samples instanceof Float32Array ? mel!.validFrames : Math.floor(samples.sampleCount / hop);
   const embedFrames = Math.ceil(melFrames / SUBSAMPLING);
   const cache = new SpeakerCache();
   const out = new Float32Array(melFrames * NUM_SPEAKERS);
@@ -283,7 +287,17 @@ export async function speakerProbabilities(samples: Float32Array, options: { sig
     const chunkFrames = end - start;
     const melFrom = start * SUBSAMPLING;
     const melTo = Math.min(Math.min(end + CHUNK_RIGHT_CONTEXT, embedFrames) * SUBSAMPLING, melFrames);
-    const features = mel.data.subarray(melFrom * 128, melTo * 128);
+    let features: Float32Array;
+    if (samples instanceof Float32Array) {
+      features = mel!.data.subarray(melFrom * 128, melTo * 128);
+    } else {
+      // Two hops of context preserve the FFT window and pre-emphasis at each seam.
+      const from = Math.max(0, melFrom - 2);
+      const to = Math.min(samples.sampleCount, (melTo + 2) * hop);
+      const pcm = await samples.read(from * hop, to, options.signal);
+      const window = computeNemoLogMel(pcm, { layout: 'time-first', normalize: false });
+      features = window.data.subarray((melFrom - from) * 128, (melTo - from) * 128);
+    }
     const featureFrames = melTo - melFrom;
     const cached = cache.cached();
     const maskLength = cached.length + Math.ceil(featureFrames / SUBSAMPLING);
