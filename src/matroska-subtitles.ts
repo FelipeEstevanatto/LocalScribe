@@ -131,34 +131,49 @@ function seekPosition(bytes: Uint8Array, id: number): number | null {
   return null;
 }
 
-async function findSegmentElement(file: Blob, id: number): Promise<Element | null> {
+function matroskaReader(file: Blob, windowSize = HEADER_WINDOW) {
   let windowOffset = -1;
   let bytes: Uint8Array = new Uint8Array();
-  const readElement = async (at: number, end: number) => {
-    if (at >= end) return null;
-    if (at < windowOffset || at + 12 > windowOffset + bytes.length) {
+  const read = async (at: number, length: number) => {
+    if (at < windowOffset || at + length > windowOffset + bytes.length) {
       windowOffset = at;
-      bytes = new Uint8Array(await file.slice(at, Math.min(end, at + HEADER_WINDOW)).arrayBuffer());
+      bytes = new Uint8Array(await file.slice(at, at + Math.max(windowSize, length)).arrayBuffer());
     }
-    return elementAt(bytes, at - windowOffset, end, windowOffset);
+    return bytes.subarray(at - windowOffset, at - windowOffset + length);
   };
-  const header = await readElement(0, file.size);
+  return {
+    read,
+    async element(at: number, end: number) {
+      if (at >= end) return null;
+      return elementAt(await read(at, Math.min(12, end - at)), 0, end, at);
+    },
+  };
+}
+
+async function readSegment(file: Blob, reader: ReturnType<typeof matroskaReader>): Promise<Element | null> {
+  const header = await reader.element(0, file.size);
   if (header?.id !== EBML || header.unknownSize) return null;
-  let segment = await readElement(header.end, file.size);
+  let segment = await reader.element(header.end, file.size);
   while (segment && (segment.id === 0xec || segment.id === 0xbf) && !segment.unknownSize) {
-    segment = await readElement(segment.end, file.size);
+    segment = await reader.element(segment.end, file.size);
   }
+  return segment?.id === SEGMENT ? segment : null;
+}
+
+async function findSegmentElement(file: Blob, id: number): Promise<Element | null> {
+  const reader = matroskaReader(file);
+  const segment = await readSegment(file, reader);
   if (segment?.id !== SEGMENT) return null;
   let position = segment.start;
   for (let i = 0; i < 128; i += 1) {
-    const element = await readElement(position, segment.end);
+    const element = await reader.element(position, segment.end);
     if (!element || element.unknownSize) return null;
     if (element.id === id) return element;
     if (element.id === SEEK_HEAD && element.end - element.start <= HEADER_WINDOW) {
       try {
         const indexed = seekPosition(new Uint8Array(await file.slice(element.start, element.end).arrayBuffer()), id);
         if (indexed !== null) {
-          const target = await readElement(segment.start + indexed, segment.end);
+          const target = await reader.element(segment.start + indexed, segment.end);
           if (target?.id === id && !target.unknownSize) return target;
         }
       } catch {
@@ -168,6 +183,139 @@ async function findSegmentElement(file: Blob, id: number): Promise<Element | nul
     position = element.end;
   }
   return null;
+}
+
+const INFO = 0x1549a966;
+const CLUSTER = 0x1f43b675;
+const MAX_PGS_PACKET = 16 * 1024 * 1024;
+
+async function inflatePgs(packet: Blob): Promise<ArrayBuffer> {
+  const reader = packet.stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return new Blob(chunks).arrayBuffer();
+      size += value.byteLength;
+      if (size > MAX_PGS_PACKET) throw new Error('Oversized PGS block.');
+      chunks.push(new Uint8Array(value));
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+function pgsTrack(bytes: Uint8Array, ordinal: number): { number: number; compressed: boolean } | null {
+  let subtitle = 0;
+  for (const entry of children(bytes, 0, bytes.length)) {
+    if (entry.id !== TRACK_ENTRY) continue;
+    const fields = [...children(bytes, entry.start, entry.end)];
+    const value = (id: number) => {
+      const field = fields.find((candidate) => candidate.id === id);
+      return field && bytes.subarray(field.start, field.end);
+    };
+    if (uint(value(0x83) ?? new Uint8Array()) !== 17 || subtitle++ !== ordinal) continue;
+    const codec = new TextDecoder().decode(value(0x86)).replace(/\0+$/, '');
+    const trackNumber = value(0xd7);
+    if (codec !== 'S_HDMV/PGS' || !trackNumber) return null;
+    const encodings = value(0x6d80);
+    if (encodings) {
+      const [encoding, extra] = children(encodings, 0, encodings.length);
+      if (encoding?.id !== 0x6240 || extra) return null;
+      let compression = false;
+      for (const field of children(encodings, encoding.start, encoding.end)) {
+        const content = encodings.subarray(field.start, field.end);
+        if (field.id === 0x5035 || (field.id === 0x5033 && uint(content)) ||
+            (field.id === 0x5032 && uint(content) !== 1)) return null;
+        if (field.id !== 0x5034) continue;
+        compression = true;
+        for (const option of children(encodings, field.start, field.end)) {
+          if (option.id === 0x4254 && uint(encodings.subarray(option.start, option.end)) !== 0) return null;
+        }
+      }
+      if (!compression) return null;
+    }
+    return { number: uint(trackNumber), compressed: Boolean(encodings) };
+  }
+  return null;
+}
+
+/** Read only Matroska block headers and the requested PGS payloads, skipping video and audio data. */
+export async function readMatroskaPgs(
+  file: Blob, ordinal: number, signal: AbortSignal,
+): Promise<{ data: Blob; ends: Map<number, number> } | null> {
+  const reader = matroskaReader(file, 16 * 1024);
+  const segment = await readSegment(file, reader);
+  if (!segment) return null;
+  const tracks = await findSegmentElement(file, TRACKS);
+  if (!tracks || tracks.end - tracks.start > MAX_TRACKS_BYTES) return null;
+  const track = pgsTrack(await reader.read(tracks.start, tracks.end - tracks.start), ordinal);
+  if (!track) return null;
+  const info = await findSegmentElement(file, INFO);
+  let scale = 1_000_000;
+  if (info && info.end - info.start <= HEADER_WINDOW) {
+    const bytes = await reader.read(info.start, info.end - info.start);
+    for (const field of children(bytes, 0, bytes.length)) {
+      if (field.id === 0x2ad7b1) scale = uint(bytes.subarray(field.start, field.end));
+    }
+  }
+  const parts: BlobPart[] = [];
+  const ends = new Map<number, number>();
+  const copyBlock = async (block: Element, clusterTime: number, duration: number) => {
+    const header = await reader.read(block.start, Math.min(11, block.end - block.start));
+    const number = readVint(header, 0, false);
+    if (!number || number.value !== track.number) return;
+    if (number.width + 3 > header.length || header[number.width + 2] & 6) throw new Error('Unsupported PGS block layout.');
+    const relative = new DataView(header.buffer, header.byteOffset, header.byteLength).getInt16(number.width);
+    const timestamp = Math.max(0, Math.round((clusterTime + relative) * scale * 9 / 100_000));
+    const start = block.start + number.width + 3;
+    if (block.end - start > MAX_PGS_PACKET) throw new Error('Oversized PGS block.');
+    const packet = file.slice(start, block.end);
+    const bytes = new Uint8Array(track.compressed ? await inflatePgs(packet) : await packet.arrayBuffer());
+    for (let i = 0; i < bytes.length;) {
+      if (i + 3 > bytes.length) throw new Error('Truncated Matroska PGS segment.');
+      const end = i + 3 + bytes[i + 1] * 256 + bytes[i + 2];
+      if (end > bytes.length) throw new Error('Truncated Matroska PGS segment.');
+      const sup = new Uint8Array(10);
+      const view = new DataView(sup.buffer);
+      view.setUint16(0, 0x5047);
+      view.setUint32(2, timestamp);
+      view.setUint32(6, timestamp);
+      if (bytes[i] === 0x16 && duration > 0) ends.set(timestamp, timestamp / 90_000 + duration * scale / 1e9);
+      parts.push(sup, bytes.subarray(i, end));
+      i = end;
+    }
+  };
+  for (let position = segment.start; position < segment.end;) {
+    signal.throwIfAborted();
+    const cluster = await reader.element(position, segment.end);
+    if (!cluster || cluster.unknownSize) return null;
+    position = cluster.end;
+    if (cluster.id !== CLUSTER) continue;
+    let timestamp = 0;
+    for (let offset = cluster.start; offset < cluster.end;) {
+      signal.throwIfAborted();
+      const field = await reader.element(offset, cluster.end);
+      if (!field || field.unknownSize) return null;
+      offset = field.end;
+      if (field.id === 0xe7) timestamp = uint(await reader.read(field.start, field.end - field.start));
+      else if (field.id === 0xa3) await copyBlock(field, timestamp, 0);
+      else if (field.id === 0xa0) {
+        let block: Element | undefined;
+        let duration = 0;
+        for (let child = field.start; child < field.end;) {
+          const item = await reader.element(child, field.end);
+          if (!item || item.unknownSize) return null;
+          child = item.end;
+          if (item.id === 0xa1) block = item;
+          else if (item.id === 0x9b) duration = uint(await reader.read(item.start, item.end - item.start));
+        }
+        if (block) await copyBlock(block, timestamp, duration);
+      }
+    }
+  }
+  return parts.length ? { data: new Blob(parts, { type: 'application/x-pgs' }), ends } : null;
 }
 
 /** Read only header metadata. Null leaves discovery to the FFmpeg probe. */

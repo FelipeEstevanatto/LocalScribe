@@ -50,6 +50,7 @@ import {
   type TextObjectStyle,
 } from './captions';
 import { drawGraphics, preloadGraphicImages, type GraphicClip } from './video-graphics';
+import { drawPgsImages, loadPgsImages, writePgsTrack } from './pgs-subtitles';
 import { overlayTransitionOpacity } from './video-overlays';
 import {
   bitrateForSize,
@@ -790,13 +791,17 @@ async function exportWithWebCodecs(
       ? dynamicZoomTimingFor(clip, segment.start - timelineStarts[segment.index])
       : { offset: 0, duration: length };
     const overlay = burn || ass.length || hasGraphics
-      ? (ctx: OffscreenCanvasRenderingContext2D, time: number) => {
+      ? async (ctx: OffscreenCanvasRenderingContext2D, time: number) => {
         const at = segment.start + time;
         drawGraphics(ctx, size.width, size.height, graphics, at);
         if (burn) {
           for (const cue of burn) {
             if (at < cue.start) break;
             if (at >= cue.end) continue;
+            if (cue.pgs) {
+              drawPgsImages(ctx, cue.pgs.frame, await loadPgsImages(cue.pgs), size.width, size.height);
+              continue;
+            }
             drawCaption(
               ctx,
               cue.text,
@@ -1141,20 +1146,25 @@ export async function exportAudioOnly(
 
 /** FFmpeg-only path for containers WebCodecs cannot read. */
 async function exportWithFfmpeg(job: ExportJob, soundtrack: Blob | null): Promise<{ blob: Blob; copied: boolean }> {
-  if (job.captions?.mode === 'burn') {
+  const burn = job.captions?.mode === 'burn' ? job.captions.cues : [];
+  const pgsCues = burn.flatMap((cue) => cue.pgs ? [{ start: cue.start, end: cue.end, pgs: cue.pgs }] : []);
+  if (job.captions?.mode === 'burn' && (!pgsCues.length || pgsCues.length !== burn.length)) {
     throw new Error('Burned-in captions need WebCodecs, which cannot read one of these files. Use soft captions or convert the clip to MP4 first.');
   }
   if (job.graphics?.length) {
     throw new Error('Shape overlays need WebCodecs, which cannot read one of these files. Convert the clip to MP4 first.');
   }
   const ffmpeg = sharedFfmpeg();
+  const pgs = pgsCues.length ? writePgsTrack(pgsCues) : undefined;
   const plan = buildVideoPlan(job.videos, job.settings, {
     audioCount: job.audios.length,
     soundtrack: Boolean(soundtrack),
     srt: job.captions?.mode === 'soft' && job.captions.cues.length ? toSrt(job.captions.cues) : null,
+    pgs,
   });
   const inputs: Blob[] = [...job.videos.map((clip) => clip.blob), ...job.audios.map((clip) => clip.blob)];
   if (soundtrack) inputs.push(soundtrack);
+  if (pgs) inputs.push(pgs.blob);
   const label = plan.copiesVideo ? 'Joining video (copied)' : 'Encoding video';
   const blob = await ffmpeg.run(inputs, plan.args, plan.output, plan.mime, {
     signal: job.signal,

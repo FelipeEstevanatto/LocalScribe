@@ -160,6 +160,8 @@ export interface Cue {
   start: number;
   end: number;
   text: string;
+  /** Original bitmap subtitle, with timeline timing carried by the enclosing cue. */
+  pgs?: import('./pgs-subtitles').PgsCaption;
   style?: TextObjectStyle;
   transition?: OverlayTransition;
   /** Video track row for standalone title cues; subtitles stay in the caption lane. */
@@ -195,7 +197,7 @@ export function shiftCues(cues: readonly Cue[], offset: number): Cue[] {
     .filter((cue) => cue.end + offset > 0)
     .map((cue) => {
       const start = Math.max(0, cue.start + offset);
-      const end = Math.max(start + 0.05, cue.end + offset);
+      const end = Math.max(start + (cue.pgs ? 0 : 0.05), cue.end + offset);
       return { ...cue, start, end };
     })
     .sort((a, b) => a.start - b.start);

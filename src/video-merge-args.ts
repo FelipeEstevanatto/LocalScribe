@@ -685,10 +685,29 @@ export function buildAudioMixPlan(
 }
 
 /** FFmpeg plan for free-positioned clips, gaps, and overlapping track rows. */
+interface VideoPlanExtras {
+  audioCount: number;
+  soundtrack: boolean;
+  srt?: string | null;
+  pgs?: { width: number; height: number };
+}
+
+function appendPgsOverlay(
+  args: string[], graph: string[], extras: VideoPlanExtras, videoCount: number, input: number, videoMap: string,
+  size: { width: number; height: number },
+): string {
+  if (!extras.pgs) return videoMap;
+  const file = audioInputName(videoCount + extras.audioCount + Number(extras.soundtrack));
+  args.push('-f', 'sup', '-canvas_size', `${extras.pgs.width}x${extras.pgs.height}`, '-i', file);
+  graph.push(`[${input}:s:0]scale=${size.width}:${size.height},format=rgba[pgs]`);
+  graph.push(`${videoMap}[pgs]overlay=eof_action=pass[vsub]`);
+  return '[vsub]';
+}
+
 function buildSegmentedVideoPlan(
   videos: readonly MergeVideo[],
   settings: MergeSettings,
-  extras: { audioCount: number; soundtrack: boolean; srt?: string | null },
+  extras: VideoPlanExtras,
 ): Plan & { copiesVideo: boolean } {
   const total = totalLength(videos);
   const starts = videoStarts(videos);
@@ -790,9 +809,11 @@ function buildSegmentedVideoPlan(
     texts.push({ name: 'captions.srt', content: extras.srt });
     args.push('-i', 'captions.srt');
     subtitleMap = `${nextInput}:s:0`;
+    nextInput += 1;
   }
 
-  args.push('-filter_complex', graph.join(';'), '-map', '[vout]');
+  const videoMap = appendPgsOverlay(args, graph, extras, videos.length, nextInput, '[vout]', { width, height });
+  args.push('-filter_complex', graph.join(';'), '-map', videoMap);
   if (audioMap) args.push('-map', audioMap);
   if (subtitleMap) args.push('-map', subtitleMap);
   if (settings.format === 'webm') {
@@ -832,7 +853,7 @@ function buildSegmentedVideoPlan(
 export function buildVideoPlan(
   videos: readonly MergeVideo[],
   settings: MergeSettings,
-  extras: { audioCount: number; soundtrack: boolean; srt?: string | null },
+  extras: VideoPlanExtras,
 ): Plan & { copiesVideo: boolean } {
   if (!videos.length) throw new Error('Add a video first.');
   if (videos.some((clip) => clip.effects?.speedPoints?.length) ||
@@ -840,13 +861,19 @@ export function buildVideoPlan(
     return buildSegmentedVideoPlan(videos, settings, extras);
   }
   const total = totalLength(videos);
-  const copy = canCopyVideo(videos, settings.format, settings);
+  const copy = !extras.pgs && canCopyVideo(videos, settings.format, settings);
   const output = `output.${settings.format}`;
   const args: string[] = [];
   const texts: Plan['texts'] = [];
   const graph: string[] = [];
   let videoMap: string;
   let nextInput: number;
+  const first = videos.find((clip) => !clip.image)?.probe ?? videos[0].probe;
+  const { width, height, fit } = targetSize(settings.preset ?? 'source', first, settings.maxShortEdge, {
+    width: settings.customWidth,
+    height: settings.customHeight,
+  });
+  const fps = planFrameRate(settings, first.fps);
 
   if (copy) {
     // The concat demuxer joins identical streams without re-encoding; trims
@@ -864,12 +891,6 @@ export function buildVideoPlan(
     videoMap = '0:v:0';
     nextInput = 1;
   } else {
-    const first = videos.find((clip) => !clip.image)?.probe ?? videos[0].probe;
-    const { width, height, fit } = targetSize(settings.preset ?? 'source', first, settings.maxShortEdge, {
-      width: settings.customWidth,
-      height: settings.customHeight,
-    });
-    const fps = planFrameRate(settings, first.fps);
     const fitFilter = fit === 'cover'
       ? `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`
       : `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`;
@@ -927,6 +948,7 @@ export function buildVideoPlan(
     nextInput += 1;
   }
 
+  videoMap = appendPgsOverlay(args, graph, extras, videos.length, nextInput, videoMap, { width, height });
   if (graph.length) args.push('-filter_complex', graph.join(';'));
   args.push('-map', videoMap);
   if (audioMap) args.push('-map', audioMap);

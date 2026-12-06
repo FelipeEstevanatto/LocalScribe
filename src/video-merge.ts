@@ -55,7 +55,8 @@ import { renderAssInspector } from './video-ass-inspector';
 import type { createAssSurface } from './video-ass-renderer';
 import type { ExportJob } from './video-export';
 import { readMatroskaSubtitleTracks } from './matroska-subtitles';
-import { isTextSubtitle, mapEmbeddedCaptions, prepareSourceAudio, readEmbeddedCaptions, supportsOriginalSubtitleStyle, type EmbeddedCaptions, type EmbeddedTimelineCue } from './video-source-media';
+import { isPgsSubtitle, mapEmbeddedCaptions, prepareSourceAudio, readEmbeddedCaptions, supportsEmbeddedSubtitle, supportsOriginalSubtitleStyle, type EmbeddedCaptions, type EmbeddedTimelineCue } from './video-source-media';
+import { drawPgsImages, loadPgsImages, type PgsFrame } from './pgs-subtitles';
 
 type PreviewCompositor = GlPreview | WebGpuPreview;
 import { formatBytes, TransferMeter, WorkMeter } from './transfer';
@@ -2572,6 +2573,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     shiftedCuesAt = now;
     return shiftedCuesCache;
   }
+  const hasPgsCues = (): boolean => shiftedCues().some((cue) => Boolean(cue.pgs));
+
   function overlayCues(): Cue[] {
     if (overlayCuesCache) return overlayCuesCache;
     const captions = captionTrackState.hidden ? [] : shiftedCues();
@@ -3261,6 +3264,17 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         proxyPaths.set(asset.key, { path, width: asset.proxy.width, height: asset.proxy.height, compatibility: asset.proxy.compatibility });
         files.set(path, asset.proxy.blob);
       }
+      const subtitlePaths = new Map<Blob, string>();
+      const archiveCaptions = (captions: EmbeddedCaptions | undefined) => {
+        if (!captions?.pgs) return captions;
+        const { data, frames } = captions.pgs;
+        const path = subtitlePaths.get(data) ?? 'subtitles/' + (subtitlePaths.size + 1) + '.sup';
+        if (!subtitlePaths.has(data)) {
+          subtitlePaths.set(data, path);
+          files.set(path, data);
+        }
+        return { ...captions, pgs: { path, frames } };
+      };
       const portable = {
         format: 'localscribe-video-project',
         version: 2,
@@ -3273,6 +3287,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
             ...clip,
             file: fileMeta(clip.file, mediaPaths.get(mediaKey(clip.file)) ?? ''),
             proxy: proxyPaths.get(mediaKey(clip.file)) ?? null,
+            embeddedCaptions: archiveCaptions(clip.embeddedCaptions),
             peaks: null,
             strip: null,
           })),
@@ -3355,11 +3370,26 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         graphics: portable.state.graphics ?? [],
         cameraCuts: portable.state.cameraCuts ?? [],
         videos: portable.state.videos.map((raw) => {
-          const clip = raw as unknown as Snapshot['videos'][number] & { file: PortableFile; proxy: PortableProxy | null };
+          const clip = raw as unknown as Omit<Snapshot['videos'][number], 'file' | 'proxy' | 'embeddedCaptions'> & {
+            file: PortableFile;
+            proxy: PortableProxy | null;
+            embeddedCaptions?: Omit<EmbeddedCaptions, 'pgs'> & { pgs?: { path: string; frames: PgsFrame[] } };
+          };
+          const portableCaptions = clip.embeddedCaptions;
+          let embeddedCaptions: EmbeddedCaptions | undefined;
+          if (portableCaptions) {
+            const { pgs, ...captions } = portableCaptions;
+            if (pgs) {
+              const data = blobs.get(pgs.path);
+              if (!data) throw new Error('The archive is missing ' + pgs.path + '.');
+              embeddedCaptions = { ...captions, pgs: { data, frames: pgs.frames } };
+            } else embeddedCaptions = captions;
+          }
           return {
             ...clip,
             file: fileFrom(clip.file),
             proxy: proxyFrom(clip.proxy),
+            embeddedCaptions,
             transform: clipTransform(clip.transform),
             effects: normalizeEffects(clip.effects),
             animation: normalizeAnimation(clip.animation),
@@ -6205,6 +6235,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       const activateCue = (): void => {
         if (captionTrackState.locked) {
           lockedNotice();
+          return;
+        }
+        if (cue.pgs) {
+          seek(cue.start);
           return;
         }
         selected = null;
@@ -12421,13 +12455,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     picker.setAttribute('aria-label', 'Embedded subtitle track');
     picker.disabled = Boolean(task) || captionTrackState.locked;
     const preferred = streams.find((stream) => stream.index === clip.embeddedCaptions?.stream.index) ??
-      streams.find((stream) => stream.default && isTextSubtitle(stream)) ?? streams.find(isTextSubtitle);
+      streams.find((stream) => stream.default && supportsEmbeddedSubtitle(stream)) ?? streams.find(supportsEmbeddedSubtitle);
     for (const stream of streams) {
       const duplicate = streams.some((other) => other !== stream && other.title === stream.title);
       const name = stream.title && !duplicate ? stream.title : `Track ${stream.index + 1}${stream.title ? ` · ${stream.title}` : ''}`;
       const language = stream.language?.toUpperCase() || 'UND';
       const option = new Option(`${language} · ${name}`, String(stream.index));
-      option.disabled = !isTextSubtitle(stream);
+      option.disabled = !supportsEmbeddedSubtitle(stream);
       if (option.disabled) option.textContent += ' (unsupported)';
       picker.add(option);
     }
@@ -12455,7 +12489,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       metadata.replaceChildren();
       if (stream) {
         for (const value of [
-          stream.codec.toUpperCase(),
+          isPgsSubtitle(stream) ? 'PGS bitmap' : stream.codec.toUpperCase(),
           stream.default ? 'Default' : null, stream.forced ? 'Forced' : null,
         ]) {
           if (!value) continue;
@@ -12480,16 +12514,16 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     } else {
       actions.append(button('Import subtitle track', () => {
         const stream = streams.find((entry) => String(entry.index) === picker.value);
-        if (!stream || !isTextSubtitle(stream)) return;
+        if (!stream || !supportsEmbeddedSubtitle(stream)) return;
         const name = stream.title || `track ${stream.index + 1}`;
         const preserveStyle = styleToggle.checked && supportsOriginalSubtitleStyle(stream);
         void runSubtitleTask(file, `Importing ${name}…`, async (engine, signal) => {
-          const captions = await readEmbeddedCaptions(engine, file, stream, signal, preserveStyle);
+          const captions = await readEmbeddedCaptions(engine, file, stream, signal, preserveStyle, clip.duration);
           signal.throwIfAborted();
           if (captionTrackState.locked || !videos.includes(clip) || clip.file !== file) return '';
           clip.embeddedCaptions = captions;
           captionSource.value = 'embedded';
-          if (preserveStyle) {
+          if (preserveStyle || captions.pgs) {
             captionMode.value = 'burn';
             captionPreset = 'default';
           }
@@ -14648,12 +14682,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     captionLaneKey = '';
     const list = cues();
     const none = captionSource.value === 'none';
+    const pgs = list.some((cue) => Boolean(cue.pgs));
+    if (pgs) captionMode.value = 'burn';
     const burn = captionMode.value === 'burn';
-    captionMode.disabled = none;
+    captionMode.disabled = none || pgs;
     captionOffsetInput.disabled = none;
-    captionPosition.disabled = none || !burn;
-    captionSize.disabled = none || !burn;
-    captionDownload.disabled = !list.length;
+    captionPosition.disabled = none || !burn || pgs;
+    captionSize.disabled = none || !burn || pgs;
+    captionDownload.disabled = !list.some((cue) => !cue.pgs);
     if (captionSource.value === 'transcript') {
       captionStatus.textContent = list.length
         ? `${list.length} cues from the current transcript.`
@@ -14663,9 +14699,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         ? `${list.length} cues${captionFileName ? ` from ${captionFileName}` : ''}.`
         : 'No caption file loaded yet.';
     } else if (captionSource.value === 'embedded') {
-      captionStatus.textContent = list.length
-        ? `${list.length} cues from embedded subtitle tracks.`
-        : 'Select a video clip and import an embedded track from its File inspector.';
+      captionStatus.textContent = pgs
+        ? 'PGS subtitles keep their original images and burn into the export.'
+        : list.length
+          ? `${list.length} cues from embedded subtitle tracks.`
+          : 'Select a video clip and import an embedded track from its File inspector.';
     } else {
       captionStatus.textContent = '';
     }
@@ -14732,7 +14770,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   captionPosition.addEventListener('change', () => { positionPlayhead(); commit(); });
   captionSize.addEventListener('change', () => { positionPlayhead(); commit(); });
   captionDownload.addEventListener('click', () => {
-    const list = shiftedCues();
+    const list = shiftedCues().filter((cue) => !cue.pgs);
     if (!list.length) return;
     options.download(new Blob([toSrt(list)], { type: 'application/x-subrip' }), 'captions.srt');
   });
@@ -15645,12 +15683,50 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     return !assPreview.failed;
   }
 
+  let pgsPreview: HTMLCanvasElement | undefined;
+  let pgsPreviewFrame: PgsFrame | undefined;
+  let pgsPreviewRequest = 0;
+
+  function updatePgsPreview(active: Cue[], width: number, height: number): void {
+    const caption = active.find((cue) => cue.pgs)?.pgs;
+    if (!caption || width < 20 || height < 20) {
+      if (pgsPreview) pgsPreview.hidden = true;
+      pgsPreviewFrame = undefined;
+      pgsPreviewRequest += 1;
+      return;
+    }
+    const canvas = pgsPreview ??= document.createElement('canvas');
+    if (!canvas.isConnected) {
+      canvas.className = 'video-ass-subtitles video-pgs-subtitles';
+      canvas.setAttribute('aria-hidden', 'true');
+      stage.append(canvas);
+    }
+    const pixelWidth = Math.round(width * Math.min(2, window.devicePixelRatio || 1));
+    const pixelHeight = Math.round(height * Math.min(2, window.devicePixelRatio || 1));
+    if (pgsPreviewFrame === caption.frame && canvas.width === pixelWidth && canvas.height === pixelHeight) return;
+    pgsPreviewFrame = caption.frame;
+    canvas.hidden = true;
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    const request = ++pgsPreviewRequest;
+    void loadPgsImages(caption).then((images) => {
+      if (pgsPreviewRequest !== request) return;
+      const context = canvas.getContext('2d');
+      if (!context) return;
+      drawPgsImages(context, caption.frame, images, pixelWidth, pixelHeight);
+      canvas.hidden = false;
+    }).catch((error) => {
+      if (pgsPreviewRequest === request) status.textContent = 'Could not display PGS subtitles. ' + errorMessage(error);
+    });
+  }
+
   function renderTextLayer(): void {
     const stageWidth = previewStageWidth();
     const stageHeight = previewStageHeight();
     const ass = updateAssPreview(stageWidth, stageHeight);
-    const active = styledOverlayCues().filter((cue) =>
-      time >= cue.start && time < cue.end && !(ass && (cue as Partial<EmbeddedTimelineCue>).assStyled));
+    const visible = styledOverlayCues().filter((cue) => time >= cue.start && time < cue.end);
+    updatePgsPreview(visible, stageWidth, stageHeight);
+    const active = visible.filter((cue) => !cue.pgs && !(ass && (cue as Partial<EmbeddedTimelineCue>).assStyled));
     const key = active.map((cue) => {
       const style = cue.style ?? subtitleBaseStyle();
       const titleIndex = titles.indexOf(cue);
@@ -18717,7 +18793,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function jobCaptions(): ExportJob['captions'] {
     const list = styledOverlayCues();
-    const mode = titles.length || captionMode.value === 'burn' ? 'burn' : 'soft';
+    const mode = titles.length || captionMode.value === 'burn' || list.some((cue) => cue.pgs) ? 'burn' : 'soft';
     const ass = mode === 'burn' ? styledAssSegments() : [];
     if (!list.length && !ass.length) return null;
     return {
@@ -19427,11 +19503,12 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     captionFile.disabled = captionsBlocked;
     const none = captionSource.value === 'none';
     const burnMode = captionMode.value === 'burn';
-    captionMode.disabled = captionsBlocked || none;
+    const pgs = hasPgsCues();
+    captionMode.disabled = captionsBlocked || none || pgs;
     captionOffsetInput.disabled = captionsBlocked || none;
-    captionPosition.disabled = captionsBlocked || none || !burnMode;
-    captionSize.disabled = captionsBlocked || none || !burnMode;
-    captionDownload.disabled = blocked || !shiftedCues().length;
+    captionPosition.disabled = captionsBlocked || none || !burnMode || pgs;
+    captionSize.disabled = captionsBlocked || none || !burnMode || pgs;
+    captionDownload.disabled = blocked || !shiftedCues().some((cue) => !cue.pgs);
 
     updatePreviewFrame();
     updateHistoryButtons();

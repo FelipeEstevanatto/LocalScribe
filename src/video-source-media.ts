@@ -2,11 +2,14 @@ import type { AudioFfmpeg, SubtitleStreamInfo } from './audio-ffmpeg';
 import { parseCaptions, type Cue } from './captions';
 import { readAssCues, type AssCue } from './ass-subtitles';
 import { clipPlaybackTime, type MergeVideo } from './video-merge-args';
+import { readPgsFrames, type PgsFrame } from './pgs-subtitles';
+import { readMatroskaPgs } from './matroska-subtitles';
 
 export interface EmbeddedCaptions {
   stream: SubtitleStreamInfo;
   cues: AssCue[];
   assScript?: string;
+  pgs?: { data: Blob; frames: PgsFrame[] };
 }
 
 export interface EmbeddedTimelineCue extends Cue {
@@ -32,6 +35,9 @@ export function mapEmbeddedCaptions(
       embeddedClipId: clip.id,
       embeddedCueIndex: index,
       ...(clip.embeddedCaptions?.assScript ? { assStyled: true } : {}),
+      ...(clip.embeddedCaptions?.pgs ? { pgs: {
+        data: clip.embeddedCaptions.pgs.data, frame: clip.embeddedCaptions.pgs.frames[index],
+      } } : {}),
     }] : [];
   });
 }
@@ -44,9 +50,33 @@ export function supportsOriginalSubtitleStyle(stream: SubtitleStreamInfo): boole
   return stream.codec === 'ass' || stream.codec === 'ssa';
 }
 
+export function isPgsSubtitle(stream: SubtitleStreamInfo): boolean {
+  return stream.codec === 'hdmv_pgs_subtitle';
+}
+
+export function supportsEmbeddedSubtitle(stream: SubtitleStreamInfo): boolean {
+  return isTextSubtitle(stream) || isPgsSubtitle(stream);
+}
+
 export async function readEmbeddedCaptions(
-  ffmpeg: AudioFfmpeg, file: File, stream: SubtitleStreamInfo, signal: AbortSignal, preserveStyle = false,
+  ffmpeg: AudioFfmpeg, file: File, stream: SubtitleStreamInfo, signal: AbortSignal, preserveStyle = false, duration = 0,
 ): Promise<EmbeddedCaptions> {
+  if (isPgsSubtitle(stream)) {
+    const native = await readMatroskaPgs(file, stream.index, signal).catch(() => null);
+    signal.throwIfAborted();
+    const data = native?.data ?? await ffmpeg.run(file, [
+      '-copyts', '-start_at_zero', '-i', 'input.media', '-map', '0:s:' + stream.index,
+      '-c:s', 'copy', '-f', 'sup', 'captions.sup',
+    ], 'captions.sup', 'application/x-pgs', { signal, duration });
+    signal.throwIfAborted();
+    const frames = readPgsFrames(await data.arrayBuffer(), duration, native?.ends);
+    if (!frames.length) throw new Error('This PGS subtitle track has no readable images.');
+    return {
+      stream,
+      cues: frames.map(({ start, end }) => ({ start, end, text: 'PGS subtitle' })),
+      pgs: { data, frames },
+    };
+  }
   if (!isTextSubtitle(stream)) throw new Error('This subtitle stream contains images or uses an unsupported text format.');
   if (preserveStyle && supportsOriginalSubtitleStyle(stream)) {
     const blob = await ffmpeg.run(file, [
