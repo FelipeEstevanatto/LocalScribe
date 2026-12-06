@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "bench:mel": "bun bench/mel.ts",
     "bench:video": "bun bench/video.mjs",
+    "bench:mkv": "bun bench/mkv-playback.mjs",
     "bench:media": "bun bench/media-gaps.mjs",
     "bench:seo": "bun bench/seo-audit.mjs",
     "bench:load": "bun bench/load.mjs",

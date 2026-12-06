@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { writePgsTrack } from '../src/pgs-subtitles';
+import { installPreviewMeter } from '../bench/preview-meter.mjs';
 
 const base = (process.env.SMOKE_URL ?? 'http://127.0.0.1:4174/').replace(/\/?$/, '/');
 const directory = await mkdtemp(join(tmpdir(), 'localscribe-mkv-'));
@@ -36,6 +37,20 @@ try {
 
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1480, height: 1000 } });
+  await installPreviewMeter(page);
+  await page.addInitScript(() => {
+    const NativeWorker = Worker;
+    window.Worker = class extends NativeWorker {
+      postMessage(request, ...rest) {
+        if (request?.diskOutput) {
+          this.addEventListener('message', ({ data }) => {
+            if (data.type === 'disk-done' && data.id === request.id) window.diskExportBytes = data.size;
+          });
+        }
+        return super.postMessage(request, ...rest);
+      }
+    };
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(base + 'video-editor/?ui=en', { timeout: 60_000 });
@@ -68,8 +83,40 @@ try {
     const pixel = context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height * 0.8), 1, 1).data;
     return pixel[0] > 240 && pixel[3] > 240;
   });
+  await page.locator('#video-play').click();
+  await page.waitForFunction(() => window.previewAudioPeak() > 0.08, null, { timeout: 5000 });
+
+  await page.evaluate(() => {
+    // Exercise the editor's actual FFmpeg fallback and save-to-file entry point.
+    Object.defineProperty(window, 'VideoEncoder', { value: undefined, configurable: true });
+    window.showSaveFilePicker = async () => {
+      const root = await navigator.storage.getDirectory();
+      const handle = await root.getFileHandle('smoke-export.mp4', { create: true });
+      window.smokeExportHandle = handle;
+      return handle;
+    };
+  });
+  await page.locator('#video-export-main').click();
+  const status = page.locator('#video-status');
+  await status.filter({ hasText: /^Saved .*FFmpeg encoder/ }).waitFor({ timeout: 45_000 }).catch(async (error) => {
+    throw new Error(`FFmpeg export status: ${await status.textContent()}`, { cause: error });
+  });
+  const mp4 = await page.evaluate(async () => {
+    const file = await window.smokeExportHandle.getFile();
+    const root = await navigator.storage.getDirectory();
+    const staging = await root.getDirectoryHandle('localscribe-ffmpeg-exports');
+    const stagingEntries = [];
+    for await (const entry of staging.keys()) stagingEntries.push(entry);
+    const bytes = new Uint8Array(await file.slice(0, 256).arrayBuffer());
+    const header = new TextDecoder().decode(bytes);
+    return { size: file.size, diskBytes: window.diskExportBytes, stagingEntries,
+      ftyp: header.indexOf('ftyp'), moov: header.indexOf('moov'), mdat: header.indexOf('mdat') };
+  });
+  if (mp4.size !== mp4.diskBytes || mp4.stagingEntries.length || mp4.ftyp < 0 || mp4.moov < 0 || (mp4.mdat >= 0 && mp4.moov > mp4.mdat)) {
+    throw new Error('The disk-backed FFmpeg export did not write a fast-start MP4. ' + JSON.stringify(mp4));
+  }
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log('MKV import, AC-3 waveform, and timed PGS preview passed.');
+  console.log('MKV import, AC-3 playback and waveform, timed PGS preview, and disk-backed FFmpeg export passed.');
 } finally {
   await browser?.close();
   await unlink(subtitles).catch(() => undefined);

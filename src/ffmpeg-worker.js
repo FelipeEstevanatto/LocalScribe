@@ -17,6 +17,7 @@
 
 import createSingleThreadCore from '@ffmpeg/core';
 import wasmAsset from '@ffmpeg/core/wasm?url';
+import { openFfmpegDiskOutput } from './ffmpeg-disk-output.js';
 
 // Served untouched by scripts/ffmpeg-mt-plugin.ts (dev middleware + build copy).
 // The worker lives in src/ (dev) or assets/ (build), one level below the app.
@@ -153,9 +154,10 @@ function cleanup(core, inputs, texts, output, mounted) {
 }
 
 async function handle(data) {
-  const { id, kind, inputs = [], texts = [], args = [], output, duration, requireMountedInputs } = data;
+  const { id, kind, inputs = [], texts = [], args = [], output, duration, requireMountedInputs, diskOutput } = data;
   let core = null;
   let mounted = false;
+  let disk = null;
   const logs = [];
 
   try {
@@ -195,17 +197,32 @@ async function handle(data) {
     }
 
     removeIfPresent(core, output);
+    if (diskOutput) {
+      disk = await openFfmpegDiskOutput(core.FS, output, diskOutput);
+      if (!disk) {
+        self.postMessage({ id, type: 'disk-unavailable' });
+        return;
+      }
+    }
     core.exec('-hide_banner', '-loglevel', 'error', '-stats', ...withThreadCap(args));
     const code = core.ret;
+    const size = disk?.finish();
     if (code !== 0) {
       throw new Error(logs.filter((line) => !line.startsWith('Aborted(')).join(' ') || `FFmpeg exited with code ${code}.`);
     }
-    const bytes = core.FS.readFile(output);
-    self.postMessage({ id, type: 'done', bytes }, [bytes.buffer]);
+    if (disk) {
+      disk.close();
+      disk = null;
+      self.postMessage({ id, type: 'disk-done', size });
+    } else {
+      const bytes = core.FS.readFile(output);
+      self.postMessage({ id, type: 'done', bytes }, [bytes.buffer]);
+    }
   } catch (error) {
     if (!core || error instanceof WebAssembly.RuntimeError) corePromise = null;
     self.postMessage({ id, type: 'error', error: String((error && error.message) || error) });
   } finally {
+    try { disk?.close(); } catch { /* already closed */ }
     if (core) {
       try { core.reset(); } catch { /* core is unusable; it reloads next time */ }
       cleanup(core, inputs, texts, output, mounted);

@@ -83,11 +83,16 @@ type WorkerReply =
   | { type: 'ready'; threads: boolean }
   | { id: number; type: 'progress'; ratio: number | null; time: number }
   | { id: number; type: 'done'; bytes: Uint8Array<ArrayBuffer> }
+  | { id: number; type: 'disk-done'; size: number }
+  | { id: number; type: 'disk-unavailable' }
   | { id: number; type: 'log'; log: string }
   | { id: number; type: 'error'; error: string };
 
+type FfmpegResult = Uint8Array<ArrayBuffer> | string | number;
+class FfmpegDiskUnavailable extends Error {}
+
 type PendingCommand = {
-  resolve: (value: Uint8Array<ArrayBuffer> | string) => void;
+  resolve: (value: FfmpegResult) => void;
   reject: (error: Error) => void;
   onProgress?: (progress: FfmpegProgress) => void;
   onActivity?: () => void;
@@ -203,6 +208,8 @@ export class AudioFfmpeg {
       }
       this.pending.delete(data.id);
       if (data.type === 'done') command.resolve(data.bytes);
+      else if (data.type === 'disk-done') command.resolve(data.size);
+      else if (data.type === 'disk-unavailable') command.reject(new FfmpegDiskUnavailable());
       else if (data.type === 'log') command.resolve(data.log);
       else command.reject(new Error(data.error || 'FFmpeg returned no output.'));
     };
@@ -221,7 +228,7 @@ export class AudioFfmpeg {
     this.pending.clear();
   }
 
-  private async send<T extends Uint8Array<ArrayBuffer> | string>(
+  private async send<T extends FfmpegResult>(
     message: Record<string, unknown>,
     signal?: AbortSignal,
     onProgress?: (progress: FfmpegProgress) => void,
@@ -241,7 +248,7 @@ export class AudioFfmpeg {
     }
   }
 
-  private sendOnce<T extends Uint8Array<ArrayBuffer> | string>(
+  private sendOnce<T extends FfmpegResult>(
     message: Record<string, unknown>,
     signal?: AbortSignal,
     onProgress?: (progress: FfmpegProgress) => void,
@@ -334,6 +341,52 @@ export class AudioFfmpeg {
   async probe(source: Blob, signal?: AbortSignal): Promise<MediaProbe> {
     const log = await this.send<string>({ kind: 'probe', inputs: [{ name: audioInputName(0), blob: source }] }, signal);
     return parseProbe(log);
+  }
+
+  /** Stage FFmpeg's seekable output on disk, then copy it to the chosen destination in chunks. */
+  async runToWritable(
+    blobs: readonly Blob[], args: readonly string[], output: string,
+    destination: FileSystemWritableFileStream, options: RunOptions = {},
+  ): Promise<number | null> {
+    const { signal } = options;
+    signal?.throwIfAborted();
+    let directory: FileSystemDirectoryHandle;
+    try {
+      const root = await navigator.storage.getDirectory();
+      directory = await root.getDirectoryHandle('localscribe-ffmpeg-exports', { create: true });
+    } catch {
+      return null;
+    }
+    const name = 'export-' + Date.now() + '-' + crypto.randomUUID() + '.part';
+    const diskOutput = await directory.getFileHandle(name, { create: true });
+    try {
+      const inputs = blobs.map((blob, index) => ({ name: audioInputName(index), blob }));
+      const size = await this.send<number>({
+        kind: 'run', inputs, texts: options.texts ?? [], args, output, diskOutput,
+        duration: options.duration ?? 0, requireMountedInputs: options.requireMountedInputs,
+      }, signal, options.onProgress);
+      signal?.throwIfAborted();
+      const file = await diskOutput.getFile();
+      if (file.size !== size || !size) throw new Error('The temporary video export is incomplete.');
+      await destination.truncate(0);
+      await destination.seek(0);
+      await file.stream().pipeTo(destination, { signal });
+      return size;
+    } catch (error) {
+      if (error instanceof FfmpegDiskUnavailable) return null;
+      throw error;
+    } finally {
+      // A cancelled command terminates its worker. Allow its exclusive handle time to unlock.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          await directory.removeEntry(name);
+          break;
+        } catch (error) {
+          if (!signal?.aborted || !(error instanceof DOMException) || error.name !== 'NoModificationAllowedError') break;
+          await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
+        }
+      }
+    }
   }
 
   encode(source: Blob, format: AudioFormat, options: RunOptions = {}): Promise<Blob> {

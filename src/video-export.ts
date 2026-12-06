@@ -1145,7 +1145,7 @@ export async function exportAudioOnly(
 }
 
 /** FFmpeg-only path for containers WebCodecs cannot read. */
-async function exportWithFfmpeg(job: ExportJob, soundtrack: Blob | null): Promise<{ blob: Blob; copied: boolean }> {
+async function exportWithFfmpeg(job: ExportJob, soundtrack: Blob | null): Promise<ExportResult> {
   const burn = job.captions?.mode === 'burn' ? job.captions.cues : [];
   const pgsCues = burn.flatMap((cue) => cue.pgs ? [{ start: cue.start, end: cue.end, pgs: cue.pgs }] : []);
   if (job.captions?.mode === 'burn' && (!pgsCues.length || pgsCues.length !== burn.length)) {
@@ -1166,13 +1166,28 @@ async function exportWithFfmpeg(job: ExportJob, soundtrack: Blob | null): Promis
   if (soundtrack) inputs.push(soundtrack);
   if (pgs) inputs.push(pgs.blob);
   const label = plan.copiesVideo ? 'Joining video (copied)' : 'Encoding video';
-  const blob = await ffmpeg.run(inputs, plan.args, plan.output, plan.mime, {
+  const options = {
     signal: job.signal,
     duration: plan.duration,
     texts: plan.texts,
-    onProgress: ({ ratio }) => job.onProgress(0.1 + 0.9 * (ratio ?? 0), label),
-  });
-  return { blob, copied: plan.copiesVideo };
+    onProgress: ({ ratio }: { ratio: number | null }) => job.onProgress(0.1 + 0.9 * (ratio ?? 0), label),
+  };
+  const result = { engine: 'ffmpeg' as const, copied: plan.copiesVideo, audioCopied: false };
+  if (job.writable) {
+    const bytes = await ffmpeg.runToWritable(inputs, plan.args, plan.output, job.writable, {
+      ...options, requireMountedInputs: inputs.reduce((bytes, input) => bytes + input.size, 0) > 256 * 1024 * 1024,
+    });
+    if (bytes !== null) return { ...result, blob: null, bytes };
+  }
+  const blob = await ffmpeg.run(inputs, plan.args, plan.output, plan.mime, options);
+  if (job.writable) {
+    await job.writable.truncate(0);
+    await job.writable.seek(0);
+    await job.writable.write(blob);
+    await job.writable.close();
+    return { ...result, blob: null, bytes: blob.size };
+  }
+  return { ...result, blob, bytes: blob.size };
 }
 
 /** View untouched extracted sound as original audio for the packet-copy attempt. */
@@ -1346,22 +1361,11 @@ export async function exportVideo(job: ExportJob): Promise<ExportResult> {
     await job.writable?.abort().catch(() => undefined);
     throw new Error('Keyframed transform, opacity, or colour needs the browser encoder. Use Chrome or Edge, or remove the keyframes to export this file.');
   }
-  let fallback: { blob: Blob; copied: boolean };
   try {
-    fallback = await exportWithFfmpeg(job, soundtrack);
+    return await exportWithFfmpeg(job, soundtrack);
   } catch (error) {
     await job.writable?.abort().catch(() => undefined);
     throw error;
   }
-  const { blob, copied } = fallback;
-  if (job.writable) {
-    // Discard anything the WebCodecs attempt wrote before it gave up.
-    await job.writable.truncate(0);
-    await job.writable.seek(0);
-    await job.writable.write(blob);
-    await job.writable.close();
-    return { blob: null, engine: 'ffmpeg', copied, audioCopied: false, bytes: blob.size };
-  }
-  return { blob, engine: 'ffmpeg', copied, audioCopied: false, bytes: blob.size };
 }
 

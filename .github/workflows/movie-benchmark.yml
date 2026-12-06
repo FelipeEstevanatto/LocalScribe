@@ -1,0 +1,43 @@
+name: Movie-sized MKV benchmark
+
+on:
+  schedule:
+    - cron: '24 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: movie-benchmark
+  cancel-in-progress: false
+
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Install browser and fixture tools
+        run: |
+          bunx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Measure a two-hour MKV in Chromium
+        env:
+          SMOKE_URL: http://127.0.0.1:4174/
+          BENCH_REPORT: temp/perf/mkv-playback.json
+        run: |
+          bun run preview --host 127.0.0.1 --port 4174 --strictPort &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "$SMOKE_URL" > /dev/null
+          bun run bench:mkv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mkv-playback
+          path: temp/perf/mkv-playback.json
+          if-no-files-found: error

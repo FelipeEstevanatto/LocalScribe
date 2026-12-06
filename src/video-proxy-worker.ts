@@ -1,28 +1,52 @@
-import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, QUALITY_MEDIUM } from 'mediabunny';
+import { ALL_FORMATS, AppendOnlyStreamTarget, BlobSource, canEncodeAudio, Conversion, Input, Mp4OutputFormat, Output } from 'mediabunny';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES } from './video-preview-proxy';
 
-self.onmessage = async ({ data }: MessageEvent<{ file: File; width: number; height: number }>) => {
-  const { file, width, height } = data;
+self.onmessage = async ({ data }: MessageEvent<{ file: File; width: number; height: number; bitrate: number; audioBitrate: number }>) => {
+  const { file, width, height, bitrate, audioBitrate } = data;
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack();
     const audio = await input.getAudioTracks();
-    // Keep audio available if the user later enables the video's original track.
-    if (!video || audio.length > 1 || (audio.length === 1 && await audio[0].getCodec() !== 'aac')) {
+    if (!video || audio.length > 1) {
       self.postMessage(null);
       return;
     }
-    const target = new BufferTarget();
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+    if (audio[0]) {
+      const codec = await audio[0].getCodec();
+      if ((codec === 'ac3' || codec === 'eac3') && !(await audio[0].canDecode())) {
+        const { registerAc3Decoder } = await import('@mediabunny/ac3');
+        registerAc3Decoder();
+      }
+      if (!(await audio[0].canDecode())) {
+        self.postMessage(null);
+        return;
+      }
+      if (!(await canEncodeAudio('aac', { bitrate: audioBitrate }))) {
+        const { registerAacEncoder } = await import('@mediabunny/aac-encoder');
+        registerAacEncoder();
+      }
+    }
+    let size = 0;
+    const chunks: Blob[] = [];
+    const target = new AppendOnlyStreamTarget(new WritableStream<Uint8Array<ArrayBuffer>>({
+      write(bytes) {
+        size += bytes.byteLength;
+        if (size > COMPATIBILITY_PREVIEW_MAX_BYTES) throw new Error('The preview exceeds its output budget.');
+        chunks.push(new Blob([bytes]));
+      },
+    }));
+    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'fragmented' }), target });
     const conversion = await Conversion.init({
       input, output, tracks: 'primary',
-      video: { codec: 'avc', width, height, fit: 'contain', bitrate: QUALITY_MEDIUM, keyFrameInterval: 0.5 },
+      video: { codec: 'avc', width, height, fit: 'contain', bitrate, keyFrameInterval: 0.5 },
+      audio: audio.length ? { codec: 'aac', sampleRate: 48_000, numberOfChannels: 2, bitrate: audioBitrate } : undefined,
     });
     if (!conversion.isValid || conversion.discardedTracks.some((track) => track.track === video || track.track === audio[0])) {
       self.postMessage(null);
       return;
     }
     await conversion.execute();
-    self.postMessage(new Blob([target.buffer!], { type: 'video/mp4' }));
+    self.postMessage(new Blob(chunks, { type: 'video/mp4' }));
   } catch (error) {
     console.warn('Automatic preview proxy could not be built.', error);
     self.postMessage(null);

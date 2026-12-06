@@ -45,7 +45,8 @@ import { audioContext } from './studio-player';
 import { addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, readWaveColumn, readWaveRange, type WaveEnvelope, type Waveform, type WaveformProgress } from './video-waveform';
 import { requestWaveform } from './video-waveform-client';
 import { pruneCachedAssets, readCachedAsset, writeCachedAsset } from './video-asset-cache';
-import { COMPATIBILITY_PREVIEW_MAX_BYTES, compatibilityProxySettings } from './video-preview-proxy';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings } from './video-preview-proxy';
+import { supportsWindowedPreview, WindowedPreviewAudio } from './video-preview-audio';
 import { createGlPreview, type GlPreview, type PreviewFallbackReason } from './video-gl-preview';
 import { createWebGpuPreview, type WebGpuPreview } from './video-webgpu-preview';
 import { buildPreviewFramePlan, gpuPreviewWithinBudget } from './video-preview-plan';
@@ -3881,6 +3882,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   const extractedAudio = new WeakMap<File, Map<number, Promise<File>>>();
   const audioSources = new WeakMap<HTMLAudioElement, { file: File; index: number; url?: string }>();
+  const windowedAudio = new WeakMap<HTMLAudioElement, { file: File; index: number; player: WindowedPreviewAudio }>();
   let sourceAudioController = new AbortController();
   const originalSound = makeAudio();
 
@@ -3901,6 +3903,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function clearAudioSource(element: HTMLAudioElement): void {
+    releaseWindowedAudio(element);
     element.pause();
     const current = audioSources.get(element);
     if (current?.url) URL.revokeObjectURL(current.url);
@@ -3911,6 +3914,30 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function needsEmbeddedAudio(file: File, streamCount: number): boolean {
     return streamCount > 1 || /\.mk[va]$/i.test(file.name);
+  }
+
+  function releaseWindowedAudio(element: HTMLAudioElement): void {
+    windowedAudio.get(element)?.player.dispose();
+    windowedAudio.delete(element);
+  }
+
+  function syncWindowedAudio(
+    audio: { element: HTMLAudioElement; gain: GainNode }, file: File, index: number,
+    sourceTime: number, rate: number, active: boolean,
+  ): boolean {
+    let state = windowedAudio.get(audio.element);
+    if (!supportsWindowedPreview(file, rate)) {
+      state?.player.pause();
+      return false;
+    }
+    if (state?.file !== file || state.index !== index) {
+      releaseWindowedAudio(audio.element);
+      state = { file, index, player: new WindowedPreviewAudio(ctx, audio.gain, file, index) };
+      windowedAudio.set(audio.element, state);
+    }
+    const handled = state.player.sync(sourceTime, active);
+    if (handled && !audio.element.paused) audio.element.pause();
+    return handled;
   }
 
   function ensureAudioSource(element: HTMLAudioElement, file: File, index: number): boolean {
@@ -4153,7 +4180,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       const job: NonNullable<typeof autoProxyJob> = { asset };
       autoProxyJob = job;
       attemptedAutoProxies.add(asset);
-      const key = `proxy:short-gop-v1:${asset.key}`;
+      const key = `proxy:short-gop-v2:${asset.key}`;
       const finish = (proxy: ClipProxy | null): void => {
         job.worker?.terminate();
         if (autoProxyJob !== job) return;
@@ -4172,9 +4199,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           finish(cached);
           return;
         }
-        const scale = Math.min(1280 / asset.probe.width, 720 / asset.probe.height);
-        const width = Math.max(2, Math.round(asset.probe.width * scale / 2) * 2);
-        const height = Math.max(2, Math.round(asset.probe.height * scale / 2) * 2);
+        const { width, height, bitrate, audioBitrate } = compatibilityProxySettings(
+          { ...asset.probe, duration: asset.duration }, asset.probe.hasAudio ? PREVIEW_AUDIO_BITRATE : 0,
+        );
         const worker = new Worker(new URL('./video-proxy-worker.ts', import.meta.url), { type: 'module' });
         job.worker = worker;
         worker.onmessage = ({ data }: MessageEvent<Blob | null>) => {
@@ -4183,7 +4210,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           finish(proxy);
         };
         worker.onerror = () => finish(null);
-        worker.postMessage({ file: asset.file, width, height });
+        worker.postMessage({ file: asset.file, width, height, bitrate, audioBitrate });
       } catch {
         finish(null);
       }
@@ -4194,7 +4221,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (asset.kind !== 'video' || operation) return;
     cancelAutoProxy();
     attemptedAutoProxies.add(asset);
-    const cachedProxy = await readCachedAsset<{ blob: Blob; width: number; height: number }>(`proxy:${asset.key}`);
+    const cacheKey = `proxy:bounded-v1:${asset.key}`;
+    const cachedProxy = await readCachedAsset<ClipProxy>(cacheKey);
     if (cachedProxy?.blob) {
       setAssetProxy(asset, cachedProxy);
       syncMedia(true);
@@ -4203,18 +4231,20 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       status.textContent = `Cached preview proxy ready for ${asset.name} (${cachedProxy.width}×${cachedProxy.height}).`;
       return;
     }
-    const sourceHeight = asset.probe.height || 1080;
-    const targetHeight = sourceHeight > 1080 ? 720 : 540;
-    const targetWidth = Math.max(2, Math.round(((asset.probe.width || 1280) * targetHeight) / sourceHeight / 2) * 2);
+    const { width: targetWidth, height: targetHeight, bitrate, audioBitrate } = compatibilityProxySettings(
+      { ...asset.probe, duration: asset.duration }, asset.probe.hasAudio ? PREVIEW_AUDIO_BITRATE : 0,
+    );
     await run(`Building a ${targetHeight}p preview for ${asset.name}`, async (signal) => {
       const blob = await ffmpeg.run(
         asset.file,
         [
           '-i', 'input.media',
-          '-vf', `scale=-2:${targetHeight}:flags=lanczos`,
-          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24',
+          '-vf', `scale=${targetWidth}:${targetHeight}:flags=lanczos,setsar=1`,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', String(bitrate),
+          '-maxrate', String(bitrate), '-bufsize', String(bitrate * 2),
+          '-fs', String(COMPATIBILITY_PREVIEW_MAX_BYTES),
           '-force_key_frames', 'expr:gte(t,n_forced*0.5)',
-          '-c:a', 'aac', '-b:a', '128k',
+          '-c:a', 'aac', '-ac', '2', '-b:a', String(audioBitrate || PREVIEW_AUDIO_BITRATE),
           '-movflags', '+faststart',
           'proxy.mp4',
         ],
@@ -4223,6 +4253,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         {
           signal,
           duration: asset.duration,
+          requireMountedInputs: asset.file.size >= COMPATIBILITY_PREVIEW_MAX_BYTES,
           onProgress: ({ ratio }) => {
             const fraction = Math.max(0, Math.min(1, ratio ?? 0));
             kind = 'work';
@@ -4234,9 +4265,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         },
       );
       signal.throwIfAborted();
+      if (blob.size > COMPATIBILITY_PREVIEW_MAX_BYTES ||
+          !(await previewHasPicture(blob, signal, Math.max(0, asset.duration - 0.5)))) {
+        throw new Error('The preview could not cover the full clip within its output budget.');
+      }
+      signal.throwIfAborted();
       setAssetProxy(asset, { blob, width: targetWidth, height: targetHeight });
       syncMedia(true);
-      void writeCachedAsset(`proxy:${asset.key}`, { blob, width: targetWidth, height: targetHeight });
+      void writeCachedAsset(cacheKey, { blob, width: targetWidth, height: targetHeight });
       renderMediaPool();
       render();
       commit();
@@ -12042,6 +12078,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     renderTimeline();
     const file = clip.file;
     const name = clip.tracks[index] ?? `Audio track ${index + 1}`;
+    if (supportsWindowedPreview(file, speedAtSource(clip.retime, clip.trimStart))) {
+      status.textContent = `Using ${name} for preview and export.`;
+      return;
+    }
     status.textContent = `Preparing ${name} for preview…`;
     void previewAudioFile(clip).then(() => {
       if (audios.includes(clip) && clip.file === file && clip.sourceTrack === index && !operation) {
@@ -13766,7 +13806,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       return;
     }
     // Media elements preserve pitch when the rate changes during playback.
-    if (audios.some((clip) => clip.retime)) return;
+    if (audios.some((clip) => clip.retime || supportsWindowedPreview(clip.file, 1))) return;
     const signature = audioMixSignatureValue();
     const end = previewEnd();
     if (end <= 0.01 || end > MAX_PREVIEW_MIX_SECONDS) return;
@@ -13944,14 +13984,16 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (found?.clip.probe.hasAudio && !found.clip.image && usesSeparateOriginalSound(found.clip) &&
         !found.clip.mute && keepOriginal.checked) {
       const element = originalSound.element;
-      const ready = ensureAudioSource(element, found.clip.file, found.clip.audioTrack);
+      const windowed = syncWindowedAudio(originalSound, found.clip.file, found.clip.audioTrack, found.local, preview.playbackRate, playing);
+      const ready = !windowed && ensureAudioSource(element, found.clip.file, found.clip.audioTrack);
       if (ready && element.readyState >= 1) {
         element.playbackRate = preview.playbackRate;
         if (force || Math.abs(element.currentTime - found.local) > 0.2) element.currentTime = found.local;
         if (playing && element.paused) void element.play().catch(() => undefined);
       }
-    } else if (!originalSound.element.paused) {
-      originalSound.element.pause();
+    } else {
+      releaseWindowedAudio(originalSound.element);
+      if (!originalSound.element.paused) originalSound.element.pause();
     }
     const sourceAudible = found && !found.clip.image && found.clip.probe.hasAudio &&
       !found.clip.mute && found.clip.volume > 0;
@@ -13970,6 +14012,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       }
       for (const clip of audios) {
         clip.gain.gain.value = 0;
+        releaseWindowedAudio(clip.element);
         if (!clip.element.paused) clip.element.pause();
       }
       warmNextVideo();
@@ -13984,8 +14027,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       const warm = clip.offset <= time + 5 && clip.offset + length >= time;
       const preload = warm ? 'auto' : 'metadata';
       if (clip.element.preload !== preload) clip.element.preload = preload;
-      const ready = !needsEmbeddedAudio(clip.file, clip.tracks.length) ||
-        (warm && ensureAudioSource(clip.element, clip.file, clip.sourceTrack ?? 0) && clip.element.readyState >= 1);
+      const rate = speedAtSource(clip.retime, local);
+      const audible = !clip.muted && !trackMuted && clip.volume > 0;
+      if (!warm) releaseWindowedAudio(clip.element);
+      const windowed = warm && audible && syncWindowedAudio(clip, clip.file, clip.sourceTrack ?? 0, local, rate, active);
+      if (!audible) windowedAudio.get(clip.element)?.player.pause();
+      const separate = needsEmbeddedAudio(clip.file, clip.tracks.length);
+      const ready = windowed || !separate ||
+        (warm && audible && ensureAudioSource(clip.element, clip.file, clip.sourceTrack ?? 0) && clip.element.readyState >= 1);
       if (!active || !ready) {
         clip.gain.gain.value = 0;
         if (!clip.element.paused) clip.element.pause();
@@ -13995,8 +14044,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         ? 0
         : Math.max(0, clip.volume) * audioTrackGain(audioRowMap.get(clip.id) ?? 0) * fadeGain(clip, time - clip.offset) *
           (ducking ? 0.35 : 1) * (previewMuted ? 0 : 1) * (previewVolume / 100);
+      if (windowed) continue;
       clip.element.volume = 1;
-      const rate = speedAtSource(clip.retime, local);
       if (Math.abs(clip.element.playbackRate - rate) > 0.001) {
         clip.element.playbackRate = rate;
         if (clip.element.readyState >= 1) clip.element.currentTime = local;
@@ -14074,7 +14123,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     stopAudioMix();
     preview.pause();
     originalSound.element.pause();
-    for (const clip of audios) clip.element.pause();
+    windowedAudio.get(originalSound.element)?.player.pause();
+    for (const clip of audios) {
+      clip.element.pause();
+      windowedAudio.get(clip.element)?.player.pause();
+    }
     cancelAnimationFrame(frame);
     setPlayIcon(false);
     updateTransformOverlay();

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { remuxVideoPreview } from '../src/mediabunny-engine';
-import { COMPATIBILITY_PREVIEW_MAX_BYTES, compatibilityProxySettings } from '../src/video-preview-proxy';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings } from '../src/video-preview-proxy';
 
 test('a two-hour widescreen compatibility proxy budgets its whole output and preserves aspect ratio', () => {
   const duration = 7157;
@@ -10,6 +10,14 @@ test('a two-hour widescreen compatibility proxy budgets its whole output and pre
   expect(plan.height % 2).toBe(0);
   expect(plan.width / plan.height).toBeCloseTo(3840 / 1640, 2);
   expect(plan.height).toBeLessThanOrEqual(360);
+});
+
+test('audio and video share the proxy budget on a movie-length source', () => {
+  const duration = 2 * 60 * 60;
+  const plan = compatibilityProxySettings({ width: 3840, height: 1640, duration }, PREVIEW_AUDIO_BITRATE);
+  expect(plan.audioBitrate).toBeGreaterThan(0);
+  expect(plan.audioBitrate).toBeLessThan(PREVIEW_AUDIO_BITRATE);
+  expect((plan.bitrate + plan.audioBitrate) * duration / 8).toBeLessThan(COMPATIBILITY_PREVIEW_MAX_BYTES);
 });
 
 test('movie-sized inputs skip the compatibility path that buffers the remux', async () => {
