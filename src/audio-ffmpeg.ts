@@ -91,6 +91,18 @@ type WorkerReply =
 type FfmpegResult = Uint8Array<ArrayBuffer> | string | number;
 class FfmpegDiskUnavailable extends Error {}
 
+export async function saveBlobToFile(blob: Blob, handle: FileSystemFileHandle, signal?: AbortSignal): Promise<File> {
+  signal?.throwIfAborted();
+  const writable = await handle.createWritable();
+  try {
+    await blob.stream().pipeTo(writable, { signal });
+    return handle.getFile();
+  } catch (error) {
+    await writable.abort().catch(() => undefined);
+    throw error;
+  }
+}
+
 type PendingCommand = {
   resolve: (value: FfmpegResult) => void;
   reject: (error: Error) => void;
@@ -386,6 +398,30 @@ export class AudioFfmpeg {
           await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
         }
       }
+    }
+  }
+
+  async runToFile(
+    source: Blob | readonly Blob[], args: readonly string[], output: string, mime: string, handle: FileSystemFileHandle,
+    options: RunOptions = {},
+  ): Promise<File> {
+    options.signal?.throwIfAborted();
+    const blobs = source instanceof Blob ? [source] : source;
+    const writable = await handle.createWritable();
+    const settings = {
+      ...options, requireMountedInputs: options.requireMountedInputs ?? blobs.reduce((sum, blob) => sum + blob.size, 0) > 256 * 1024 * 1024,
+    };
+    try {
+      const bytes = await this.runToWritable(blobs, args, output, writable, settings);
+      if (bytes === null) {
+        const blob = await this.run(blobs, args, output, mime, settings);
+        await blob.stream().pipeTo(writable, { signal: options.signal });
+      }
+      const file = await handle.getFile();
+      return file.type === mime ? file : new File([file], file.name, { type: mime, lastModified: file.lastModified });
+    } catch (error) {
+      await writable.abort().catch(() => undefined);
+      throw error;
     }
   }
 

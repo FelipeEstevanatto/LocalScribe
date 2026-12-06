@@ -18,8 +18,18 @@ export interface WaveformProgress extends WaveEnvelope {
   firstBucket: number;
 }
 
+export interface WaveformScanStats {
+  kind: 'scan-stats';
+  source: 'matroska-audio' | 'container';
+  resumeSeconds: number;
+  bytesRead: number;
+  readMs: number;
+  decodeAndReadMs: number;
+  peakMs: number;
+}
+
 export type WaveformRequest =
-  | { kind: 'overview'; file: Blob; track: number; duration: number }
+  | { kind: 'overview'; file: Blob; track: number; duration: number; checkpoint?: WaveEnvelope; sparseRead?: boolean }
   | { kind: 'range'; file: Blob; track: number; start: number; end: number; buckets: number }
   | { kind: 'pcm'; channels: Float32Array<ArrayBuffer>[]; sampleRate: number; duration: number };
 
@@ -34,14 +44,15 @@ export function overviewEnvelope(duration: number): WaveEnvelope {
 /** Walk bucket boundaries once per decoded plane and inspect every sample. */
 export function addWavePlane(
   envelope: WaveEnvelope, samples: Float32Array, timestamp: number, sampleRate: number, start: number, end: number,
+  firstBucket = 0,
 ): void {
   const { min, max } = envelope;
   const framesPerBucket = (end - start) * sampleRate / min.length;
   const startFrame = (start - timestamp) * sampleRate;
   const lastFrame = Math.min(samples.length, Math.ceil(startFrame + framesPerBucket * min.length));
-  let frame = Math.max(0, Math.ceil(startFrame));
+  let frame = Math.max(0, Math.ceil(startFrame + firstBucket * framesPerBucket));
   if (frame >= lastFrame) return;
-  let bucket = Math.max(0, Math.floor((frame - startFrame) / framesPerBucket));
+  let bucket = Math.max(firstBucket, Math.floor((frame - startFrame) / framesPerBucket));
   for (; frame < lastFrame && bucket < min.length; bucket += 1) {
     const stop = Math.min(lastFrame, Math.ceil(startFrame + (bucket + 1) * framesPerBucket));
     if (stop <= frame) continue;

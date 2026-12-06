@@ -83,6 +83,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   let batch: AbortController | null = null;
   const active = new Set<QueueItem>();
   const isConverting = () => batch !== null || active.size > 0;
+  type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+  const savePicker = () => (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   let activeFormatPickerItemId: string | null = null; // null means batch target
   let activeSettingsItemId: string | null = null;
   let activeFormatTab: 'all' | FileCategory = 'all';
@@ -139,7 +141,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   // Conversion Lifecycle
   // ---------------------------------------------------------------------------
 
-  async function convertSingleItem(item: QueueItem, inBatch = false) {
+  async function convertSingleItem(item: QueueItem, inBatch = false, disk?: FileSystemFileHandle) {
     if (!item.targetExt || !queue.includes(item) || (!inBatch && (active.size || batch))) return;
     active.add(item);
 
@@ -161,6 +163,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
           item.stage = p.stage;
           renderItem(item);
         },
+        disk,
       );
 
       item.abortController.signal.throwIfAborted();
@@ -668,6 +671,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
           `
               : `
             <button type="button" class="btn-convert-single btn-secondary">Convert</button>
+            ${savePicker() && (item.sourceCategory === 'video' || item.sourceCategory === 'audio') && item.targetExt
+              ? '<button type="button" class="btn-convert-disk btn-secondary">Convert to file…</button>' : ''}
             <button type="button" class="btn-remove icon-btn text-slate-500 hover:text-rose-400" title="Remove">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
@@ -697,6 +702,21 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     row.querySelector('.btn-settings')?.addEventListener('click', () => openSettings(item.id));
     row.querySelector('.btn-remove')?.addEventListener('click', () => removeItem(item.id));
     row.querySelector('.btn-convert-single')?.addEventListener('click', () => void convertSingleItem(item));
+    row.querySelector('.btn-convert-disk')?.addEventListener('click', async () => {
+      const picker = savePicker();
+      if (!picker || isConverting()) return;
+      try {
+        const extension = FORMAT_REGISTRY[item.targetExt].ext;
+        const suggestedName = (item.file.name.replace(/\.[^.]+$/, '') || 'converted') + '.' + extension;
+        const handle = await picker.call(window, { suggestedName });
+        await convertSingleItem(item, false, handle);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        item.error = error instanceof Error ? error.message : String(error);
+        item.status = 'error';
+        renderItem(item);
+      }
+    });
     row.querySelector('.btn-cancel-single')?.addEventListener('click', () => item.abortController?.abort());
     row.querySelector('.btn-download')?.addEventListener('click', () => downloadItem(item.id));
     row.querySelector('.btn-handoff')?.addEventListener('click', () => {
@@ -720,7 +740,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     convertAllBtn.disabled = !hasPending || busy;
     cancelAllBtn.classList.toggle('hidden', !busy);
     batchTargetBtn.disabled = busy;
-    for (const button of queueList.querySelectorAll<HTMLButtonElement>('.btn-convert-single')) {
+    for (const button of queueList.querySelectorAll<HTMLButtonElement>('.btn-convert-single, .btn-convert-disk')) {
       button.disabled = busy || !queue.find(item => item.id === button.closest<HTMLElement>('[data-queue-id]')?.dataset.queueId)?.targetExt;
     }
     downloadZipBtn.disabled = !hasDone;

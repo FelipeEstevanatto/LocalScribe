@@ -11,7 +11,7 @@
 
 import { Marked } from 'marked';
 import TurndownService from 'turndown';
-import { AudioFfmpeg, type RunOptions } from './audio-ffmpeg';
+import { AudioFfmpeg, saveBlobToFile, type RunOptions } from './audio-ffmpeg';
 import {
   type ConverterSettings,
   detectFileFormat,
@@ -53,7 +53,7 @@ async function runFfmpeg<T>(task: () => Promise<T>, signal?: AbortSignal): Promi
 
 async function convertMedia(
   file: File, target: string, settings: ConverterSettings, signal?: AbortSignal,
-  onProgress?: (p: ConversionProgress) => void,
+  onProgress?: (p: ConversionProgress) => void, disk?: FileSystemFileHandle,
 ): Promise<ConvertedResult> {
   const { ext, mime, category } = FORMAT_REGISTRY[target];
   const audio = category === 'audio';
@@ -63,7 +63,7 @@ async function convertMedia(
     try {
       const converted = await convertVideoInBrowser(file, target, settings.video, signal, (ratio) => {
         onProgress?.({ ratio: 0.05 + 0.9 * Math.max(0, Math.min(1, ratio)), stage });
-      });
+      }, disk);
       if (converted) return { blob: new Blob([converted.blob], { type: mime }), name: nameWithoutExt(file.name) + '.' + ext, mime };
     } catch (error) {
       signal?.throwIfAborted();
@@ -81,7 +81,9 @@ async function convertMedia(
   const args = audio ? audioArgs(target, settings.audio, output, probe.audioStreams?.[0]) : videoArgs(target, settings.video, output, probe.fps);
   let blob: Blob;
   try {
-    blob = await runFfmpeg(() => ffmpeg.run(file, args, output, mime, options), signal);
+    blob = await runFfmpeg(() => disk && target !== 'amr'
+      ? ffmpeg.runToFile(file, args, output, mime, disk, options)
+      : ffmpeg.run(file, args, output, mime, options), signal);
   } catch (error) {
     if (!audio && target !== 'gifv' && settings.video.codec === 'copy' && !signal?.aborted) {
       throw new Error('The source video cannot be copied into this format. Choose Auto for the video codec.', { cause: error });
@@ -97,6 +99,7 @@ async function convertMedia(
     const data = encoder.encode(samples, 8000, 7);
     if (!data || data.byteLength < 7) throw new Error('Could not encode AMR audio.');
     blob = new Blob([new Uint8Array(data)], { type: mime });
+    if (disk) blob = await saveBlobToFile(blob, disk, signal);
   }
   return { blob, name: nameWithoutExt(file.name) + '.' + ext, mime };
 }
@@ -789,6 +792,7 @@ export async function convertFile(
   settings: ConverterSettings,
   signal?: AbortSignal,
   onProgress?: (progress: ConversionProgress) => void,
+  disk?: FileSystemFileHandle,
 ): Promise<ConvertedResult> {
   signal?.throwIfAborted();
   const { category, ext } = detectFileFormat(file);
@@ -797,7 +801,7 @@ export async function convertFile(
     throw new Error('This input and output format combination is not supported.');
   }
   const result = category === 'video' || category === 'audio'
-    ? await convertMedia(file, target, settings, signal, onProgress)
+    ? await convertMedia(file, target, settings, signal, onProgress, disk)
     : category === 'image'
       ? await convertImageFile(file, target, settings, signal, onProgress)
       : await convertDocumentFile(file, target, settings, signal, onProgress);

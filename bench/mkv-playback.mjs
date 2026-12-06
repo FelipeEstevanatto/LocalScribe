@@ -1,6 +1,7 @@
 /**
  * Movie-sized playback benchmark. Requires FFmpeg and a running built app.
  * Set BENCH_SECONDS and BENCH_VIDEO_BPS for a shorter local rehearsal.
+ * Set BENCH_WAVEFORM_SOURCE=sparse to compare Matroska audio-only reads.
  */
 import { mkdtemp, mkdir, rmdir, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -71,6 +72,7 @@ try {
   await installPreviewMeter(page);
   await page.addInitScript(() => {
     const marks = window.movieMarks = {};
+    document.addEventListener('waveform-scan', (event) => { marks.waveformScan = event.detail; });
     document.addEventListener('change', (event) => {
       if (event.target.id === 'video-media-input') marks.importAt = performance.now();
     }, true);
@@ -101,7 +103,8 @@ try {
     };
     requestAnimationFrame(frame);
   });
-  await page.goto(base + 'video-editor/?ui=en', { timeout: 60_000 });
+  const scanOption = process.env.BENCH_WAVEFORM_SOURCE === 'sparse' ? '&waveform-sparse' : '';
+  await page.goto(base + 'video-editor/?ui=en' + scanOption, { timeout: 60_000 });
   await page.waitForFunction(() => document.getElementById('video-export-main')?.disabled);
   const idleRss = await browserRss(session);
   let peakRss = idleRss;
@@ -150,6 +153,7 @@ try {
     seekToPictureMs: elapsed(marks.seekPictureAt, marks.seekAt),
     seekToSoundMs: elapsed(marks.seekSoundAt, marks.seekAt),
     observedWaveformCompleteMs: elapsed(marks.waveformFinished, marks.importAt),
+    waveformScan: marks.waveformScan,
     memory: { metric: 'summed Chromium process RSS', intervalMs: memoryIntervalMs, samples, idleBytes: idleRss, peakBytes: peakRss },
   };
   await mkdir(dirname(reportPath), { recursive: true });

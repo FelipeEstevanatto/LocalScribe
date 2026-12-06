@@ -1,6 +1,11 @@
 import { expect, test } from 'bun:test';
 import { remuxVideoPreview } from '../src/mediabunny-engine';
-import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings } from '../src/video-preview-proxy';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings, previewProxySection } from '../src/video-preview-proxy';
+
+test('the playhead selects the right proxy section even at trim and duration boundaries', () => {
+  expect([-1, 19.999, 20, 41, 60, 62].map((time) => previewProxySection(60, time))).toEqual([0, 0, 1, 2, 2, 2]);
+  expect(previewProxySection(61.25, 61.25)).toBe(3);
+});
 
 test('a two-hour widescreen compatibility proxy budgets its whole output and preserves aspect ratio', () => {
   const duration = 7157;

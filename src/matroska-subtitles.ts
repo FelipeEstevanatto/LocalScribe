@@ -131,13 +131,16 @@ function seekPosition(bytes: Uint8Array, id: number): number | null {
   return null;
 }
 
-function matroskaReader(file: Blob, windowSize = HEADER_WINDOW) {
+function matroskaReader(file: Blob, windowSize = HEADER_WINDOW, onRead?: (bytes: number, ms: number) => void) {
   let windowOffset = -1;
   let bytes: Uint8Array = new Uint8Array();
   const read = async (at: number, length: number) => {
     if (at < windowOffset || at + length > windowOffset + bytes.length) {
       windowOffset = at;
-      bytes = new Uint8Array(await file.slice(at, at + Math.max(windowSize, length)).arrayBuffer());
+      const before = onRead ? performance.now() : 0;
+      const slice = file.slice(at, at + Math.max(windowSize, length));
+      bytes = new Uint8Array(await slice.arrayBuffer());
+      onRead?.(bytes.length, performance.now() - before);
     }
     return bytes.subarray(at - windowOffset, at - windowOffset + length);
   };
@@ -160,8 +163,7 @@ async function readSegment(file: Blob, reader: ReturnType<typeof matroskaReader>
   return segment?.id === SEGMENT ? segment : null;
 }
 
-async function findSegmentElement(file: Blob, id: number): Promise<Element | null> {
-  const reader = matroskaReader(file);
+async function findSegmentElement(file: Blob, id: number, reader = matroskaReader(file)): Promise<Element | null> {
   const segment = await readSegment(file, reader);
   if (segment?.id !== SEGMENT) return null;
   let position = segment.start;
@@ -171,7 +173,7 @@ async function findSegmentElement(file: Blob, id: number): Promise<Element | nul
     if (element.id === id) return element;
     if (element.id === SEEK_HEAD && element.end - element.start <= HEADER_WINDOW) {
       try {
-        const indexed = seekPosition(new Uint8Array(await file.slice(element.start, element.end).arrayBuffer()), id);
+        const indexed = seekPosition(await reader.read(element.start, element.end - element.start), id);
         if (indexed !== null) {
           const target = await reader.element(segment.start + indexed, segment.end);
           if (target?.id === id && !target.unknownSize) return target;
@@ -188,6 +190,113 @@ async function findSegmentElement(file: Blob, id: number): Promise<Element | nul
 const INFO = 0x1549a966;
 const CLUSTER = 0x1f43b675;
 const MAX_PGS_PACKET = 16 * 1024 * 1024;
+
+/** Remap a Matroska stream to just the requested audio blocks, retaining their timestamps and lacing. */
+export async function* matroskaAudioBytes(
+  file: Blob, ordinal: number, onRead: (bytes: number, ms: number) => void,
+): AsyncGenerator<Uint8Array<ArrayBuffer>> {
+  const reader = matroskaReader(file, 4096, onRead);
+  const header = await reader.element(0, file.size);
+  const segment = await readSegment(file, reader);
+  const tracks = segment && await findSegmentElement(file, TRACKS, reader);
+  const info = segment && await findSegmentElement(file, INFO, reader);
+  if (!header || !segment || !tracks || !info || tracks.end - tracks.start > MAX_TRACKS_BYTES) {
+    throw new Error('Matroska audio header is unavailable.');
+  }
+  const bytes = await reader.read(tracks.start, tracks.end - tracks.start);
+  let number = 0;
+  let audio = 0;
+  for (const entry of children(bytes, 0, bytes.length)) {
+    if (entry.id !== TRACK_ENTRY) continue;
+    const fields = [...children(bytes, entry.start, entry.end)];
+    const value = (id: number) => {
+      const field = fields.find((candidate) => candidate.id === id);
+      return field ? uint(bytes.subarray(field.start, field.end)) : 0;
+    };
+    if (value(0x83) !== 2 || audio++ !== ordinal) continue;
+    number = value(0xd7);
+    break;
+  }
+  if (!number) throw new Error('Matroska audio track is unavailable.');
+
+  const raw = async (reader: ReturnType<typeof matroskaReader>, at: number, end: number) => {
+    if (end - at > MAX_PGS_PACKET) throw new Error('Matroska audio element is too large.');
+    return (await reader.read(at, end - at)).slice();
+  };
+  const idWithSize = (id: number[], size: number) => new Uint8Array([...id,
+    0x10 | (size >>> 24), (size >>> 16) & 255, (size >>> 8) & 255, size & 255]);
+  const elementBytes = async (id: number[], element: Element) => [
+    idWithSize(id, element.end - element.start), await raw(reader, element.start, element.end),
+  ];
+  yield await raw(reader, 0, header.end);
+  yield new Uint8Array([0x18, 0x53, 0x80, 0x67, 0xff]);
+  yield* await elementBytes([0x15, 0x49, 0xa9, 0x66], info);
+  yield* await elementBytes([0x16, 0x54, 0xae, 0x6b], tracks);
+
+  const audioCluster = async (cluster: Element) => {
+    const reader = matroskaReader(file, 4096, onRead);
+    const selected = async (block: Element) =>
+      readVint(await reader.read(block.start, Math.min(block.end - block.start, 8)), 0, false)?.value === number;
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    let timestamp: Uint8Array<ArrayBuffer> | undefined;
+    for (let offset = cluster.start; offset < cluster.end;) {
+      const field = await reader.element(offset, cluster.end);
+      if (!field || field.unknownSize) throw new Error('Unknown Matroska block size.');
+      if (field.id === 0xe7) timestamp = await raw(reader, offset, field.end);
+      if (field.id === 0xa3 && await selected(field)) parts.push(await raw(reader, offset, field.end));
+      if (field.id === 0xa0) {
+        for (let child = field.start; child < field.end;) {
+          const item = await reader.element(child, field.end);
+          if (!item || item.unknownSize) throw new Error('Unknown Matroska BlockGroup size.');
+          if (item.id === 0xa1 && await selected(item)) parts.push(await raw(reader, offset, field.end));
+          child = item.end;
+        }
+      }
+      offset = field.end;
+    }
+    if (!timestamp || !parts.length) return null;
+    const size = parts.reduce((sum, part) => sum + part.length, timestamp.length);
+    if (size >= 0x0fffffff) throw new Error('Matroska audio cluster is too large.');
+    const prefix = idWithSize([0x1f, 0x43, 0xb6, 0x75], size);
+    const output = new Uint8Array(prefix.length + size);
+    let offset = 0;
+    for (const part of [prefix, timestamp, ...parts]) {
+      output.set(part, offset);
+      offset += part.length;
+    }
+    return output;
+  };
+
+  const clusters = async function* () {
+    for (let position = segment.start; position < segment.end;) {
+      const cluster = await reader.element(position, segment.end);
+      if (!cluster || cluster.unknownSize) throw new Error('Unknown Matroska cluster size.');
+      position = cluster.end;
+      if (cluster.id === CLUSTER) yield cluster;
+    }
+  }();
+  // Deliver the first cluster immediately. Pipeline later header and audio reads
+  // across clusters so hundreds of small reads do not serialize behind one another.
+  const first = await clusters.next();
+  if (first.done) return;
+  const initial = await audioCluster(first.value);
+  if (initial) yield initial;
+  while (true) {
+    const batch: Array<Promise<Uint8Array<ArrayBuffer> | null>> = [];
+    for (let index = 0; index < 12; index += 1) {
+      const next = await clusters.next();
+      if (next.done) break;
+      const pending = audioCluster(next.value);
+      void pending.catch(() => undefined);
+      batch.push(pending);
+    }
+    if (!batch.length) break;
+    for (const pending of batch) {
+      const chunk = await pending;
+      if (chunk) yield chunk;
+    }
+  }
+}
 
 async function inflatePgs(packet: Blob): Promise<ArrayBuffer> {
   const reader = packet.stream().pipeThrough(new DecompressionStream('deflate')).getReader();

@@ -1,6 +1,12 @@
 /** Cap preview outputs well below the memory needed by movie-sized sources. */
 export const COMPATIBILITY_PREVIEW_MAX_BYTES = 192 * 1024 * 1024;
 export const PREVIEW_AUDIO_BITRATE = 96_000;
+export const PREVIEW_PROXY_SECTION_SECONDS = 20;
+
+export function previewProxySection(duration: number, time: number): number {
+  return Math.max(0, Math.min(Math.ceil(duration / PREVIEW_PROXY_SECTION_SECONDS) - 1,
+    Math.floor(time / PREVIEW_PROXY_SECTION_SECONDS)));
+}
 
 export function compatibilityProxySettings(
   source: { width: number; height: number; duration: number },

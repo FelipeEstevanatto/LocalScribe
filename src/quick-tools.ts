@@ -1,4 +1,4 @@
-import { AudioFfmpeg, AUDIO_FORMATS, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
+import { AudioFfmpeg, AUDIO_FORMATS, saveBlobToFile, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
 import { isAbortError } from './errors';
 import { QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
 import { VIDEO_FORMATS, clipRange, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
@@ -1017,7 +1017,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   const diskPicker = () => (window as Window & { showSaveFilePicker?: DiskPicker }).showSaveFilePicker;
   function canSaveDirectly(): boolean {
     if (!['video-converter', 'video-trimmer', 'video-compressor'].includes(tool) || batch.length > 1) return false;
-    if (!diskPicker() || typeof VideoEncoder === 'undefined') return false;
+    if (!diskPicker()) return false;
     const format = value('video-format');
     return ['mp4', 'mov', 'mkv', 'webm'].includes(format);
   }
@@ -1232,6 +1232,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
         const generated = await processVideo(ffmpeg, tool as VideoOperation, source.file, source.probe, settings, { signal, onProgress: report, disk });
         signal.throwIfAborted();
         const single = generated.files.length === 1 ? generated.files[0] : null;
+        if (disk && single && !generated.savedToDisk) single.blob = await saveBlobToFile(single.blob, disk, signal);
         // Compare when the picture was re-encoded (not when the source was kept as is).
         const comparable = single && ['video-compressor', 'video-converter'].includes(tool) && single.blob.type.startsWith('video/') &&
           single.blob.size !== source.file.size;

@@ -143,10 +143,10 @@ function metadataAt(metadata: IDBObjectStore, key: string): Promise<CacheMetadat
 }
 
 /** Write a cached value. Storage failures are non-fatal. */
-export async function writeCachedAsset<T>(key: string, value: T): Promise<void> {
+export async function writeCachedAsset<T>(key: string, value: T): Promise<boolean> {
   try {
     const bytes = assetBytes(value);
-    if (bytes > MAX_CACHE_BYTES) return;
+    if (bytes > MAX_CACHE_BYTES) return false;
     const db = await openDatabase();
     const transaction = db.transaction([STORE, METADATA], 'readwrite');
     const store = transaction.objectStore(STORE);
@@ -159,8 +159,10 @@ export async function writeCachedAsset<T>(key: string, value: T): Promise<void> 
     metadata.put({ key, bytes, updatedAt } satisfies CacheMetadata);
     metadata.put({ key: TOTAL, bytes: retained } satisfies CacheMetadata);
     await transactionDone(transaction);
+    return true;
   } catch {
     // Quota, private mode, and blocked upgrades must never break editing.
+    return false;
   }
 }
 

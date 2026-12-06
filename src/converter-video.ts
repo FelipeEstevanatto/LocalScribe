@@ -44,6 +44,7 @@ export async function convertVideoInBrowser(
   settings: VideoSettings,
   signal: AbortSignal | undefined,
   onProgress: (ratio: number) => void,
+  disk?: FileSystemFileHandle,
 ): Promise<{ blob: Blob; copied: boolean } | null> {
   if (!canConvertInBrowser(file.name, target, settings) || !isBrowserVideoTarget(target)) return null;
   const { exportVideo, webCodecsSupported } = await import('./video-export');
@@ -75,20 +76,24 @@ export async function convertVideoInBrowser(
   }
   const controller = new AbortController();
   const stop = (): void => controller.abort(signal?.reason);
-  signal?.addEventListener('abort', stop, { once: true });
+  const writable = disk ? await disk.createWritable() : null;
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
   try {
     const result = await exportVideo({
       videos: [{ blob: file, probe, duration: probe.duration, trimStart: 0, trimEnd: 0 }],
       audios: [],
       captions: null,
       settings: job,
-      writable: null,
+      writable,
       signal: controller.signal,
       onProgress: (fraction) => onProgress(fraction),
     });
+    if (disk) return { blob: await disk.getFile(), copied: result.copied };
     if (!result.blob) return null;
     return { blob: result.blob, copied: result.copied };
   } finally {
     signal?.removeEventListener('abort', stop);
+    await writable?.abort().catch(() => undefined);
   }
 }

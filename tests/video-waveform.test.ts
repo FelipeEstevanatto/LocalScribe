@@ -59,3 +59,16 @@ test('successive waveform updates preserve exact peaks across chunk boundaries a
   expect(live.levels).toEqual(buildWaveform(base, 14).levels);
   expect(live.loudest).toBe(1);
 });
+
+test('resuming inside a decoded packet preserves saved peaks and exact remaining extrema', () => {
+  const samples = Float32Array.of(-0.9, 0.2, 0.8, -0.75, 0.6, -0.1, 1, -1, 0.45, -0.33, 0.1);
+  const fresh = makeEnvelope(4);
+  addWavePlane(fresh, samples, 0, 11, 0, 1);
+  const resumed = makeEnvelope(4);
+  resumed.min.set(fresh.min.subarray(0, 2));
+  resumed.max.set(fresh.max.subarray(0, 2));
+  const overlap = samples.slice();
+  overlap.fill(1, 0, 6);
+  addWavePlane(resumed, overlap, 0, 11, 0, 1, 2);
+  expect(resumed).toEqual(fresh);
+});

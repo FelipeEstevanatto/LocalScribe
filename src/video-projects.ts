@@ -11,6 +11,8 @@
  * leaves the browser.
  */
 
+import { isLinkedProjectMedia, linkedProjectMedia, openLinkedMedia, replaceLinkedHandle, type LinkedProjectMedia } from './video-project-links';
+
 export interface VideoProjectSummary {
   id: string;
   name: string;
@@ -60,6 +62,8 @@ function withMediaRefs(data: unknown, found: Map<string, Blob>): unknown {
   const visit = (value: unknown): unknown => {
     if (!value || typeof value !== 'object') return value;
     if (value instanceof Blob) {
+      const linked = linkedProjectMedia(value);
+      if (linked) return linked;
       let key = storedKeys.get(value);
       if (!key) {
         key = [...found].find(([, blob]) => blob === value)?.[0] ?? crypto.randomUUID();
@@ -86,10 +90,11 @@ function withMediaRefs(data: unknown, found: Map<string, Blob>): unknown {
 }
 
 /** Replace media references with their Blobs, in place. */
-function withBlobs(data: unknown, media: Map<string, Blob>): unknown {
+function withBlobs(data: unknown, media: Map<string, Blob>, linked: Map<string, File>): unknown {
   const done = new Set<object>();
   const visit = (value: unknown): unknown => {
     if (!value || typeof value !== 'object') return value;
+    if (isLinkedProjectMedia(value)) return linked.get(value.localscribeLink);
     if (isMediaRef(value)) {
       const blob = media.get(value.localscribeMedia);
       if (!blob) throw new Error('A media file of this project is missing from local storage.');
@@ -109,11 +114,15 @@ function withBlobs(data: unknown, media: Map<string, Blob>): unknown {
 }
 
 /** Media keys referenced in a stored payload. */
-function referencedKeys(data: unknown): Set<string> {
+function referencedKeys(data: unknown, linked: Map<string, LinkedProjectMedia>): Set<string> {
   const keys = new Set<string>();
   const done = new Set<object>();
   const visit = (value: unknown): void => {
     if (!value || typeof value !== 'object' || done.has(value)) return;
+    if (isLinkedProjectMedia(value)) {
+      linked.set(value.localscribeLink, value);
+      return;
+    }
     if (isMediaRef(value)) {
       keys.add(value.localscribeMedia);
       return;
@@ -218,7 +227,8 @@ export async function loadVideoProject(id: string): Promise<VideoProject | null>
     requestResult(transaction.objectStore(PAYLOADS).get(id) as IDBRequest<{ id: string; data: unknown } | undefined>),
   ]);
   if (!summary || !payload) return null;
-  const keys = [...referencedKeys(payload.data)];
+  const linked = new Map<string, LinkedProjectMedia>();
+  const keys = [...referencedKeys(payload.data, linked)];
   const mediaStore = transaction.objectStore(MEDIA);
   const rows = await Promise.all(keys.map((key) => requestResult(mediaStore.get(key) as IDBRequest<{ key: string; blob: Blob } | undefined>)));
   const media = new Map<string, Blob>();
@@ -227,7 +237,34 @@ export async function loadVideoProject(id: string): Promise<VideoProject | null>
     media.set(row.key, row.blob);
     storedKeys.set(row.blob, row.key);
   }
-  return { ...summary, version: 1, data: withBlobs(payload.data, media) };
+  const linkedFiles = new Map<string, File>();
+  for (const [key, link] of linked) linkedFiles.set(key, await openLinkedMedia(link));
+  return { ...summary, version: 1, data: withBlobs(payload.data, media, linkedFiles) };
+}
+
+/** Validate the replacement before updating any persisted reference. */
+export async function relinkVideoProjectMedia(id: string, link: LinkedProjectMedia, handle: FileSystemFileHandle): Promise<void> {
+  const replacement = await replaceLinkedHandle(link, handle);
+  const db = await openDatabase();
+  const transaction = db.transaction(PAYLOADS, 'readwrite');
+  const store = transaction.objectStore(PAYLOADS);
+  const payload = await requestResult(store.get(id) as IDBRequest<{ id: string; data: unknown } | undefined>);
+  if (!payload) throw new Error('This project is no longer saved.');
+  function replace(value: unknown, visited = new Set<object>()): void {
+    if (!value || typeof value !== 'object' || visited.has(value) || value instanceof Blob || ArrayBuffer.isView(value)) return;
+    if (isLinkedProjectMedia(value)) {
+      if (value.localscribeLink === link.localscribeLink) {
+        value.handle = replacement.handle;
+        value.sourceModified = replacement.sourceModified;
+      }
+      return;
+    }
+    visited.add(value);
+    for (const child of Object.values(value)) replace(child, visited);
+  }
+  replace(payload.data);
+  store.put(payload);
+  await finished(transaction);
 }
 
 export async function deleteVideoProject(id: string): Promise<void> {

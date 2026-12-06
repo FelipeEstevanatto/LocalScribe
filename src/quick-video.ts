@@ -40,7 +40,7 @@ export interface VideoOptions {
 }
 
 export interface ToolFile { name: string; blob: Blob }
-export interface VideoOutput { files: ToolFile[]; note?: string }
+export interface VideoOutput { files: ToolFile[]; note?: string; savedToDisk?: boolean }
 export interface QuickVideoRun extends RunOptions {
   disk?: FileSystemFileHandle;
 }
@@ -267,7 +267,7 @@ async function browserVideoExport(
         : result.copied ? 'Video stream copied.' : 'Re-encoded in the browser.';
     if (writable && run.disk) {
       const saved = await run.disk.getFile();
-      return { files: [{ name: saved.name, blob: new Blob([saved], { type: mime }) }], note: how };
+      return { files: [{ name: saved.name, blob: new Blob([saved], { type: mime }) }], note: how, savedToDisk: true };
     }
     if (!result.blob) return null;
     return { files: [{ name: `${base}-${operation}.${format}`, blob: result.blob }], note: how };
@@ -319,10 +319,17 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
   const duration = end - start;
   const full = start === 0 && Math.abs(end - probe.duration) <= 0.005;
   const seek = [...(start > 0 ? ['-ss', seconds(start)] : []), ...(!full ? ['-t', seconds(duration)] : [])];
-  const command = (inputs: Blob | Blob[], args: string[], out: string, mime: string, span = duration) =>
-    ffmpeg.run(inputs, [...args, out], out, mime, outputOptions(run, span));
+  let saved: Blob | undefined;
+  const command = async (inputs: Blob | Blob[], args: string[], out: string, mime: string, span = duration, final = true) => {
+    const settings = outputOptions(run, span);
+    if (run.disk && final) {
+      saved = await ffmpeg.runToFile(inputs, [...args, out], out, mime, run.disk, settings);
+      return saved;
+    }
+    return ffmpeg.run(inputs, [...args, out], out, mime, settings);
+  };
   const one = (blob: Blob, extension: string, note?: string): VideoOutput => ({
-    files: [{ name: `${base}-${operation}.${extension}`, blob }], note,
+    files: [{ name: `${base}-${operation}.${extension}`, blob }], note, savedToDisk: blob === saved,
   });
   // Converting to the container the file already uses, with nothing else to
   // change, re-encoded the video and made it larger (1.29 MB to 2.02 MB in
@@ -437,12 +444,8 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     try {
       const blob = await compressInBrowser(file, plan, options.range, run);
       if (blob) {
-        if (run.disk) {
-          const writable = await run.disk.createWritable();
-          await writable.write(blob);
-          await writable.close();
-        }
-        return { files: [{ name: `${base}-${operation}.${format}`, blob }], note: `Converted in the browser · ${describePlan(plan, probe.fps || 30)}` };
+        return { files: [{ name: `${base}-${operation}.${format}`, blob }], note: `Converted in the browser · ${describePlan(plan, probe.fps || 30)}`,
+          savedToDisk: Boolean(run.disk) };
       }
     } catch (error) {
       run.signal?.throwIfAborted();
@@ -494,11 +497,6 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
         blob = retry;
       }
       if (blob) {
-        if (run.disk) {
-          const writable = await run.disk.createWritable();
-          await writable.write(blob);
-          await writable.close();
-        }
         const over = plan.limit && blob.size > options.targetMB * 1_000_000;
         const keep = !plan.limit && full && format === 'mp4' && /\.mp4$/i.test(file.name) && options.resolution <= 0 && blob.size >= file.size;
         if (keep && !run.disk) {
@@ -507,6 +505,7 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
         return {
           files: [{ name, blob }],
           note: over ? 'Export exceeded the size target. Lower the resolution or shorten the clip.' : `Compressed in the browser · ${described}`,
+          savedToDisk: Boolean(run.disk && !plan.limit),
         };
       }
     } catch (error) {
@@ -570,7 +569,7 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     // to stream copy is handled through the MOV muxer's rotate tag.
     try {
       const rotation = (((probe.rotation ?? 0) - angle) % 360 + 360) % 360;
-      const result = await command(file, ['-i', src, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-metadata:s:v:0', `rotate=${rotation}`], out, mime);
+      const result = await command(file, ['-i', src, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-metadata:s:v:0', `rotate=${rotation}`], out, mime, duration, false);
       const metadata = await ffmpeg.probe(result, run.signal);
       if ((((metadata.rotation ?? 0) % 360) + 360) % 360 === rotation) return one(result, format, 'Rotation metadata updated.');
     } catch {
@@ -641,7 +640,8 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
   args.push(...videoCodec(format, options.quality, target), '-pix_fmt', 'yuv420p', ...formatArgs(format));
   if (operation === 'video-compressor' && compressAudio) args.push('-b:a', String(compressAudio.bitrate), '-ac', String(compressAudio.channels));
   if (format === 'mp4' || format === 'mov' || format === 'm4v') args.push('-movflags', '+faststart');
-  let blob = await command(inputs, args, out, mime, operation === 'change-speed' ? duration / options.speed : duration);
+  let blob = await command(inputs, args, out, mime, operation === 'change-speed' ? duration / options.speed : duration,
+    !target || qualityMode || target <= 48_000);
   if (target && !qualityMode && blob.size > options.targetMB * 1_000_000 && target > 48_000) {
     const retryRate = Math.max(48_000, Math.floor(target * options.targetMB * 940_000 / blob.size));
     // Retry with the measured output-to-target ratio using the same dimensions.
@@ -649,7 +649,7 @@ export async function processVideo(ffmpeg: AudioFfmpeg, operation: VideoOperatio
     for (const [option, value] of [['-b:v', retryRate], ['-maxrate', retryRate], ['-bufsize', retryRate * 2]] as const) {
       retryArgs[retryArgs.indexOf(option) + 1] = String(value);
     }
-    const retry = await command(inputs, retryArgs, out, mime);
+    const retry = await command(inputs, retryArgs, out, mime, duration, false);
     if (retry.size < blob.size) blob = retry;
   }
   const note = target && !qualityMode && blob.size > options.targetMB * 1_000_000

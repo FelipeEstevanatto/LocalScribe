@@ -42,10 +42,11 @@ import { errorMessage, isAbortError } from './errors';
 import { translateUi } from './i18n';
 import { MicrophoneRecorder } from './recorder';
 import { audioContext } from './studio-player';
-import { addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, readWaveColumn, readWaveRange, type WaveEnvelope, type Waveform, type WaveformProgress } from './video-waveform';
+import { addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, overviewEnvelope, readWaveColumn, readWaveRange, type WaveEnvelope, type Waveform, type WaveformProgress } from './video-waveform';
 import { requestWaveform } from './video-waveform-client';
+import { WaveformCheckpoints } from './video-waveform-checkpoints';
 import { pruneCachedAssets, readCachedAsset, writeCachedAsset } from './video-asset-cache';
-import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings } from './video-preview-proxy';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, PREVIEW_PROXY_SECTION_SECONDS, compatibilityProxySettings, previewProxySection } from './video-preview-proxy';
 import { supportsWindowedPreview, WindowedPreviewAudio } from './video-preview-audio';
 import { createGlPreview, type GlPreview, type PreviewFallbackReason } from './video-gl-preview';
 import { createWebGpuPreview, type WebGpuPreview } from './video-webgpu-preview';
@@ -66,10 +67,12 @@ import {
   deleteVideoProject,
   listVideoProjects,
   loadVideoProject,
+  relinkVideoProjectMedia,
   saveVideoProject,
   type VideoProject,
   type VideoProjectSummary,
 } from './video-projects';
+import { linkedFilePicker, linkedProjectMedia, linkProjectFile, MissingLinkedMedia } from './video-project-links';
 import {
   audioClipLength,
   buildAudioMixPlan,
@@ -1253,6 +1256,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   const projectExport = $<HTMLButtonElement>('project-export');
   const projectImport = $<HTMLButtonElement>('project-import');
   const projectRelink = $<HTMLButtonElement>('project-relink');
+  const projectLink = $<HTMLButtonElement>('project-link');
+  projectLink.hidden = !linkedFilePicker();
+  let pendingRelink: { projectId: string; error: MissingLinkedMedia } | null = null;
   const projectFile = $<HTMLInputElement>('project-file');
   const projectRelinkFile = $<HTMLInputElement>('project-relink-file');
   const projectSettingsButton = $<HTMLButtonElement>('project-settings');
@@ -3147,7 +3153,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       if (!value || typeof value !== 'object') return;
       if (seen.has(value)) return;
       seen.add(value);
-      if (value instanceof Blob) { bytes += value.size; return; }
+      if (value instanceof Blob) { bytes += linkedProjectMedia(value) ? 512 : value.size; return; }
       if (value instanceof ArrayBuffer) { bytes += value.byteLength; return; }
       if (ArrayBuffer.isView(value)) { bytes += value.byteLength; return; }
       if (Array.isArray(value)) {
@@ -3512,6 +3518,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   function releaseProjectMedia(): void {
     pause();
     cancelAutoProxy();
+    releaseProxySections();
     clearAssPreview();
     pendingVideoSeek = null;
     clearAudioSource(originalSound.element);
@@ -3576,8 +3583,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       status.textContent = 'Wait for the current job to finish, then open a project.';
       return;
     }
+    pendingRelink = null;
     const project = await loadVideoProject(id).catch((error) => {
       status.textContent = errorMessage(error);
+      if (error instanceof MissingLinkedMedia) {
+        pendingRelink = { projectId: id, error };
+        setProjectMenu(true);
+      }
       return null;
     });
     if (!project) return;
@@ -3847,7 +3859,38 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     projectFile.value = '';
     if (file) void importProjectArchive(file);
   });
-  projectRelink.addEventListener('click', () => projectRelinkFile.click());
+  projectLink.addEventListener('click', async () => {
+    const picker = linkedFilePicker();
+    if (!picker) return;
+    try {
+      const handles = await picker({ multiple: true });
+      const files = await Promise.all(handles.map(linkProjectFile));
+      setProjectMenu(false);
+      await addFiles(files);
+    } catch (error) {
+      if (!isAbortError(error)) status.textContent = errorMessage(error);
+    }
+  });
+  projectRelink.addEventListener('click', async () => {
+    const pending = pendingRelink;
+    if (!pending) {
+      projectRelinkFile.click();
+      return;
+    }
+    const picker = linkedFilePicker();
+    if (!picker) {
+      status.textContent = 'Open this project in a browser that can link local files.';
+      return;
+    }
+    try {
+      const [handle] = await picker({ multiple: false });
+      if (!handle || pending !== pendingRelink) return;
+      await relinkVideoProjectMedia(pending.projectId, pending.error.link, handle);
+      await openSavedProject(pending.projectId);
+    } catch (error) {
+      if (!isAbortError(error)) status.textContent = errorMessage(error);
+    }
+  });
   projectRelinkFile.addEventListener('change', () => {
     const files = Array.from(projectRelinkFile.files ?? []);
     projectRelinkFile.value = '';
@@ -4153,68 +4196,104 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   const attemptedAutoProxies = new WeakSet<MediaAsset>();
+  const finishedProxySections = new WeakMap<MediaAsset, Set<number>>();
+  const failedProxySections = new WeakMap<MediaAsset, Set<number>>();
+  const attachedProxySections = new Map<string, string>();
   let autoProxyTimer = 0;
-  let autoProxyJob: { asset: MediaAsset; worker?: Worker } | null = null;
+  let autoProxyJob: { asset: MediaAsset; section: number; worker?: Worker } | null = null;
+
+  function proxySectionKey(media: string, section: number): string {
+    return `proxy:section-v1:${media}:${section}`;
+  }
 
   function cancelAutoProxy(): void {
     window.clearTimeout(autoProxyTimer);
     autoProxyTimer = 0;
-    if (!autoProxyJob) return;
-    autoProxyJob.worker?.terminate();
-    attemptedAutoProxies.delete(autoProxyJob.asset);
+    autoProxyJob?.worker?.terminate();
     autoProxyJob = null;
+  }
+
+  function releaseProxySections(): void {
+    for (const url of attachedProxySections.values()) URL.revokeObjectURL(url);
+    attachedProxySections.clear();
   }
 
   function scheduleAutoProxy(): void {
     if (autoProxyTimer || autoProxyJob || playing || scrubbing || operation || recording ||
         previewQuality === 'full' || !root.checkVisibility()) return;
-    const eligible = (entry: MediaAsset): boolean => entry.kind === 'video' && !entry.proxy &&
-      Math.max(entry.probe.width, entry.probe.height) >= 3840 && !attemptedAutoProxies.has(entry) &&
-      !largeMkvWaveformPending(entry.file);
-    const asset = assets.find((entry) => entry.file === activeVideo?.file && eligible(entry)) ??
-      assets.find(eligible);
-    if (!asset) return;
+    const found = videoAt(Math.min(time, Math.max(0, totalVideo() - 0.001)));
+    const asset = found && assets.find((entry) => entry.file === found.clip.file);
+    if (!asset || !found || asset.kind !== 'video' || asset.proxy || attemptedAutoProxies.has(asset) ||
+        Math.max(asset.probe.width, asset.probe.height) < 3840 || !asset.duration) return;
+    const media = asset.key;
+    const focused = previewProxySection(asset.duration, found.local);
+    const count = Math.ceil(asset.duration / PREVIEW_PROXY_SECTION_SECONDS);
+    const finished = finishedProxySections.get(asset) ?? new Set<number>();
+    const failed = failedProxySections.get(asset) ?? new Set<number>();
+    finishedProxySections.set(asset, finished);
+    failedProxySections.set(asset, failed);
+    let section = focused;
+    const needsFocus = !attachedProxySections.has(proxySectionKey(media, focused)) && !failed.has(focused);
+    if (!needsFocus) {
+      if (largeMkvWaveformPending(asset.file)) return;
+      // After the playhead, work outward so nearby seeks benefit first.
+      const available = (item: number) => item >= 0 && item < count && !finished.has(item) && !failed.has(item);
+      for (let distance = 1; distance <= count; distance += 1) {
+        if (available(focused + distance)) { section = focused + distance; break; }
+        if (available(focused - distance)) { section = focused - distance; break; }
+      }
+      if (section === focused) return;
+    }
+    const key = proxySectionKey(media, section);
     autoProxyTimer = window.setTimeout(async () => {
       autoProxyTimer = 0;
-      if (playing || scrubbing || operation || recording || !root.checkVisibility() || !assets.includes(asset)) return;
-      const job: NonNullable<typeof autoProxyJob> = { asset };
+      if (playing || scrubbing || operation || recording || !root.checkVisibility() || !assets.includes(asset) || asset.key !== media) return;
+      const job: NonNullable<typeof autoProxyJob> = { asset, section };
       autoProxyJob = job;
-      attemptedAutoProxies.add(asset);
-      const key = `proxy:short-gop-v2:${asset.key}`;
-      const finish = (proxy: ClipProxy | null): void => {
+      const start = section * PREVIEW_PROXY_SECTION_SECONDS;
+      const end = Math.min(asset.duration, start + PREVIEW_PROXY_SECTION_SECONDS);
+      const finish = async (proxy: ClipProxy | null, fromCache = false): Promise<void> => {
         job.worker?.terminate();
         if (autoProxyJob !== job) return;
-        autoProxyJob = null;
-        if (proxy && assets.includes(asset) && !asset.proxy) {
-          setAssetProxy(asset, proxy);
-          renderMediaPool();
-          if (!scrubbing) syncMedia(true);
+        if (proxy && assets.includes(asset) && asset.key === media && !asset.proxy) {
+          finished.add(section);
+          const current = videoAt(Math.min(time, Math.max(0, totalVideo() - 0.001)));
+          if (current?.clip.file === asset.file && Math.abs(previewProxySection(asset.duration, current.local) - section) <= 1) {
+            if (!attachedProxySections.has(key)) attachedProxySections.set(key, URL.createObjectURL(proxy.blob));
+            if (current && section === previewProxySection(asset.duration, current.local)) syncMedia(true);
+            for (const [oldKey, url] of attachedProxySections) {
+              if (attachedProxySections.size <= 6) break;
+              if (oldKey === key || url === preview.getAttribute('src')) continue;
+              attachedProxySections.delete(oldKey);
+              URL.revokeObjectURL(url);
+            }
+          }
+          if (!fromCache) await writeCachedAsset(key, proxy);
+        } else {
+          failed.add(section);
         }
+        if (autoProxyJob !== job) return;
+        autoProxyJob = null;
         scheduleAutoProxy();
       };
       try {
         const cached = await readCachedAsset<ClipProxy>(key);
         if (autoProxyJob !== job) return;
-        if (cached || !assets.includes(asset)) {
-          finish(cached);
+        if (cached) {
+          await finish(cached, true);
           return;
         }
-        const { width, height, bitrate, audioBitrate } = compatibilityProxySettings(
-          { ...asset.probe, duration: asset.duration }, asset.probe.hasAudio ? PREVIEW_AUDIO_BITRATE : 0,
-        );
+        const { width, height, bitrate } = compatibilityProxySettings({ ...asset.probe, duration: asset.duration });
         const worker = new Worker(new URL('./video-proxy-worker.ts', import.meta.url), { type: 'module' });
         job.worker = worker;
-        worker.onmessage = ({ data }: MessageEvent<Blob | null>) => {
-          const proxy = data ? { blob: data, width, height } : null;
-          if (proxy && autoProxyJob === job) void writeCachedAsset(key, proxy);
-          finish(proxy);
-        };
-        worker.onerror = () => finish(null);
-        worker.postMessage({ file: asset.file, width, height, bitrate, audioBitrate });
+        worker.onmessage = ({ data }: MessageEvent<Blob | null>) => void finish(data ? { blob: data, width, height } : null);
+        worker.onerror = () => void finish(null);
+        const maxBytes = Math.max(1, Math.floor(COMPATIBILITY_PREVIEW_MAX_BYTES * (end - start) / asset.duration));
+        worker.postMessage({ file: asset.file, width, height, bitrate, audioBitrate: 0, range: { start, end, maxBytes } });
       } catch {
-        finish(null);
+        await finish(null);
       }
-    }, 750);
+    }, needsFocus ? 350 : 1250);
   }
 
   async function buildProxy(asset: MediaAsset): Promise<void> {
@@ -5656,10 +5735,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   async function decodeWaveform(
     file: File, index: number, duration: number, signal: AbortSignal, fallbackFile: () => Promise<File>,
-    onProgress: (progress: WaveformProgress) => void,
+    onProgress: (progress: WaveformProgress) => void, checkpoint?: WaveEnvelope,
   ): Promise<Waveform | null> {
     try {
-      const waveform = await requestWaveform({ kind: 'overview', file, track: index, duration }, signal, onProgress);
+      const query = new URLSearchParams(location.search);
+      const waveform = await requestWaveform({ kind: 'overview', file, track: index, duration, checkpoint,
+        sparseRead: query.has('waveform-sparse') && /\.mk[va]$/i.test(file.name) }, signal, onProgress, (stats) => {
+        root.dispatchEvent(new CustomEvent('waveform-scan', { bubbles: true, detail: stats }));
+      });
       if (waveform) return waveform;
     } catch (error) {
       if (isAbortError(error)) throw error;
@@ -5738,15 +5821,28 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     void (async () => {
       let waveform = await readCachedAsset<Waveform>(cacheKey);
       if (!waveform) {
+        const base = overviewEnvelope(duration);
+        const checkpoints = duration > 120 || file.size > 256 * 1024 * 1024
+          ? new WaveformCheckpoints(cacheKey, duration, base.min.length) : null;
+        const checkpoint = await checkpoints?.restore();
         let partial: Waveform | undefined;
-        waveform = await queuePeaks(() => decodeWaveform(file, index, duration, signal, fallbackFile, (progress) => {
-          partial ??= buildWaveform(makeEnvelope(progress.bucketCount), duration);
+        if (checkpoint?.min.length) {
+          partial = buildWaveform(base, duration);
+          appendWaveformProgress(partial, { ...checkpoint, kind: 'progress', bucketCount: base.min.length, firstBucket: 0 });
+          publish(partial, 0);
+        }
+        const scan = await queuePeaks(() => decodeWaveform(file, index, duration, signal, fallbackFile, (progress) => {
+          partial ??= buildWaveform(base, duration);
           const from = partial.scannedUntil ?? 0;
           appendWaveformProgress(partial, progress);
           publish(partial, from);
-        }));
-        if (!waveform) return;
-        void writeCachedAsset(cacheKey, waveform);
+          checkpoints?.record(base, progress.firstBucket + progress.min.length);
+        }, checkpoint));
+        if (!scan) return;
+        waveform = scan;
+        void (async () => {
+          if (await writeCachedAsset(cacheKey, scan)) await checkpoints?.clear();
+        })();
       }
       publish(waveform, 0);
     })().catch(() => undefined).finally(() => {
@@ -13943,6 +14039,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   /** Show the right clip and keep its media close to the timeline clock. */
   function syncMedia(force = false, scrub = false): void {
     const found = videoAt(Math.min(time, Math.max(0, totalVideo() - 0.001)));
+    const section = found && previewSectionAt(found.clip, found.local);
+    const source = section?.url ?? (found && previewSourceUrl(found.clip));
     applyPreviewTransform(found?.clip ?? null, false);
     if (!found) {
       if (activeVideo) {
@@ -13954,27 +14052,28 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         previewGain.gain.value = 0;
       }
     } else if (activeVideo !== found.clip ||
-        (!found.clip.image && preview.getAttribute('src') !== previewSourceUrl(found.clip))) {
+        (!found.clip.image && preview.getAttribute('src') !== source)) {
       activeVideo = found.clip;
       pendingVideoSeek = null;
       if (found.clip.image) {
         preview.pause();
         preview.classList.add('hidden');
-        still.src = previewSourceUrl(found.clip);
+        if (source) still.src = source;
         still.classList.remove('hidden');
       } else {
         still.classList.add('hidden');
         preview.classList.remove('hidden');
-        preview.src = previewSourceUrl(found.clip);
+        if (source) preview.src = source;
       }
       applyOriginalVolume();
       force = true;
     }
     if (found) preview.playbackRate = speedAtSource(found.clip.effects, found.local);
     if (found && !found.clip.image) {
-      const drift = Math.abs(preview.currentTime - found.local);
+      const local = found.local - (section?.start ?? 0);
+      const drift = Math.abs(preview.currentTime - local);
       if (force || drift > 0.25) {
-        pendingVideoSeek = found.local;
+        pendingVideoSeek = local;
         if (!scrub || !preview.seeking) flushVideoSeek();
       }
       if (playing && preview.paused) void preview.play().catch(() => undefined);
@@ -14143,6 +14242,12 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     stopAudioMix();
     audioMixNeedsStart = playing;
     syncMedia(true, scrub);
+    if (!playing && !scrubbing && !scrub) {
+      const found = videoAt(Math.min(time, Math.max(0, totalVideo() - 0.001)));
+      if (found && !previewSectionAt(found.clip, found.local) && (autoProxyTimer || (autoProxyJob &&
+        (autoProxyJob.asset.file !== found.clip.file || autoProxyJob.section !== previewProxySection(found.clip.duration, found.local))))) cancelAutoProxy();
+      scheduleAutoProxy();
+    }
     positionPlayhead();
     if (keepVisible) keepPlayheadVisible();
     updateTransformOverlay();
@@ -14404,6 +14509,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   function attachScrubber(target: HTMLElement): void {
     target.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || (event.target instanceof Element && event.target.closest('.vt-clip, .vt-cue'))) return;
+      cancelAutoProxy();
       scrubbing = true;
       seekFromPointer(event.clientX, true);
       try { target.setPointerCapture(event.pointerId); } catch { /* synthetic or already released */ }
@@ -18789,6 +18895,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       width: first?.probe.width || 1280,
       height: first?.probe.height || 720,
     }, undefined, { width: customWidth, height: customHeight });
+  }
+
+  function previewSectionAt(clip: VideoClip, local: number): { url: string; start: number } | null {
+    if (playing || clip.image || clip.proxy || previewQuality === 'full') return null;
+    const section = previewProxySection(clip.duration, local);
+    const url = attachedProxySections.get(proxySectionKey(mediaKey(clip.file), section));
+    return url ? { url, start: section * PREVIEW_PROXY_SECTION_SECONDS } : null;
   }
 
   function previewSourceUrl(clip: VideoClip): string {

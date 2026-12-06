@@ -1,17 +1,20 @@
 import { ALL_FORMATS, AppendOnlyStreamTarget, BlobSource, canEncodeAudio, Conversion, Input, Mp4OutputFormat, Output } from 'mediabunny';
 import { COMPATIBILITY_PREVIEW_MAX_BYTES } from './video-preview-proxy';
 
-self.onmessage = async ({ data }: MessageEvent<{ file: File; width: number; height: number; bitrate: number; audioBitrate: number }>) => {
-  const { file, width, height, bitrate, audioBitrate } = data;
+self.onmessage = async ({ data }: MessageEvent<{
+  file: File; width: number; height: number; bitrate: number; audioBitrate: number;
+  range?: { start: number; end: number; maxBytes: number };
+}>) => {
+  const { file, width, height, bitrate, audioBitrate, range } = data;
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack();
     const audio = await input.getAudioTracks();
-    if (!video || audio.length > 1) {
+    if (!video || (!range && audio.length > 1)) {
       self.postMessage(null);
       return;
     }
-    if (audio[0]) {
+    if (!range && audio[0]) {
       const codec = await audio[0].getCodec();
       if ((codec === 'ac3' || codec === 'eac3') && !(await audio[0].canDecode())) {
         const { registerAc3Decoder } = await import('@mediabunny/ac3');
@@ -31,17 +34,19 @@ self.onmessage = async ({ data }: MessageEvent<{ file: File; width: number; heig
     const target = new AppendOnlyStreamTarget(new WritableStream<Uint8Array<ArrayBuffer>>({
       write(bytes) {
         size += bytes.byteLength;
-        if (size > COMPATIBILITY_PREVIEW_MAX_BYTES) throw new Error('The preview exceeds its output budget.');
+        if (size > (range?.maxBytes ?? COMPATIBILITY_PREVIEW_MAX_BYTES)) throw new Error('The preview exceeds its output budget.');
         chunks.push(new Blob([bytes]));
       },
     }));
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'fragmented' }), target });
     const conversion = await Conversion.init({
       input, output, tracks: 'primary',
-      video: { codec: 'avc', width, height, fit: 'contain', bitrate, keyFrameInterval: 0.5 },
-      audio: audio.length ? { codec: 'aac', sampleRate: 48_000, numberOfChannels: 2, bitrate: audioBitrate } : undefined,
+      trim: range && { start: range.start, end: range.end },
+      video: { codec: 'avc', width, height, fit: 'contain', bitrate, keyFrameInterval: 0.5, forceTranscode: Boolean(range) },
+      audio: range ? { discard: true } : audio.length
+        ? { codec: 'aac', sampleRate: 48_000, numberOfChannels: 2, bitrate: audioBitrate } : undefined,
     });
-    if (!conversion.isValid || conversion.discardedTracks.some((track) => track.track === video || track.track === audio[0])) {
+    if (!conversion.isValid || conversion.discardedTracks.some((track) => track.track === video || (!range && track.track === audio[0]))) {
       self.postMessage(null);
       return;
     }

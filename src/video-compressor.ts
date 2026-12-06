@@ -193,6 +193,7 @@ export function describePlan(plan: CompressPlan, sourceFps: number): string {
 export interface CompressRun {
   signal?: AbortSignal;
   onProgress?: (progress: { ratio: number | null; time: number }) => void;
+  disk?: FileSystemFileHandle;
 }
 
 let aacFloor: Promise<number> | null = null;
@@ -234,7 +235,7 @@ export async function compressInBrowser(file: File, plan: CompressPlan, range: {
   // orientation, and Mediabunny keeps the rotation as metadata.
   if (typeof VideoEncoder === 'undefined') return null;
   const mediabunny = await import('mediabunny');
-  const { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Output, canEncodeAudio, canEncodeVideo } = mediabunny;
+  const { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Output, StreamTarget, canEncodeAudio, canEncodeVideo } = mediabunny;
   if (!(await canEncodeVideo(plan.codec, { width: plan.width, height: plan.height, bitrate: plan.videoBitrate }).catch(() => false))) return null;
   if (plan.audio && plan.audio.codec === 'aac' && !(await canEncodeAudio('aac').catch(() => false))) {
     const { ensureAac } = await import('./mediabunny-engine');
@@ -246,10 +247,12 @@ export async function compressInBrowser(file: File, plan: CompressPlan, range: {
     : plan.format === 'mkv'
       ? new mediabunny.MkvOutputFormat()
       : plan.format === 'mov'
-        ? new mediabunny.MovOutputFormat({ fastStart: 'in-memory' })
-        : new mediabunny.Mp4OutputFormat({ fastStart: 'in-memory' });
+        ? new mediabunny.MovOutputFormat({ fastStart: run.disk ? false : 'in-memory' })
+        : new mediabunny.Mp4OutputFormat({ fastStart: run.disk ? false : 'in-memory' });
+  const writable = run.disk ? await run.disk.createWritable() : null;
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-  const target = new BufferTarget();
+  const buffer = writable ? null : new BufferTarget();
+  const target = writable ? new StreamTarget(writable, { chunked: true, chunkSize: 2 * 1024 * 1024 }) : buffer!;
   const output = new Output({ format, target });
   const length = Math.max(0, range.end - range.start);
   try {
@@ -282,9 +285,11 @@ export async function compressInBrowser(file: File, plan: CompressPlan, range: {
       run.signal?.removeEventListener('abort', stop);
     }
     run.signal?.throwIfAborted();
-    return new Blob([target.buffer!], { type: COMPRESS_FORMATS[plan.format].mime });
+    const bytes = run.disk ? await run.disk.getFile() : buffer!.buffer!;
+    return new Blob([bytes], { type: COMPRESS_FORMATS[plan.format].mime });
   } finally {
     input.dispose();
+    await writable?.abort().catch(() => undefined);
   }
 }
 

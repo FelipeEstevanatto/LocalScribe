@@ -1,14 +1,15 @@
-import type { WaveEnvelope, Waveform, WaveformProgress, WaveformRequest } from './video-waveform';
+import type { WaveEnvelope, Waveform, WaveformProgress, WaveformRequest, WaveformScanStats } from './video-waveform';
 
 export function requestWaveform(
   request: Extract<WaveformRequest, { kind: 'overview' | 'pcm' }>, signal: AbortSignal,
-  onProgress?: (progress: WaveformProgress) => void,
+  onProgress?: (progress: WaveformProgress) => void, onStats?: (stats: WaveformScanStats) => void,
 ): Promise<Waveform | null>;
 export function requestWaveform(
   request: Extract<WaveformRequest, { kind: 'range' }>, signal: AbortSignal,
 ): Promise<WaveEnvelope | null>;
 export function requestWaveform(
   request: WaveformRequest, signal: AbortSignal, onProgress?: (progress: WaveformProgress) => void,
+  onStats?: (stats: WaveformScanStats) => void,
 ): Promise<Waveform | WaveEnvelope | null> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -26,9 +27,10 @@ export function requestWaveform(
       resolve(null);
     };
     signal.addEventListener('abort', cancel, { once: true });
-    worker.onmessage = (event: MessageEvent<Waveform | WaveEnvelope | WaveformProgress | null>) => {
+    worker.onmessage = (event: MessageEvent<Waveform | WaveEnvelope | WaveformProgress | WaveformScanStats | null>) => {
       if (event.data && 'kind' in event.data) {
-        onProgress?.(event.data);
+        if (event.data.kind === 'progress') onProgress?.(event.data);
+        else onStats?.(event.data);
         return;
       }
       cleanup();
