@@ -207,61 +207,6 @@
       <div id="view-transcribe" class="hidden">
 
 
-      <div id="session-strip" class="setup-card">
-        <label class="model-choice">Model <select id="session-model-select" class="select text-sm" aria-label="Select a model"></select></label>
-        <details class="model-options">
-          <summary>Model settings &amp; presets</summary>
-          <div class="model-controls">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="text-[9px] font-semibold uppercase tracking-[0.16em] text-indigo-300/70">Model setup</p>
-                <span id="variant-count" class="text-[10px] text-slate-500"></span>
-              </div>
-              <div class="mt-1.5 flex flex-wrap items-baseline gap-2">
-                <span id="session-model" class="text-sm font-semibold text-white">Fluid Speech Mini</span>
-                <span id="session-detail" class="text-[11px] text-slate-500"></span>
-              </div>
-              <div class="mt-2 flex flex-wrap items-center gap-2">
-                <span id="session-status-dot" class="status-dot"></span>
-                <span id="session-status" class="text-[10px] text-slate-400">Checking…</span>
-                <span id="session-fit" class="badge badge-muted">Checking…</span>
-                <span id="session-cache" class="badge badge-muted">Checking…</span>
-              </div>
-            </div>
-            <div class="setup-actions">
-              <div class="segmented" role="group" aria-label="Inference device">
-                <button id="device-webgpu" type="button" class="segmented-btn" aria-pressed="true">WebGPU</button>
-                <button id="device-cpu" type="button" class="segmented-btn" aria-pressed="false">WASM</button>
-              </div>
-              <select id="session-variant-select" class="select hidden w-auto max-w-[230px] text-xs" aria-label="Model precision"></select>
-              <button id="session-preload" type="button" class="btn-primary">Load model</button>
-              <a href="#models" class="btn-ghost">All models</a>
-            </div>
-          </div>
-          <div id="session-preferences"></div>
-          <div id="transcribe-presets" class="mb-5">
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <p class="field-label">Presets</p>
-              <p class="text-[10px] text-slate-400">A preset picks the model, language, and clean mode.</p>
-            </div>
-            <div id="preset-row" class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Job presets"></div>
-          </div>
-        </details>
-        <div id="session-progress" class="setup-progress hidden">
-          <div class="setup-progress-row">
-            <span id="session-progress-label">Preparing…</span>
-            <span id="session-progress-detail">0%</span>
-          </div>
-          <div class="progress-track">
-            <div id="session-progress-bar" class="progress-bar" role="progressbar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
-          </div>
-          <div class="mt-2 flex items-center justify-between gap-2">
-            <span class="text-[10px] text-slate-500">Cached after the first load.</span>
-            <button id="session-cancel" type="button" class="btn-ghost hidden">Cancel</button>
-          </div>
-        </div>
-      </div>
-
       <div id="transcribe-error-slot"></div>
       <div id="error-banner" class="mb-5 hidden rounded-2xl border border-rose-400/20 bg-rose-950/40 p-4 text-sm text-rose-200 shadow-xl shadow-black/20" role="alert">
         <div class="flex items-start gap-3">
@@ -282,9 +227,9 @@
         </div>
       </div>
 
-      <div id="transcribe-workspace" class="grid items-start gap-5 lg:grid-cols-2">
+      <div id="transcribe-workspace" class="recognition-grid">
         <!-- ───────────────────────────── Input ───────────────────────────── -->
-        <section class="card p-5 sm:p-6" aria-labelledby="input-heading">
+        <section class="card recognition-source" aria-labelledby="input-heading">
           <div class="flex items-start justify-between gap-4">
             <div>
               <h2 id="input-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Audio or video</h2>
@@ -300,7 +245,7 @@
           >
             <input
               id="file-input"
-              type="file"
+              type="file" multiple
               accept=".ogg,.oga,.wav,.mp3,.m4a,.mp4,.m4v,.webm,.mov,.mkv,audio/ogg,audio/wav,audio/mpeg,audio/mp4,audio/x-m4a,audio/*,video/mp4,video/webm,video/quicktime"
               class="hidden"
               tabindex="-1"
@@ -388,66 +333,135 @@
             </div>
           </div>
 
-          <button id="transcribe-btn" type="button" class="btn-primary mt-5 w-full" disabled>
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" />
-            </svg>
-            <span data-label>Transcribe locally</span>
-          </button>
-          <p id="download-hint" class="mt-2 min-h-4 text-center text-[10px] leading-relaxed text-slate-400" aria-live="polite"></p>
-          <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-300">
-            <input id="transcription-recovery" type="checkbox" class="checkbox" />
-            <span>Save progress in this tab</span>
-          </label>
-          <p id="transcription-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
-
-          <div id="transcribe-progress-slot"></div>
-          <div id="progress-panel" class="mt-4 hidden rounded-2xl border border-white/10 bg-white/5 p-4">
-            <div class="flex items-center justify-between gap-3">
-              <p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Progress</p>
-              <button id="cancel-btn" type="button" class="hidden text-[11px] font-medium text-slate-400 transition hover:text-white">Cancel</button>
-            </div>
-
-            <div id="download-progress" class="mt-3 hidden">
-              <div class="flex items-baseline justify-between gap-3">
-                <span id="download-label" class="min-w-0 flex-1 truncate text-xs text-slate-300">Model download</span>
-                <span id="download-detail" class="shrink-0 font-mono text-[10px] text-slate-400">0%</span>
-              </div>
-              <div class="progress-track mt-2">
-                <div id="download-bar" class="progress-bar" role="progressbar" aria-label="Model download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
-              </div>
-              <p id="download-rate" class="mt-1.5 min-h-4 font-mono text-[10px] text-slate-400" aria-live="polite">Calculating speed…</p>
-            </div>
-
-            <div id="inference-progress" class="mt-3 hidden">
-              <div class="flex items-baseline justify-between gap-3">
-                <span id="inference-label" class="min-w-0 flex-1 truncate text-xs text-slate-300">Transcription</span>
-                <span id="inference-detail" class="shrink-0 font-mono text-[10px] text-slate-400">0%</span>
-              </div>
-              <div class="progress-track mt-2">
-                <div id="inference-bar" class="progress-bar" role="progressbar" aria-label="Transcription progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
-              </div>
-            </div>
-
-            <p id="progress-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
-          </div>
-
-
         </section>
 
-        <!-- ──────────────────────────── Transcript ─────────────────────────── -->
-        <section class="card flex min-h-[500px] flex-col p-5 sm:p-6" aria-labelledby="output-heading">
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <h2 id="output-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Transcript</h2>
+        <div id="session-strip" class="card">
+          <label class="model-choice">Model <select id="session-model-select" class="select model-menu" aria-label="Select a model"></select></label>
+          <div id="session-preferences"></div>
+            <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
+              <input id="auto-speakers" type="checkbox" class="checkbox mt-0.5" />
+              <span>
+                Auto-detect speakers
+                <span class="block text-[10px] text-slate-400">Up to 8 speakers · 80 MB download</span>
+              </span>
+            </label>
+
+          <details class="model-options">
+            <summary>Model settings &amp; presets</summary>
+            <div class="model-controls">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-[9px] font-semibold uppercase tracking-[0.16em] text-indigo-300/70">Model setup</p>
+                  <span id="variant-count" class="text-[10px] text-slate-500"></span>
+                </div>
+                <div class="mt-1.5 flex flex-wrap items-baseline gap-2">
+                  <span id="session-model" class="text-sm font-semibold text-white">Fluid Speech Mini</span>
+                  <span id="session-detail" class="text-[11px] text-slate-500"></span>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <span id="session-status-dot" class="status-dot"></span>
+                  <span id="session-status" class="text-[10px] text-slate-400">Checking…</span>
+                  <span id="session-fit" class="badge badge-muted">Checking…</span>
+                  <span id="session-cache" class="badge badge-muted">Checking…</span>
+                </div>
+              </div>
+              <div class="setup-actions">
+                <div class="segmented" role="group" aria-label="Inference device">
+                  <button id="device-webgpu" type="button" class="segmented-btn" aria-pressed="true">WebGPU</button>
+                  <button id="device-cpu" type="button" class="segmented-btn" aria-pressed="false">WASM</button>
+                </div>
+                <select id="session-variant-select" class="select hidden w-auto max-w-[230px] text-xs" aria-label="Model precision"></select>
+                <button id="session-preload" type="button" class="btn-primary">Load model</button>
+                <a href="./models/" data-view-link="models" class="btn-ghost">All models</a>
+              </div>
             </div>
-            <div class="flex shrink-0 items-center gap-1.5 text-[10px] text-slate-400">
+
+            <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
+              <input id="polish-toggle" type="checkbox" class="checkbox mt-0.5" />
+              <span>
+                Format spoken punctuation and numbers
+
+              </span>
+            </label>
+
+            <label class="mt-3 flex items-center gap-2 text-slate-300">
+              <input id="transcription-recovery" type="checkbox" class="checkbox" />
+              <span>Save progress in this tab</span>
+            </label>
+            <p id="transcription-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
+
+            <div id="transcribe-presets" class="mb-5">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="field-label">Presets</p>
+                <p class="text-[10px] text-slate-400">A preset picks the model, language, and clean mode.</p>
+              </div>
+              <div id="preset-row" class="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Job presets"></div>
+            </div>
+          </details>
+          <div id="session-progress" class="setup-progress hidden">
+            <div class="setup-progress-row">
+              <span id="session-progress-label">Preparing…</span>
+              <span id="session-progress-detail">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="session-progress-bar" class="progress-bar" role="progressbar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2">
+              <span class="text-[10px] text-slate-500">Cached after the first load.</span>
+              <button id="session-cancel" type="button" class="btn-ghost hidden">Cancel</button>
+            </div>
+          </div>
+          <button id="transcribe-btn" type="button" class="btn-primary mt-5 w-full" disabled>
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" />
+              </svg>
+              <span data-label>Transcribe locally</span>
+            </button>
+            <p id="download-hint" class="mt-2 min-h-4 text-center text-[10px] leading-relaxed text-slate-400" aria-live="polite"></p>
+            <div id="transcribe-progress-slot"></div>
+            <div id="progress-panel" class="mt-4 hidden rounded-2xl border border-white/10 bg-white/5 p-4">
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Progress</p>
+                <button id="cancel-btn" type="button" class="hidden text-[11px] font-medium text-slate-400 transition hover:text-white">Cancel</button>
+              </div>
+
+              <div id="download-progress" class="mt-3 hidden">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span id="download-label" class="min-w-0 flex-1 truncate text-xs text-slate-300">Model download</span>
+                  <span id="download-detail" class="shrink-0 font-mono text-[10px] text-slate-400">0%</span>
+                </div>
+                <div class="progress-track mt-2">
+                  <div id="download-bar" class="progress-bar" role="progressbar" aria-label="Model download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+                </div>
+                <p id="download-rate" class="mt-1.5 min-h-4 font-mono text-[10px] text-slate-400" aria-live="polite">Calculating speed…</p>
+              </div>
+
+              <div id="inference-progress" class="mt-3 hidden">
+                <div class="flex items-baseline justify-between gap-3">
+                  <span id="inference-label" class="min-w-0 flex-1 truncate text-xs text-slate-300">Transcription</span>
+                  <span id="inference-detail" class="shrink-0 font-mono text-[10px] text-slate-400">0%</span>
+                </div>
+                <div class="progress-track mt-2">
+                  <div id="inference-bar" class="progress-bar" role="progressbar" aria-label="Transcription progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+                </div>
+              </div>
+
+              <p id="progress-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
+            </div>
+
+
+            <p id="status-line" class="mt-4 border-t border-white/5 pt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
+
+        </div>
+        <details id="transcript-panel" class="card recognition-panel">
+          <summary>
+            <span id="output-heading">Transcript</span>
+            <span class="recognition-counts">
               <span id="word-count">0 words</span>
               <span aria-hidden="true">·</span>
               <span id="char-count">0 chars</span>
-            </div>
-          </div>
-
+            </span>
+          </summary>
           <textarea
             id="transcript"
             class="transcript mt-5 flex-1"
@@ -480,26 +494,9 @@
             </button>
             <button id="clear-btn" type="button" class="btn-ghost ml-auto" disabled>New</button>
           </div>
-          <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
-            <input id="auto-speakers" type="checkbox" class="checkbox mt-0.5" />
-            <span>
-              Auto-detect speakers
-              <span class="block text-[10px] text-slate-400">Up to 8 speakers · 80 MB download</span>
-            </span>
-          </label>
           <p id="speakers-status" class="mt-2 hidden text-[10px] text-slate-400" role="status"></p>
 
-          <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
-            <input id="polish-toggle" type="checkbox" class="checkbox mt-0.5" />
-            <span>
-              Format spoken punctuation and numbers
-
-            </span>
-          </label>
-
           <p id="run-stats" class="mt-3 hidden rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-400"></p>
-
-          <p id="status-line" class="mt-4 border-t border-white/5 pt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3">
             <p class="text-[10px] leading-relaxed text-slate-400">
@@ -507,21 +504,15 @@
             </p>
             <button type="button" data-view-link="history" class="btn-ghost">Open history →</button>
           </div>
-        </section>
+        </details>
       </div>
 
       <!-- ───────────────────────────── Queue ───────────────────────────── -->
-      <section id="transcribe-queue" class="card mt-5 scroll-mt-6 p-5 sm:p-6" aria-labelledby="queue-heading">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p class="eyebrow">Batch</p>
-            <h2 id="queue-heading" class="mt-1 text-lg font-semibold tracking-tight">Queue</h2>
-            <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-              Run several audio or video files one at a time with the settings above. Each result is saved to history when history is on.
-            </p>
-          </div>
-          <span id="queue-count" class="badge badge-muted">0 files</span>
-        </div>
+      <details id="transcribe-queue" class="card recognition-panel">
+        <summary>
+          <span id="queue-heading">Queue</span>
+          <span id="queue-count" class="recognition-counts">0 files</span>
+        </summary>
 
         <div id="queue-settings" class="queue-settings mt-4">
           <div class="min-w-0">
@@ -567,7 +558,7 @@
             Download completed transcripts here. Turn on History to keep results after leaving the app.
           </p>
         </div>
-      </section>
+      </details>
 
       <!-- ───────────────────────────── Model ───────────────────────────── -->
       <nav id="model-nav" aria-label="Models &amp; storage">

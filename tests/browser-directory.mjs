@@ -36,9 +36,19 @@ try {
     await page.waitForSelector(selected);
   }
 
+  expect(await page.isVisible('#transcript')).toBe(false);
+  expect(await page.isVisible('#queue-list')).toBe(false);
+  await page.click('#try-sample-inline');
+  await page.waitForSelector('#transcribe-btn:enabled');
+  await page.setInputFiles('#file-input', ['public/samples/jfk.wav', 'public/samples/jfk.wav']);
+  await page.waitForSelector('#queue-list');
+  expect(await page.locator('#queue-count').innerText()).toContain('2');
+  await page.click('#queue-clear');
+  await page.selectOption('#session-model-select', 'whisper-base-timestamped');
+  await page.waitForSelector('#language-select');
   const [model] = await page.selectOption('#session-model-select', { index: 1 });
   await page.click('.model-options summary');
-  await page.click('#session-strip a[href="#models"]');
+  await page.click('#session-strip a[data-view-link="models"]');
   expect(await page.inputValue('#model-select')).toBe(model);
   await home.click();
   expect(page.url()).toBe(base);

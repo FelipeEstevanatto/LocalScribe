@@ -1,0 +1,63 @@
+.recognition-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 820px) and (max-width: 1023px), (min-width: 1110px) {
+  .recognition-grid { grid-template-columns: minmax(0, 1.2fr) minmax(375px, 1fr); gap: 20px; }
+}
+.recognition-source, #session-strip, .recognition-panel { padding: clamp(16px, 2vw, 24px); min-width: 0; }
+.recognition-source #input-heading, #session-strip .model-choice, .recognition-panel summary {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+  display: block;
+}
+.recognition-source #drop-zone { min-height: 244px; margin-top: 14px; }
+.recognition-source:has(#record-panel:not(.hidden)) #drop-zone { display: none; }
+.recognition-source:has(#file-info:not(.hidden)) #drop-zone { min-height: 0; padding: 8px; }
+.recognition-source:has(#file-info:not(.hidden)) #drop-zone :is(div, p) { display: none; }
+.recognition-source:has(#file-info:not(.hidden)) #drop-zone span { margin-top: 0; }
+#preset-row button { overflow-wrap: anywhere; }
+#preset-row button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#session-model-select { width: 100%; margin-top: 14px; font-weight: 400; }
+#session-model-select selectedcontent .model-purpose { display: none; }
+#session-model-select .model-purpose { color: #a9a1ee; }
+#session-strip label:has(input[type=checkbox]) { font-size: 14px; color: var(--ink); gap: 10px; cursor: pointer; }
+#session-strip label:has(input[type=checkbox]) .block { font-size: 12px; color: var(--muted); }
+#session-preferences .model-clean-mode { margin-top: 14px; }
+#session-preferences #language-field { padding: 0; border: 0; background: transparent; margin-top: 12px; }
+#session-preferences .field-label { font-size: 13px; text-transform: none; letter-spacing: normal; }
+.model-options { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+.model-options summary { color: #c5bbff; cursor: pointer; font-size: 14px; }
+.model-controls, .setup-actions, #transcribe-presets, #session-progress:not(.hidden) { margin-top: 14px; }
+#transcribe-presets { margin-bottom: 0; }
+#session-strip #download-hint, #session-detail, #session-status, #status-line { font-size: 12px; }
+#session-detail { color: var(--muted); }
+#status-line:empty { display: none; }
+.recognition-panel { grid-column: 1 / -1; padding-block: 0; }
+.recognition-panel[open] { padding-bottom: 18px; }
+.recognition-panel summary { display: flex; align-items: center; gap: 10px; padding-block: 16px; cursor: pointer; }
+.recognition-panel summary::-webkit-details-marker { display: none; }
+.recognition-panel summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 4px 4px 8px;
+}
+.recognition-panel[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.recognition-counts { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); }
+#transcript { display: block; width: 100%; min-height: 260px; margin: 0; font: inherit; line-height: 1.7; }
+#transcribe-queue { margin-top: 16px; scroll-margin-top: 70px; }
+#queue-settings { margin-top: 0; }
+@media (max-width: 639px) {
+  .recognition-source #drop-zone { min-height: 0; padding: 16px; }
+  .recognition-source .grid { grid-template-columns: 1fr 1fr; }
+  #queue-add { grid-column: 1 / -1; }
+  #export-format { max-width: 100%; }
+}

@@ -642,15 +642,6 @@ body[data-view="models"] .app-main {
   max-width: none;
 }
 
-@media (min-width: 1280px) {
-  body[data-view="transcribe"] #transcribe-workspace {
-    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-    gap: 1.5rem;
-  }
-
-
-}
-
 body[data-view="video"] .app-main {
   max-width: none;
   padding-inline: 10px;
@@ -705,38 +696,6 @@ body[data-view="home"] #page-header {
 }
 
 /* Model setup / loading -------------------------------------------------- */
-.setup-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 14px 18px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.model-choice, .model-controls, #session-preferences {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 14px;
-}
-#session-model-select { width: min(380px, 100%); }
-.model-choice { min-width: 0; }
-#status-line:empty { display: none; }
-.model-options summary { color: #baabff; cursor: pointer; font-size: 14px; }
-.model-options[open], .setup-progress { width: 100%; }
-.model-controls, #session-preferences:not(:empty), #transcribe-presets { margin-top: 14px; }
-.model-controls { justify-content: space-between; }
-#transcribe-presets { margin-bottom: 0; }
-#session-preferences .model-clean-mode { margin: 0; }
-@media (max-width: 520px) {
-  .model-choice, #session-model-select { width: 100%; max-width: none; }
-}
-
 /* Batch queue inside Audio to text --------------------------------------- */
 .queue-settings {
   display: flex;

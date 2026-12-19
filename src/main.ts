@@ -1,5 +1,6 @@
 import './style.css';
 import './speech.css';
+import './transcribe.css';
 import { pageAtPath, pageFor, pagePath, pageSchema, previewFile, relatedPages, type AppView } from './app-pages';
 import { setupDirectory } from './tool-directory';
 import {
@@ -156,7 +157,7 @@ const els = {
   queueModel: byId<HTMLElement>('queue-model'),
   queueConfig: byId<HTMLElement>('queue-config'),
   queueSettingsChange: byId<HTMLButtonElement>('queue-settings-change'),
-  queueSection: byId<HTMLElement>('transcribe-queue'),
+  queueSection: byId<HTMLDetailsElement>('transcribe-queue'),
 
   sessionStrip: byId<HTMLDivElement>('session-strip'),
   sessionModel: byId<HTMLSpanElement>('session-model'),
@@ -798,7 +799,6 @@ setupOpenMenu({
   queue: (files) => {
     navigate('transcribe');
     feedInput(els.queueInput, files);
-    requestAnimationFrame(focusQueue);
   },
   studio: (file, tool) => {
     navigate('audio');
@@ -1260,6 +1260,7 @@ function setPage(view: AppView, tool?: string, keepSpeechLink = false): void {
 }
 
 function focusQueue(): void {
+  els.queueSection.open = true;
   els.queueSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1838,10 +1839,17 @@ function bindEvents(): void {
     els.ttsStatus.textContent = 'Stopping after the current sentence…';
   });
 
-  els.fileInput.addEventListener('change', () => {
-    const file = els.fileInput.files?.[0];
-    if (file) void handleFile(file);
-  });
+  function openAudioFiles(files: FileList | null | undefined) {
+    if (!files?.length || state.busy !== 'idle') return;
+    if (files.length === 1) {
+      void handleFile(files[0]);
+      return;
+    }
+    feedInput(els.queueInput, [...files]);
+    els.fileInput.value = '';
+  }
+
+  els.fileInput.addEventListener('change', () => openAudioFiles(els.fileInput.files));
 
   els.dropZone.addEventListener('click', (event) => {
     if (state.busy !== 'idle') return;
@@ -1875,8 +1883,7 @@ function bindEvents(): void {
     event.preventDefault();
     els.dropZone.classList.remove('drag-over');
     if (state.busy !== 'idle') return;
-    const file = event.dataTransfer?.files?.[0];
-    if (file) void handleFile(file);
+    openAudioFiles(event.dataTransfer?.files);
   });
 
   els.removeFileBtn.addEventListener('click', () => {
@@ -2094,7 +2101,6 @@ function bindEvents(): void {
 
   els.queueAdd.addEventListener('click', () => {
     if (state.busy !== 'idle') return;
-    focusQueue();
     els.queueInput.click();
   });
 
@@ -2125,6 +2131,7 @@ function bindEvents(): void {
 
     checkpointQueue();
     renderQueue();
+    if (files.length > rejected) focusQueue();
     if (rejected) {
       showToast(`${rejected} · ${translateUi('Not audio or video')}`);
     } else {
@@ -2601,6 +2608,8 @@ function renderQueue(): void {
   const count = queueFiles.length;
   const hasFiles = count > 0;
   const missing = queueFiles.some((entry) => entry.status !== 'done' && !entry.file);
+  if (hasFiles && !els.queueSection.dataset.populated) els.queueSection.open = true;
+  els.queueSection.dataset.populated = hasFiles ? "true" : "";
   els.queuePanel.classList.toggle('hidden', !hasFiles);
   els.queueEmpty.classList.toggle('hidden', hasFiles);
   els.queueCount.textContent = `${translateUi('Files')} · ${count}`;
@@ -2717,8 +2726,8 @@ function renderPresets(): void {
         title="${blocked ? 'This preset needs WebGPU, which is unavailable here.' : preset.detail}"
         class="rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${classes}"
       >
-        <span class="block text-[11px] font-semibold">${preset.label}</span>
-        <span class="mt-0.5 block text-[9px] text-slate-400">${preset.detail}</span>
+        <span class="block text-xs font-semibold">${preset.label}</span>
+        <span class="mt-0.5 block text-[11px] text-slate-400">${preset.detail}</span>
       </button>
     `;
   }).join('');
@@ -5678,6 +5687,14 @@ function populateModelOptions(): void {
   els.modelSelect.replaceChildren();
   els.sessionModelSelect.replaceChildren();
 
+  const rich = CSS.supports('appearance', 'base-select');
+  if (rich) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.append(document.createElement('selectedcontent'));
+    els.sessionModelSelect.append(button);
+  }
+
   for (const model of SUPPORTED_MODELS) {
     const variant = getVariant(model, model.defaultVariant);
     const label = `${model.name} · ${languageCountLabel(model)} · ${formatBytes(
@@ -5691,7 +5708,15 @@ function populateModelOptions(): void {
 
     const sessionOption = document.createElement('option');
     sessionOption.value = model.id;
-    sessionOption.textContent = label;
+    if (rich) {
+      const device = model.requiresWebGPU ? 'WebGPU' : WASM_ONLY_PIPELINES.has(model.pipeline) ? 'CPU' : 'CPU / WebGPU';
+      sessionOption.innerHTML = `<span><strong>${escapeHtml(model.name)}</strong>
+        <small>${escapeHtml(languageCountLabel(model))}</small>
+        <small class="model-purpose">${escapeHtml(model.bestFor)}</small></span>
+        <span class="model-size">${formatBytes(variant.approxBytes)}<small>${device}</small></span>`;
+    } else {
+      sessionOption.textContent = label;
+    }
     els.sessionModelSelect.append(sessionOption);
   }
 
@@ -5707,6 +5732,14 @@ function renderModelPicker(): void {
     state.variantId = availableVariants[0]?.id ?? model.defaultVariant;
   }
 
+  for (const option of els.sessionModelSelect.options) {
+    const size = option.querySelector('.model-size');
+    if (!size) continue;
+    const item = getModel(option.value as ModelId);
+    const bytes = item.id === model.id ? currentVariant().approxBytes : getVariant(item, item.defaultVariant).approxBytes;
+    const label = formatBytes(bytes);
+    if (size.firstChild?.textContent !== label) size.firstChild!.textContent = label;
+  }
   els.modelSelect.value = model.id;
   els.variantSelect.replaceChildren();
 
@@ -6527,6 +6560,9 @@ function updateCounts(): void {
   const trimmed = text.trim();
   const words = trimmed ? trimmed.split(/\s+/).length : 0;
 
+  const panel = byId<HTMLDetailsElement>('transcript-panel');
+  if (trimmed && !panel.dataset.populated) panel.open = true;
+  panel.dataset.populated = trimmed ? 'true' : '';
   els.wordCount.textContent = `${words} word${words === 1 ? '' : 's'}`;
   els.charCount.textContent = `${text.length} char${text.length === 1 ? '' : 's'}`;
 }
