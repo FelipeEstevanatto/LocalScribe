@@ -639,6 +639,7 @@ function loadAudioEditor(): Promise<AudioStudio> {
       onTool: id => setPage('audio', id),
       trackJob: (label) => startJob(label, 'audio'),
       transcribe: transcribeLyrics,
+      modelName: () => currentModel().name,
       getSample: getSampleFile,
       getTranscribeFile: () => state.file,
       download: saveBlob,
@@ -5724,7 +5725,7 @@ function populateModelOptions(): void {
   }
 
   els.modelSelect.value = state.modelId;
-  els.lyricsModelSelect.replaceChildren(...Array.from(els.modelSelect.options, option => option.cloneNode(true)));
+  els.lyricsModelSelect.replaceChildren(...Array.from(els.sessionModelSelect.children, child => child.cloneNode(true)));
   els.sessionModelSelect.value = state.modelId;
 }
 
@@ -5736,7 +5737,7 @@ function renderModelPicker(): void {
     state.variantId = availableVariants[0]?.id ?? model.defaultVariant;
   }
 
-  for (const option of els.sessionModelSelect.options) {
+  for (const option of [...els.sessionModelSelect.options, ...els.lyricsModelSelect.options]) {
     const size = option.querySelector('.model-size');
     if (!size) continue;
     const item = getModel(option.value as ModelId);

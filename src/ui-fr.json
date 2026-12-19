@@ -1163,5 +1163,15 @@
   "191 Mo + codec",
   "Outils associés",
   "Gratuit, sans compte ni envoi de fichiers. Certains outils téléchargent des modèles à la première utilisation.",
-  "21 Mo · Inclus dans LocalScribe"
+  "21 Mo · Inclus dans LocalScribe",
+  "FP16 · Standard",
+  "FP32 · Pleine précision",
+  "Utilise le même modèle que la transcription audio.",
+  "Isolez la voix ou séparez une chanson en pistes.",
+  "Voix",
+  "Instrumental",
+  "Batterie",
+  "Guitare",
+  "Piano",
+  "Autres"
 ]

@@ -68,6 +68,7 @@ export interface LyricLine {
 
 interface StudioOptions {
   onTool?(id: string): void;
+  modelName: () => string;
   trackJob?: (label: string) => JobHandle;
   transcribe?: (file: File, signal: AbortSignal, onProgress: (fraction: number, message: string) => void) => Promise<LyricLine[]>;
   getSample: () => Promise<File>;
@@ -80,7 +81,7 @@ interface StudioOptions {
 type Tab = 'remover' | 'pitch' | 'cutter' | 'effects' | 'joiner' | 'keybpm' | 'record' | 'lyrics' | 'batch';
 
 const TABS: Record<Tab, { title: string; description: string; needsTrack: boolean }> = {
-  remover: { title: 'Vocal remover', description: 'Separate the voice from the music, or split a song into vocals, drums, bass, and other.', needsTrack: true },
+  remover: { title: 'Vocal remover', description: 'Isolate vocals or split a song into stems.', needsTrack: true },
   pitch: { title: 'Pitch & tempo', description: 'Change the key or speed of any song. Hear the result live before you save it.', needsTrack: true },
   cutter: { title: 'Audio cutter', description: 'Trim a song or recording, cut out a part, and add fades.', needsTrack: true },
   effects: { title: 'Effects', description: 'Adjust volume and tone, reduce noise, normalize loudness, and more.', needsTrack: true },
@@ -590,13 +591,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     drop.classList.toggle('hidden', !needsTrack || !!version);
     dropTitle.textContent = TABS[tab].title;
     dropDesc.textContent = TABS[tab].description;
-    trackBox.classList.toggle('hidden', !version);
+    trackBox.classList.toggle('hidden', !version || tab === 'batch');
     exportBox.classList.toggle('hidden', !version || tab === 'batch');
     if (tab === 'lyrics') describeLyricSource();
-    for (const panel of panels) {
-      const panelTab = panel.dataset.studioPanel as Tab;
-      panel.classList.toggle('hidden', panelTab !== tab);
-    }
+    for (const panel of panels) panel.classList.toggle('hidden', panel.dataset.studioPanel !== tab);
     useTranscribe.classList.toggle('hidden', !options.getTranscribeFile());
     for (const element of [input, sample, useTranscribe, joinInput, analyzeFiles]) element.disabled = busy;
     cancel.classList.toggle('hidden', !operation);
@@ -656,6 +654,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     }
     wave.setSelectable(next === 'cutter');
     if (next !== 'cutter') player.range = null;
+    if (next === 'batch') player.pause();
     if (next !== 'remover' && next !== 'lyrics' && mixer.playing) mixer.pause();
     showToolSettings();
     try { localStorage.setItem(TAB_KEY, next); } catch { /* storage unavailable */ }
@@ -663,11 +662,26 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   }
 
   tabs.forEach((button, position) => {
-    button.addEventListener('click', () => selectTab(button.dataset.studioTab as Tab));
+    const id = button.dataset.studioTab!;
+    const panel = panels.find(item => item.dataset.studioPanel === id)!;
+    button.id = 'studio-tab-' + id;
+    panel.id = 'studio-panel-' + id;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', button.id);
+    button.setAttribute('aria-controls', panel.id);
+    button.addEventListener('click', () => selectTab(id as Tab));
     button.addEventListener('keydown', (event) => {
-      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      const columns = getComputedStyle(button.parentElement!).gridTemplateColumns.split(' ').length;
+      const offsets: Record<string, number> = {
+        ArrowRight: 1, ArrowLeft: -1, Home: -position, End: tabs.length - 1 - position,
+      };
+      if (columns < tabs.length) {
+        offsets.ArrowDown = columns;
+        offsets.ArrowUp = -columns;
+      }
+      if (!(event.key in offsets)) return;
       event.preventDefault();
-      const next = tabs[(position + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      const next = tabs[(position + offsets[event.key] + tabs.length) % tabs.length];
       selectTab(next.dataset.studioTab as Tab, true);
     });
   });
@@ -845,19 +859,21 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     }
   }
 
-  function separationVariant(): MusicModelVariant {
-    return ((stemMode === 'stems6' ? '6s-' : '') + modelVariant.value) as MusicModelVariant;
+  function separationVariant(batch = false): MusicModelVariant {
+    const prefix = !batch && stemMode === 'stems6' ? '6s-' : '';
+    return (prefix + modelVariant.value) as MusicModelVariant;
   }
 
   function showToolSettings(): void {
     const batch = tab === 'batch';
     const batchSettings = $('batch-settings');
     const separation = batch && ['vocals', 'instrumental'].includes(batchOp.value);
-    if (batch) $('batch-format').append($('format-field'));
-    else exportBox.prepend($('format-field'));
-    $('separation-slot').append($('separation-settings'));
+    const formatParent = batch ? $('batch-format') : exportBox;
+    const formatField = $('format-field');
+    if (formatField.parentElement !== formatParent) formatParent.prepend(formatField);
+    const settings = $('separation-settings');
     batchSettings.replaceChildren();
-    if (separation) batchSettings.append($('separation-settings'));
+    (separation ? batchSettings : $('separation-slot')).append(settings);
     if (batch && (batchOp.value === 'pitch' || batchOp.value === 'effects')) {
       const target = batchOp.value;
       const button = document.createElement('button');
@@ -872,8 +888,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   batchOp.addEventListener('change', showToolSettings);
 
   function describeSeparation(): void {
-    const six = tab !== 'batch' && stemMode === 'stems6';
-    const spec = MUSIC_MODEL_VARIANTS[tab === 'batch' ? modelVariant.value as MusicModelVariant : separationVariant()];
+    const spec = MUSIC_MODEL_VARIANTS[separationVariant(tab === 'batch')];
+    const six = spec.stems.length === 6;
     $('model-name').textContent = six ? 'HTDemucs 6s' : 'HTDemucs';
     separateSize.textContent = Math.round(spec.bytes / 1_000_000) + ' MB';
     const names = stemMode === 'vocals' ? ['Vocals', 'Instrumental'] : spec.stems;
@@ -885,7 +901,6 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     }));
   }
   modelVariant.addEventListener('change', describeSeparation);
-  passes.addEventListener('change', describeSeparation);
 
   separate.addEventListener('click', () => {
     const version = current();
@@ -1913,7 +1928,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       player.pause();
       mixer.pause();
       const file = new File([source.blob], 'vocals.wav', { type: 'audio/wav' });
-      lyrics = splitLyricLines(await transcribe(file, signal, (fraction, message) => progress.work(message, fraction, options.modelName?.() ?? '')));
+      lyrics = splitLyricLines(await transcribe(file, signal, (fraction, message) => progress.work(message, fraction, options.modelName())));
       renderLyrics();
       say(lyrics.length ? `Found ${lyrics.length} line${lyrics.length === 1 ? '' : 's'}. Play the track to follow along.` : 'No words were recognized.', lyrics.length ? [
         { label: 'Sing along (karaoke)', run: () => { karaoke.checked = true; selectTab('record'); followLyrics(player.currentTime); } },
@@ -2007,7 +2022,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const audio = await inspectEditorAudio(wav, signal);
     let rendered: Blob;
     if (separation) {
-      const result = await runMusicTool({ task: 'vocals', variant: modelVariant.value as MusicModelVariant, blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
+      const result = await runMusicTool({ task: 'vocals', variant: separationVariant(true), blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
         if (update.stage === 'separate' && update.fraction !== undefined) report(0.15 + 0.7 * update.fraction);
         else if (update.stage === 'download' && update.total) progress.bytes('Downloading the separation model', update.loaded ?? 0, update.total, 'First use only');
       });

@@ -1163,5 +1163,15 @@
   "191 MB + codec",
   "Related tools",
   "Free to use. No account or file uploads. Some tools download models on first use.",
-  "21 MB · Included with LocalScribe"
+  "21 MB · Included with LocalScribe",
+  "FP16 · Standard",
+  "FP32 · Full precision",
+  "Uses the same model as Audio to text.",
+  "Isolate vocals or split a song into stems.",
+  "Vocals",
+  "Instrumental",
+  "Drums",
+  "Guitar",
+  "Piano",
+  "Other"
 ]

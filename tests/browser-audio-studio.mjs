@@ -1,0 +1,73 @@
+/** Run with bun tests/browser-audio-studio.mjs against a running dev or preview server. */
+import { chromium } from 'playwright';
+import { expect } from 'bun:test';
+
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH });
+try {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  // Capture the separation requests without fetching hundreds of MB of weights.
+  await page.addInitScript(() => {
+    window.separations = [];
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (data, ...args) {
+      if (data?.task === 'vocals' || data?.task === 'stems') {
+        const { task, variant, passes } = data;
+        window.separations.push({ task, variant, passes });
+        this.dispatchEvent(new MessageEvent('message', { data: { type: 'error', message: 'Test stopped before inference' } }));
+        return;
+      }
+      return send.call(this, data, ...args);
+    };
+  });
+  const base = process.env.SMOKE_URL || 'http://localhost:5174/';
+  await page.goto(new URL('audio-studio/', base).href);
+  const tool = id => page.click('[data-studio-tab="' + id + '"]');
+  await page.waitForSelector('#studio-model-name:not(:empty)');
+  expect(await page.isDisabled('#studio-separate')).toBe(true);
+  for (const [mode, count, size] of [['vocals', 2, 166], ['stems', 4, 166], ['stems6', 6, 136]]) {
+    await page.click('[data-stem-mode="' + mode + '"]');
+    expect(await page.locator('#studio-outputs span').count()).toBe(count);
+    expect(await page.innerText('#studio-separate-size')).toBe(size + ' MB');
+  }
+  await page.selectOption('#studio-model-variant', 'fp32');
+  await page.selectOption('#studio-passes', '3');
+  expect(await page.innerText('#studio-model-name')).toBe('HTDemucs 6s');
+  expect(await page.innerText('#studio-separate-size')).toBe('258 MB');
+  await tool('pitch');
+  await page.fill('#studio-pitch', '3');
+  await tool('effects');
+  await page.fill('#studio-gain', '4');
+  await tool('lyrics');
+  await page.selectOption('#studio-lyrics-model', 'whisper-tiny-en');
+  expect(await page.inputValue('#session-model-select')).toBe('whisper-tiny-en');
+  await tool('remover');
+  await page.click('#studio-sample');
+  await page.waitForSelector('#studio-separate:enabled');
+  expect(await page.inputValue('#studio-pitch')).toBe('3');
+  expect(await page.inputValue('#studio-gain')).toBe('4');
+  await page.click('#studio-separate');
+  await page.waitForFunction(() => window.separations.length === 1);
+  await tool('batch');
+  await page.selectOption('#studio-batch-op', 'vocals');
+  await page.selectOption('#studio-format', 'wav');
+  expect(await page.innerText('#studio-model-name')).toBe('HTDemucs');
+  await page.setInputFiles('#studio-batch-input', 'public/samples/jfk.wav');
+  await page.click('#studio-batch-run');
+  await page.waitForFunction(() => window.separations.length === 2);
+  expect(await page.evaluate(() => window.separations)).toEqual([
+    { task: 'stems', variant: '6s-fp32', passes: 3 },
+    { task: 'vocals', variant: 'fp32', passes: 3 },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const id of ['remover', 'pitch', 'cutter', 'effects', 'joiner', 'keybpm', 'record', 'lyrics', 'batch']) {
+    await tool(id);
+    expect(await page.isVisible('#studio-panel-' + id)).toBe(true);
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+  console.log('Audio Studio configuration, worker requests and mobile tools passed.');
+} finally {
+  await browser.close();
+}

@@ -1163,5 +1163,15 @@
   "191 MB + códec",
   "Herramientas relacionadas",
   "Gratis, sin cuenta ni subida de archivos. Algunas herramientas descargan modelos en el primer uso.",
-  "21 MB · Incluido en LocalScribe"
+  "21 MB · Incluido en LocalScribe",
+  "FP16 · Estándar",
+  "FP32 · Precisión completa",
+  "Usa el mismo modelo que Audio a texto.",
+  "Aísla la voz o divide una canción en pistas.",
+  "Voz",
+  "Instrumental",
+  "Batería",
+  "Guitarra",
+  "Piano",
+  "Otros"
 ]

@@ -1163,5 +1163,15 @@
   "191 MB + Codec",
   "Ähnliche Tools",
   "Kostenlos, ohne Konto oder Datei-Uploads. Einige Tools laden beim ersten Einsatz Modelle herunter.",
-  "21 MB · In LocalScribe enthalten"
+  "21 MB · In LocalScribe enthalten",
+  "FP16 · Standard",
+  "FP32 · Volle Präzision",
+  "Verwendet das gleiche Modell wie Audio zu Text.",
+  "Gesang isolieren oder einen Song in Spuren aufteilen.",
+  "Gesang",
+  "Instrumental",
+  "Schlagzeug",
+  "Gitarre",
+  "Klavier",
+  "Sonstige"
 ]
