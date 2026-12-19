@@ -204,3 +204,32 @@ body:not([data-view="models"]) #model-nav,
 @container (max-width: 580px) {
   .map-datasets button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+
+.sep-scores {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(54px, 1fr));
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 8px 0;
+}
+.sep-head, .sep-info b { color: #bcbccd; font-size: 12px; }
+.sep-head { margin-top: 12px; }
+.sep-scores > :first-child { text-align: left; overflow-wrap: anywhere; }
+.sep-row { border-top: 1px solid var(--line); }
+.sep-row summary { list-style: none; cursor: pointer; padding: 13px 0; }
+.sep-row summary:hover, .sep-row[open] summary { color: #c9bbff; }
+.sep-row summary > :first-child { position: relative; padding-left: 17px; }
+.sep-row summary > :first-child::before { position: absolute; left: 1px; content: '›'; color: #c0acff; font-size: 18px; line-height: 16px; }
+.sep-row[open] summary > :first-child::before { transform: rotate(90deg); }
+.sep-row small { display: block; color: #afb0bf; font-size: 11px; }
+.sep-row i { display: block; background: #ab95ff; height: 3px; border-radius: 2px; margin: 5px 0 0 auto; }
+.sep-row span:last-child i { background: #50c7b7; }
+.sep-info { background: #14151c; padding: 8px 14px 14px; margin-bottom: 12px; border-radius: 10px; }
+.sep-info .map-caption { margin-top: 12px; flex-wrap: wrap; }
+@container (max-width: 440px) {
+  .sep-scores { gap: 4px; font-size: 12px; }
+  .sep-info { padding-inline: 6px; }
+}

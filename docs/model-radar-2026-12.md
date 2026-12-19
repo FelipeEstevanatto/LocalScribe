@@ -59,15 +59,26 @@ Open Models > Model map > Browser trials to compare and select these models. The
 
 ## Vocal removal
 
-The [HTDemucs](https://github.com/facebookresearch/demucs) worker runs on CPU via WASM. Two tracks and four stems share the [same model](https://huggingface.co/StemSplitio/htdemucs-onnx). The [six-stem export](https://huggingface.co/StemSplitio/htdemucs-6s-onnx) adds guitar and piano. Compare all candidates against FP16, one pass. Download size alone says little about processing time.
+All five models ran locally in Edge using ONNX Runtime Web on CPU. HTDemucs remains the default. Select **Models > Model map > Vocal remover** for individual track results and model links.
 
-| Test order | Candidate | Why try it |
-| --- | --- | --- |
-| 1 | [SCNet](https://arxiv.org/html/2401.13276v1) | Four stems. The authors report 48% of HT Demucs CPU time. Table 2 compares research runs with and without additional songs. The map uses only runs without extra songs. Verify permission before shipping the [SCNet Small ONNX export](https://huggingface.co/Ryan5453/unblend), which the uploader marks unlicensed. |
-| 2 | [Kim Vocal 2 and UVR MDXNET KARA 2](https://github.com/incidentist/web-audio-separation) | Smaller ONNX downloads with a browser implementation. Test lead and backing removal separately. KARA 2 aims to leave backing vocals in the mix. |
-| 3 | [Mel-Band RoFormer Kim](https://huggingface.co/Ryan5453/unblend) | A two-track quality comparison. Check breath sounds, reverb tails and cymbal leakage. The browser export uses FP16 computation, so check device support. |
+| Model | Download | First run | Warm median | Vocal SDR | Music SDR |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Mel-Band RoFormer Kim](https://huggingface.co/Ryan5453/unblend) | 474 MB | 37.54 s | 32.75 s | 13.04 dB | 16.67 dB |
+| [Kim Vocal 2](https://huggingface.co/Blane187/all_public_uvr_models) | 67 MB | 12.39 s | 11.96 s | 12.11 dB | 15.75 dB |
+| [SCNet Small](https://huggingface.co/Ryan5453/unblend) | 27 MB | 5.51 s | 4.53 s | 10.54 dB | 14.17 dB |
+| [HTDemucs](https://huggingface.co/StemSplitio/htdemucs-onnx) | 166 MB | 16.31 s | 4.74 s | 9.86 dB | 13.49 dB |
+| [KARA 2](https://huggingface.co/AI4future/RVC) | 53 MB | 7.69 s | 7.19 s | 5.64 dB | 9.28 dB |
 
-For a local comparison, mix known vocal and accompaniment stems at 44.1 kHz stereo. Record download and startup separately, then time three warm runs on the same clips and report median seconds per minute of music. Score both outputs against the original stems and listen for bleed. Keep browser results separate from the paper.
+Each run used one pass. First run includes session creation with weights on disk. The temporary browser profile failed to cache RoFormer, so that file was read from localhost. Timing excludes external downloads. Each warm time is the median of three clips, one pass each. Short clips favor graphs that fit a clip in one window. MDX needs two windows here. These numbers cannot predict full-song throughput.
+
+Scores are mean per-clip SDR, calculated as 10 log10(reference energy / error energy) across both channels with no rescaling or alignment. Music is the mix minus the estimated voice, so both scores share the same error energy. The reference groups backing vocals with lead vocals, penalizing KARA 2 for its intended behavior. This small check is separate from the [SCNet paper](https://arxiv.org/html/2401.13276v1). The [Unblend model card](https://huggingface.co/Ryan5453/unblend) lists SCNet Small weights as unlicensed. Confirm distribution rights before bundling weights. The app downloads them on demand. See [MDX browser reference](https://github.com/incidentist/web-audio-separation) for the model conventions.
+
+### Reproduce locally
+
+1. Get the [SigSep seven-second samples](https://github.com/sigsep/sigsep-mus-db/releases/tag/v0.4.0). Use test files Cristina Vane - So Easy, Georgia Wonder - Siren and Secretariat - Borderline in that order. Keep samples outside the build.
+2. For i = 1, 2, 3 decode stream 4 as temp/sep/vi.raw and sum streams 1, 2 and 3 without normalization as temp/sep/mi.raw. Replace i with its number. Use stereo 44.1 kHz interleaved little-endian float32 PCM. The harness adds the two references to form the mix.
+3. Download the pinned files from src/music-model.ts into temp/sep/{scnet,kim,kara,mel}.onnx and temp/perf/models/htdemucs_fp16weights.onnx.
+4. Start the development server, set BROWSER_PATH to Edge and run **bun bench/separation.mjs scnet kara kim fp16 mel**. Each result starts with the cold run of So Easy. Subsequent rows contain seconds, vocal SDR and music SDR.
 
 ## Sources and further tests
 

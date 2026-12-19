@@ -2,7 +2,8 @@ import { getOrt } from './ort-runtime';
 import { analyzeTrack, type MusicEstimate } from './music-analysis';
 import type { EditorAudio } from './audio-edit';
 import { fetchWithProgress } from './transfer';
-import { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
+import { spectralPass } from './music-spectral';
+import { SPECTRAL_MODELS, type SpectralModel, MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
 
 export type MusicRequest =
   | { task: 'download'; variant: MusicModelVariant }
@@ -35,7 +36,7 @@ async function loadWeights(variant: MusicModelVariant, requireCache = false): Pr
     if (bytes?.byteLength === size) return bytes;
     await cache?.delete(url);
   }
-  const message = 'Downloading the separation model (first use only)';
+  const message = 'Downloading the separation model';
   post({ type: 'progress', stage: 'download', message, loaded: 0, total: size });
   let lastPost = 0;
   let bytes: ArrayBuffer;
@@ -47,9 +48,9 @@ async function loadWeights(variant: MusicModelVariant, requireCache = false): Pr
       post({ type: 'progress', stage: 'download', message, loaded, total: total || size });
     }, { expectedBytes: size });
   } catch (error) {
-    throw new Error('Could not download the HTDemucs model. ' + (error instanceof Error ? error.message : ''));
+    throw new Error('Could not download the separation model. ' + (error instanceof Error ? error.message : ''));
   }
-  if (bytes.byteLength !== size) throw new Error('The HTDemucs download was incomplete.');
+  if (bytes.byteLength !== size) throw new Error('The model download was incomplete.');
   try {
     await cache?.put(url, new Response(bytes));
   } catch {
@@ -173,7 +174,8 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.
       const shift = pass === 0 ? 0 : Math.round((SAMPLE_RATE / 2) * (pass / count));
-      await separatePass(session, ort, pcm, shift, picks, all.length, output, (fraction, message) => {
+      const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel) : separatePass;
+      await run(session, ort, pcm, shift, picks, all.length, output, (fraction, message) => {
         post({
           type: 'progress', stage: 'separate', fraction: (pass + fraction) / count,
           message: count > 1 ? `Pass ${pass + 1} of ${count} · ${message}` : message,
@@ -210,7 +212,7 @@ worker.onmessage = async ({ data }: MessageEvent<MusicRequest>) => {
     post({
       type: 'error',
       message: /bad_alloc|out of memory/i.test(message)
-        ? 'The browser ran out of memory during separation. Close other tabs or try the smaller HTDemucs download.'
+        ? 'The browser ran out of memory during separation. Close other tabs or try a smaller model.'
         : message,
     });
   }

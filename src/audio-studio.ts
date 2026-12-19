@@ -27,7 +27,7 @@ import { repairSpeech, type RepairProgress } from './speech-repair-client';
 import { errorMessage, isAbortError } from './errors';
 import { tappedTempo, type MusicEstimate } from './music-analysis';
 import { runMusicTool, type MusicProgress } from './music-client';
-import { MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
+import { MUSIC_MODEL_VARIANTS, SPECTRAL_MODELS, type SpectralModel, type MusicModelVariant } from './music-model';
 import { toSrt } from './captions';
 import { createZip } from './zip';
 import type { JobHandle } from './jobs';
@@ -250,6 +250,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
 
   // Remover
   const stemModeButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-stem-mode]'));
+  const modelToggle = $<HTMLButtonElement>('model-toggle');
+  const modelDialog = $<HTMLDialogElement>('model-dialog');
+  type Engine = 'demucs' | SpectralModel;
+  const engines: Record<string, Engine> = { vocals: 'demucs', stems: 'demucs', stems6: 'demucs' };
   const modelVariant = $<HTMLSelectElement>('model-variant');
   const separate = $<HTMLButtonElement>('separate');
   const mixerBox = $('mixer');
@@ -611,7 +615,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     for (const button of [downloadButton, toTranscribe, toTts]) button.disabled = busy || !version;
 
     separate.disabled = busy || !version;
-    for (const control of [...stemModeButtons, modelVariant, passes, batchOp, format, batchInput]) control.disabled = busy;
+    for (const control of [...stemModeButtons, modelToggle, modelVariant, passes, batchOp, format, batchInput]) control.disabled = busy;
     selStart.disabled = selEnd.disabled = selAll.disabled = !version;
     const detectButton = keyLine.querySelector<HTMLButtonElement>('[data-studio-detect]');
     if (detectButton) detectButton.disabled = busy || !version;
@@ -861,6 +865,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   }
 
   function separationVariant(batch = false): MusicModelVariant {
+    const engine = engines[batch ? 'vocals' : stemMode];
+    if (engine !== 'demucs') return engine;
     const prefix = !batch && stemMode === 'stems6' ? '6s-' : '';
     return (prefix + modelVariant.value) as MusicModelVariant;
   }
@@ -888,10 +894,52 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   }
   batchOp.addEventListener('change', showToolSettings);
 
+  function chooseEngine(id: Engine) {
+    const mode = tab === 'batch' ? 'vocals' : stemMode;
+    if (id !== 'demucs' && (mode === 'stems6' || (mode === 'stems' && id !== 'scnet'))) return;
+    engines[mode] = id;
+    describeSeparation();
+  }
+
+  modelToggle.onclick = () => {
+    const mode = tab === 'batch' ? 'vocals' : stemMode;
+    const list = $('model-options');
+    list.replaceChildren();
+    const choices: Engine[] = ['demucs', 'scnet', 'kim', 'kara', 'mel'];
+    for (const id of choices) {
+      const four = id === 'scnet' || id === 'demucs';
+      if (mode === 'stems6' && id !== 'demucs' || mode === 'stems' && !four) continue;
+      const spec = id === 'demucs'
+        ? MUSIC_MODEL_VARIANTS[((mode === 'stems6' ? '6s-' : '') + modelVariant.value) as MusicModelVariant]
+        : SPECTRAL_MODELS[id];
+      const label = id === 'demucs' ? (mode === 'stems6' ? 'HTDemucs 6s' : 'HTDemucs') : spec.label;
+      const hint = 'hint' in spec ? spec.hint : mode === 'stems6' ? 'Includes guitar and piano' : 'Default · balanced separation';
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.dataset.engine = id;
+      option.setAttribute('aria-pressed', String(id === engines[mode]));
+      option.innerHTML = '<span class="engine-mark"></span><span><strong>' + label + '</strong><small>' + hint +
+        '</small></span><span>' + Math.round(spec.bytes / 1e6) + ' MB<small>' +
+        ('precision' in spec ? spec.precision : modelVariant.value.toUpperCase()) + '</small></span>';
+      option.onclick = () => { chooseEngine(id); modelDialog.close(); };
+      list.append(option);
+    }
+    $('model-note').textContent = mode === 'vocals' ? 'Runs locally. Models download on first use.' :
+      'Switch to Vocals + music for all models.';
+    modelDialog.showModal();
+    list.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+  };
+  $('model-close').onclick = () => modelDialog.close();
+  modelDialog.onclick = event => { if (event.target === modelDialog) modelDialog.close(); };
+
   function describeSeparation(): void {
     const spec = MUSIC_MODEL_VARIANTS[separationVariant(tab === 'batch')];
     const six = spec.stems.length === 6;
-    $('model-name').textContent = six ? 'HTDemucs 6s' : 'HTDemucs';
+    $('model-name').textContent = 'hint' in spec ? spec.label : six ? 'HTDemucs 6s' : 'HTDemucs';
+    $('model-hint').textContent = 'hint' in spec ? spec.precision + ' · ' + spec.hint :
+      six ? 'Includes guitar and piano' : 'Balanced separation';
+    modelVariant.closest('label')!.hidden = 'hint' in spec;
+    passes.closest('label')!.style.gridColumn = 'hint' in spec ? '1 / -1' : '';
     separateSize.textContent = Math.round(spec.bytes / 1_000_000) + ' MB';
     const names = stemMode === 'vocals' ? ['Vocals', 'Instrumental'] : spec.stems;
     $('outputs').replaceChildren(...names.map(name => {
@@ -2114,6 +2162,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   renderMarkers();
 
   return {
+    chooseEngine,
     activity(): { tone: 'busy' | 'ready' | 'warn'; label: string } | null {
       if (operation) return { tone: 'busy', label: 'Audio studio is working' };
       if (recording) return { tone: 'busy', label: 'Recording audio' };

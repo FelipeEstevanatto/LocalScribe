@@ -1,5 +1,6 @@
 import { browserTrials } from './browser-trials';
-import { MUSIC_MODEL_VARIANTS } from './music-model';
+import { separationTrials } from './separation-trials';
+import { MUSIC_MODEL_VARIANTS, type SpectralModel } from './music-model';
 import { RELEASE_BENCHMARKS, MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data';
 import { PADDLEOCR_VL_BYTES } from './paddleocr-vl-storage';
 import { getVariant, RESEARCH_MODELS, SUPPORTED_MODELS } from './catalog';
@@ -9,7 +10,7 @@ interface ModelChartOptions {
   selectedModelId: string;
   selectedVoiceId: string;
   onOpenOcr(): void;
-  onSeparate(mode: string): void;
+  onSeparate(mode: string, engine?: 'demucs' | SpectralModel): void;
   onTrial(id: string): void;
   onSelectModel(id: string): void;
   onSelectVoice(id: string): void;
@@ -71,8 +72,9 @@ function separationMap(): string {
   const size = (key: keyof typeof MUSIC_MODEL_VARIANTS) =>
     Math.round(MUSIC_MODEL_VARIANTS[key].bytes / 1_000_000) + ' MB';
   return `
+    ${separationTrials()}
     <section class="map-group">
-      <div class="map-caption"><h3>Vocal remover</h3><a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noreferrer">Demucs guide ↗</a></div>
+      <div class="map-caption"><h3>HTDemucs</h3><a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noreferrer">Demucs guide ↗</a></div>
       <p class="map-guide">Choose a split to open Audio Studio. For the quickest start, use FP16 and one pass. Extra passes repeat the separation and average the results.</p>
       <div class="trial-grid separation-grid">
         <b>Output</b><b>FP16</b><b>FP32</b>
@@ -91,11 +93,7 @@ function separationMap(): string {
         <span>SCNet</span><span>9.89 dB</span><span>9.00 dB</span>
         <span>HT Demucs</span><span>7.93 dB</span><span>7.52 dB</span>
       </div>
-      <p class="map-guide">SCNet took 48% of HT Demucs’ CPU time in the authors’ test. Browser speed is unverified.</p>
-    </section>
-    <section class="map-group">
-      <div class="map-caption"><h3>Two-track alternatives</h3><a href="https://github.com/incidentist/web-audio-separation" target="_blank" rel="noreferrer">Browser examples ↗</a></div>
-      <p class="map-guide">Research only · UVR KARA 2 (~30 MB) keeps backing vocals for karaoke. Kim Vocal 2 (~67 MB) targets lead and backing vocals together.</p>
+      <p class="map-guide">SCNet took 48% of HT Demucs’ CPU time in the authors’ test. See the local comparison above for the SCNet Small export.</p>
     </section>`;
 }
 
@@ -145,8 +143,8 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     container.querySelector<HTMLElement>('.map-filters')!.hidden = standalone;
     if (datasetId === 'music') {
       content.innerHTML = separationMap();
-      for (const button of content.querySelectorAll<HTMLButtonElement>('[data-separate]')) {
-        button.onclick = () => options.onSeparate(button.dataset.separate!);
+      for (const button of content.querySelectorAll<HTMLButtonElement>('[data-separate], [data-trial-engine]')) {
+        button.onclick = () => options.onSeparate(button.dataset.separate ?? 'vocals', button.dataset.trialEngine as SpectralModel | 'demucs' | undefined);
       }
       return;
     }

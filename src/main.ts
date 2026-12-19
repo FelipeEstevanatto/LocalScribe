@@ -6024,11 +6024,12 @@ function renderPerformanceChart(): void {
     if (currentView !== 'models' || els.attExtra.hidden) return;
     renderModelChart(els.modelChart, {
       onOpenOcr: () => navigate('vision', { tool: 'ocr-vl' }),
-      onSeparate: mode => {
+      onSeparate: (mode, engine = 'demucs') => {
         navigate('audio', { tool: 'remover' });
-        void loadAudioEditor().then(() => {
+        void loadAudioEditor().then(studio => {
           if (currentView !== 'audio') return;
           els.viewAudio.querySelector<HTMLButtonElement>(`[data-stem-mode="${mode}"]`)?.click();
+          studio.chooseEngine(engine);
         }).catch(error => showToast(describeError(error)));
       },
       onTrial: id => {

@@ -72,13 +72,20 @@ try {
     if (id === 'page-layout') expect(page.url()).toContain('page-layout');
     else await page.waitForFunction(([selector, value]) => document.querySelector(selector)?.value === value, [target, id], { timeout: 5000 });
   }
+  await page.goto(link('models/'));
+  await panel('att-extra');
+  await page.click('[data-dataset="music"]');
+  await page.locator('.sep-row').filter({hasText:'Kim Vocal 2'}).locator('summary').click();
+  await page.click('[data-trial-engine="kim"]');
+  await page.waitForFunction(() => document.querySelector('#studio-model-name')?.textContent === 'Kim Vocal 2');
   for (const [mode, size] of [['stems6', '136 MB'], ['stems', '166 MB'], ['vocals', '166 MB']]) {
     await page.goto(link('models/'));
     await panel('att-extra');
     await page.click('[data-dataset="music"]');
-    await page.click('[data-separate="' + mode + '"]');
+    await page.click('[data-separate="' + mode + '"]:not([data-trial-engine])');
     await page.waitForSelector('[data-stem-mode="' + mode + '"][aria-pressed="true"]', { timeout: 5000 });
     expect(page.url()).toContain('vocal-remover');
+    await page.waitForSelector('#studio-separate-size:not(:empty)');
     expect(await page.innerText('#studio-separate-size')).toBe(size);
   }
   await page.goto(link('tools/en/audio-studio/?ui=pt'));

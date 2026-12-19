@@ -31,6 +31,18 @@ try {
     expect(await page.locator('#studio-outputs span').count()).toBe(count);
     expect(await page.innerText('#studio-separate-size')).toBe(size + ' MB');
   }
+  await page.click('[data-stem-mode="vocals"]');
+  for (const id of ['scnet', 'kim', 'kara', 'mel', 'demucs']) {
+    await page.click('#studio-model-toggle');
+    await page.click('[data-engine="' + id + '"]');
+    expect(await page.isVisible('#studio-model-variant')).toBe(id === 'demucs');
+  }
+  await page.click('[data-stem-mode="stems"]');
+  await page.click('#studio-model-toggle');
+  expect(await page.locator('#studio-model-options button').count()).toBe(2);
+  await page.click('[data-engine="scnet"]');
+  expect(await page.innerText('#studio-separate-size')).toBe('27 MB');
+  await page.click('[data-stem-mode="stems6"]');
   await page.selectOption('#studio-model-variant', 'fp32');
   await page.selectOption('#studio-passes', '3');
   expect(await page.innerText('#studio-model-name')).toBe('HTDemucs 6s');

@@ -1025,8 +1025,16 @@
               <div id="studio-separation-settings">
                 <div class="separation-model">
                   <span class="field-label">Model</span>
-                  <strong id="studio-model-name"></strong>
-                  <span class="studio-size"><span>Download size</span> <span id="studio-separate-size" aria-live="polite"></span></span>
+                  <button id="studio-model-toggle" type="button" aria-haspopup="dialog" aria-controls="studio-model-dialog">
+                    <span><strong id="studio-model-name"></strong><small id="studio-model-hint"></small></span>
+                    <span id="studio-separate-size" aria-live="polite"></span>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+                  </button>
+                  <dialog id="studio-model-dialog" aria-labelledby="studio-model-title">
+                    <header><strong id="studio-model-title">Select model</strong><button type="button" id="studio-model-close" aria-label="Cancel">✕</button></header>
+                    <div id="studio-model-options"></div>
+                    <small id="studio-model-note"></small>
+                  </dialog>
                 </div>
                 <label class="sfield">
                   <span class="field-label">Precision</span>

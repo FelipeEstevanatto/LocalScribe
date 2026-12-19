@@ -300,7 +300,7 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
         rows.push({
           id: `${name}:${request.url}`,
           label: variant ? `Vocal remover · ${variant.label}` : OTHER_CACHE_LABELS[name],
-          bytes, cacheName: name, url: request.url, detail: 'HTDemucs',
+          bytes, cacheName: name, url: request.url, detail: variant && 'precision' in variant ? variant.precision : 'HTDemucs',
         });
       }
       continue;
