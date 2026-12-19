@@ -30,7 +30,7 @@ const RUNNING_KEY = 'localscribe.jobs.running';
 export function setupJobTray(options: { navigate: (view: string) => void; currentView: () => string; viewTitle: (view: string) => string }) {
   const jobs: Job[] = [];
   let nextId = 0;
-  const baseTitle = document.title;
+  let baseTitle = document.title;
 
   const tray = document.createElement('section');
   tray.className = 'job-tray hidden';
@@ -188,5 +188,12 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     }
   } catch { /* Ignore unreadable state. */ }
 
-  return { start };
+  return {
+    start,
+    setTitle(title: string) {
+      baseTitle = title;
+      if (jobs.length) render();
+      else document.title = title;
+    },
+  };
 }

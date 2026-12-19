@@ -15,6 +15,7 @@ import type { PdfMetadataResult, PdfPageImage } from './pdf-doc';
 import { createZip, uniqueNames } from './zip';
 
 interface DocumentOptions {
+  onTool?(id: string): void;
   download: (blob: Blob, name: string) => void;
 }
 
@@ -381,7 +382,8 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-doc-panel]'));
 
   function selectTab(id: string | undefined): void {
-    if (!id) return;
+    if (!tabs.some(tab => tab.dataset.docTab === id) || !id) return;
+    options.onTool?.(id);
     for (const item of tabs) {
       const selected = item.dataset.docTab === id;
       item.setAttribute('aria-selected', String(selected));
@@ -1912,6 +1914,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   updateButtons();
 
   return {
+    selectTab,
     activity(): { tone: 'busy' | 'ready' | 'warn'; label: string } | null {
       if (busy || privacyBusy) return { tone: 'busy', label: 'Processing documents' };
       if (pages.length) return { tone: 'ready', label: 'Document open' };

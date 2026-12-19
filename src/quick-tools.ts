@@ -1,6 +1,6 @@
 import { AudioFfmpeg, AUDIO_FORMATS, saveBlobToFile, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
 import { isAbortError } from './errors';
-import { QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
+import { toolIcon, QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
 import { VIDEO_FORMATS, clipRange, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
 import { IMAGE_FORMATS, canvasFor, decodeImage, drawGrid, drawLayer, drawWatermark, encodeImage, renderVideoCollage, toBlob, type ImageFormat, type Layer, type Watermark } from './quick-canvas';
 import { createZip } from './zip';
@@ -13,6 +13,7 @@ import { COMPRESS_CODECS, COMPRESS_FORMATS, defaultCodec, describePlan, encodabl
 import { EtaEstimator, formatDuration } from './transfer';
 
 interface QuickOptions {
+  onTool?(id: string): void;
   download(blob: Blob, name: string): void;
   open(file: File, studio: 'vision' | 'video' | 'audio'): void;
 }
@@ -124,28 +125,6 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       ids: ['image-converter', 'image-watermark', 'grid-maker', 'background-remover', 'image-collage'],
     },
   ];
-
-  function toolIcon(id: QuickTool): string {
-    const paths: Record<QuickTool, string> = {
-      'video-converter': '<rect x="3" y="5" width="13" height="14" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/>',
-      'video-compressor': '<path d="M4 8h16M4 16h16M9 12h6"/><path d="m8 4 4 4 4-4M8 20l4-4 4 4"/>',
-      'video-trimmer': '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
-      'extract-audio': '<path d="M4 10v4M8 7v10M12 5v14M16 8v8M20 11v2"/>',
-      'rotate-video': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
-      'change-speed': '<path d="M4 14a8 8 0 1 1 16 0"/><path d="m12 14 4-5"/><path d="M4 18h16"/>',
-      'reverse-video': '<path d="M3 12a9 9 0 1 0 9-9"/><path d="M3 3v5h5"/><path d="M10 9v6l5-3z"/>',
-      'extract-frames': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15h18M8 5v10M16 5v10"/>',
-      'video-to-gif': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
-      'video-watermark': '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
-      'video-collage': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-      'image-converter': '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5L6 21"/>',
-      'image-watermark': '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
-      'grid-maker': '<path d="M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16"/>',
-      'background-remover': '<path d="m7 20 12-12a2.8 2.8 0 0 0-4-4L3 16v4h4Z"/><path d="m14 7 3 3"/>',
-      'image-collage': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
-    };
-    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]}</svg>`;
-  }
 
   function renderToolGrid(): void {
     toolGrid.replaceChildren();
@@ -1272,7 +1251,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     rotatePreview.muted = false;
     try { rotatePreview.playbackRate = 1; } catch { /* browser does not support rate adjustment */ }
     makeSettings(); update(); draw();
-    if (updateUrl) history.replaceState(null, '', `${location.pathname}${location.search}#/tools?tool=${next}`);
+    if (updateUrl) options.onTool?.(next);
   }
 
   function syncLanguageFromUrl(): void {
@@ -1515,10 +1494,10 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
 
   return {
     current: () => tool,
-    show() {
+    show(id?: string) {
       syncLanguageFromUrl();
-      const query = new URLSearchParams(location.hash.split('?')[1]);
-      if (query.has('tool')) selectTool(quickTool(query.get('tool')));
+      if (id) selectTool(quickTool(id));
+      options.onTool?.(tool);
     },
     pause,
     async refine(file: File, cutout: Blob) {

@@ -1,7 +1,7 @@
 /**
  * App-wide conveniences: drop a file anywhere and pick a tool, open files
  * from the operating system ("Open with" for the installed app), a keyboard
- * shortcut sheet, one-time tips per tool, and the engine storage card.
+ * shortcut sheet, and the engine storage card.
  */
 
 import { isSupportedFile, isVideoFile } from './audio';
@@ -186,7 +186,7 @@ export function setupOpenMenu(open: OpenHandlers, shouldHandleDrop: () => boolea
 /* Shortcut sheet ------------------------------------------------------------ */
 
 const SHORTCUTS: [string, [string, string][]][] = [
-  ['Anywhere', [['?', 'Show this list'], ['Esc', 'Close dialogs']]],
+  ['Anywhere', [['/', 'Search tools'], ['?', 'Show this list'], ['Esc', 'Close dialogs']]],
   ['Audio studio', [
     ['Space', 'Play or pause'], ['Ctrl Z / Ctrl Shift Z', 'Undo / redo'], ['← →', 'Seek 5 s (Shift: 1 s) on the waveform'],
     ['M', 'Add a marker at the playhead'], ['[ ]', 'Previous / next marker'], ['R or double-click', 'Select between markers'],
@@ -221,40 +221,6 @@ export function setupShortcutSheet(): { open: () => void } {
     else dialog.showModal();
   });
   return { open: () => dialog.showModal() };
-}
-
-/* First-run tips -------------------------------------------------------------- */
-
-const TIPS: Record<string, string> = {
-  transcribe: 'Drop any audio or video, even WMA, AMR, or MKV. Pick a model above; it downloads once and then works offline.',
-  audio: 'Open a file once and every tab works on it. Each change is a new version, so Ctrl+Z always gets you back. Press ? for shortcuts.',
-  tts: 'Pick a voice and press Generate. Voice cloning needs a short, clean clip and the words spoken in it.',
-};
-const TIP_KEY = 'localscribe.tips.seen';
-
-export function showTipFor(view: string): void {
-  const text = TIPS[view];
-  const host = document.getElementById(`view-${view === 'models' ? 'transcribe' : view}`);
-  if (!text || !host || host.querySelector('.tip-banner')) return;
-  let seen: string[] = [];
-  try { seen = JSON.parse(localStorage.getItem(TIP_KEY) ?? '[]'); } catch { /* storage unavailable */ }
-  if (seen.includes(view)) return;
-  const banner = document.createElement('div');
-  banner.className = 'tip-banner';
-  banner.setAttribute('role', 'note');
-  const body = document.createElement('p');
-  body.textContent = text;
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'icon-btn';
-  close.setAttribute('aria-label', 'Dismiss tip');
-  close.textContent = '✕';
-  close.addEventListener('click', () => {
-    banner.remove();
-    try { localStorage.setItem(TIP_KEY, JSON.stringify([...seen, view])); } catch { /* storage unavailable */ }
-  });
-  banner.append(body, close);
-  host.prepend(banner);
 }
 
 /* Engine storage -------------------------------------------------------------- */

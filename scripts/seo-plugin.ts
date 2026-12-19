@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
+import { appPages, homePage, pageAtPath, pageSchema, publicPages, type AppPage } from '../src/app-pages';
 import { QUICK_TOOLS, isImageTool, type QuickTool } from '../src/quick-catalog';
 import { QUICK_LANGUAGES, quickTranslate, useQuickTerms } from '../src/quick-locale';
 import { QUICK_TERMS } from '../src/quick-locale-terms';
 
-useQuickTerms(QUICK_TERMS);
 import { quickCopy } from '../seo/quick-copy';
 import {
   ALL_PAGES,
@@ -19,7 +19,6 @@ import {
 
 const SITE_URL = (process.env.SITE_URL || 'https://localscribe.app').replace(/\/+$/, '');
 const SITE_NAME = 'LocalScribe';
-const VIDEO_EDITOR_SLUG = 'video-editor';
 const OG_IMAGE = `${SITE_URL}/og.jpg`;
 const OG_ALT = 'LocalScribe: private speech, video, and vision tools running in your browser';
 const OG_LOCALES: Record<string, string> = {
@@ -64,7 +63,8 @@ function socialMeta(options: {
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(options.title)}">
   <meta name="twitter:description" content="${escapeHtml(options.description)}">
-  <meta name="twitter:image" content="${OG_IMAGE}">`;
+  <meta name="twitter:image" content="${OG_IMAGE}">
+  <meta name="twitter:image:alt" content="${OG_ALT}">`;
 }
 
 function structuredData(data: unknown): string {
@@ -94,9 +94,9 @@ function relativePrefix(slug: string): string {
 
 function appHref(page: SeoPage): string {
   const rel = relativePrefix(page.slug);
-  if (page.appQuery) return `${rel}?${page.appQuery}`;
-  if (page.preset) return `${rel}?preset=${encodeURIComponent(page.preset)}`;
-  return rel;
+  if (page.appQuery) return `${rel}transcribe/?${page.appQuery}`;
+  if (page.preset) return `${rel}transcribe/?preset=${encodeURIComponent(page.preset)}`;
+  return rel + 'transcribe/';
 }
 
 function langFromPage(page: SeoPage): string | null {
@@ -109,7 +109,7 @@ function modelHref(page: SeoPage, modelId: string): string {
   const language = langFromPage(page);
   const supportsLanguage =
     modelId === 'qwen3-asr-0.6b' || modelId === 'rumble-2-flash';
-  return `${rel}?model=${encodeURIComponent(modelId)}${
+  return `${rel}transcribe/?model=${encodeURIComponent(modelId)}${
     language && supportsLanguage ? `&lang=${encodeURIComponent(language)}` : ''
   }`;
 }
@@ -128,10 +128,10 @@ function siteHeader(rel: string, ctaHref: string): string {
     </a>
     <nav class="site-nav">
       <a href="${rel}">Home</a>
-      <a href="${rel}#/transcribe">Audio to text</a>
-      <a href="${rel}#/tts">Text to speech</a>
-      <a href="${rel}#/vision">Vision</a>
-      <a href="${rel}#/models">Models</a>
+      <a href="${rel}transcribe/">Audio to text</a>
+      <a href="${rel}text-to-speech/">Text to speech</a>
+      <a href="${rel}vision-studio/">Vision</a>
+      <a href="${rel}models/">Models</a>
       <a class="nav-cta" href="${ctaHref}">Open the app</a>
     </nav>
   </header>`;
@@ -159,12 +159,11 @@ function footerLinks(slug: string): string {
     <div>
       <p class="footer-label">App</p>
       <div class="footer-links">
-        <a href="${rel}#/transcribe">Transcriber</a>
-        <a href="${rel}#/tts">Text to speech</a>
-        <a href="${rel}#/vision">Vision studio</a>
-      <a href="${rel}#/vision">Vision</a>
-        <a href="${rel}#/models">Models &amp; storage</a>
-        <a href="${rel}#/settings">Privacy receipt</a>
+        <a href="${rel}transcribe/">Transcriber</a>
+        <a href="${rel}text-to-speech/">Text to speech</a>
+        <a href="${rel}vision-studio/">Vision studio</a>
+        <a href="${rel}models/">Models &amp; storage</a>
+        <a href="${rel}settings/">Privacy receipt</a>
       </div>
     </div>
   `;
@@ -274,7 +273,7 @@ function pageShell(page: SeoPage): string {
       ${page.intro.map((paragraph) => `<p class="lead">${escapeHtml(paragraph)}</p>`).join('')}
       <div class="actions">
         <a class="button primary" href="${appHref(page)}">Open the transcriber</a>
-        <a class="button" href="${rel}#/models">Browse all models</a>
+        <a class="button" href="${rel}models/">Browse all models</a>
       </div>
       <div class="proof">
         <span><strong>0 bytes</strong> uploaded</span>
@@ -330,7 +329,7 @@ function pageShell(page: SeoPage): string {
         <p class="kicker">Why local</p>
         <h2>Check the network instead of trusting a policy</h2>
         <p class="lead">The app is static. Model weights are the only third-party download, and they are cached. The built-in privacy receipt lists every request destination made during a transcription, including failed requests and range probes.</p>
-        <a class="button" href="${rel}#/settings">Open the receipt</a>
+        <a class="button" href="${rel}settings/">Open the receipt</a>
       </div>
       <aside class="note">
         <p><strong>Audio stays here.</strong> The file is decoded with the Web Audio API and passed to a local ONNX model. There is no server that receives audio or text.</p>
@@ -468,7 +467,7 @@ function hubShell(hub: HubDefinition): string {
   ${structuredData(jsonLd)}
 </head>
 <body>
-  ${siteHeader(rel, `${rel}#/transcribe`)}
+  ${siteHeader(rel, `${rel}transcribe/`)}
 
   <main class="page">
     <nav class="crumbs" aria-label="Breadcrumb">
@@ -480,8 +479,8 @@ function hubShell(hub: HubDefinition): string {
       <h1>${escapeHtml(hub.title)}</h1>
       <p class="lead">${escapeHtml(hub.intro)}</p>
       <div class="actions">
-        <a class="button primary" href="${rel}#/transcribe">Open the transcriber</a>
-        <a class="button" href="${rel}#/models">Browse all models</a>
+        <a class="button primary" href="${rel}transcribe/">Open the transcriber</a>
+        <a class="button" href="${rel}models/">Browse all models</a>
       </div>
       <div class="proof">
         <span><strong>0 bytes</strong> uploaded</span>
@@ -515,53 +514,43 @@ async function writeFileIfChanged(filePath: string, content: string): Promise<vo
   await writeFile(filePath, content, 'utf8');
 }
 
-function appSeoMeta(): string {
-  const title = 'LocalScribe: local speech, voice, and vision tools';
-  const description = 'Transcribe, dictate, clone a voice, and process images locally. No uploads, no accounts, no backend.';
-  const jsonLd = [
-    {
-      '@context': 'https://schema.org',
-      '@type': 'SoftwareApplication',
-      name: SITE_NAME,
-      applicationCategory: 'MultimediaApplication',
-      operatingSystem: 'Any',
-      description:
-        'Private, in-browser transcription, dictation, text to speech, voice cloning, and vision tools. No uploads, no accounts, no backend.',
-      url: `${SITE_URL}/`,
-      image: OG_IMAGE,
-      screenshot: OG_IMAGE,
-      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      featureList: [
-        'Local speech-to-text',
-        'No uploads',
-        'Offline after first download',
-        'SRT/VTT export',
-        'Local text to speech',
-        'Local video and image tools',
-      ],
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: SITE_NAME,
-      url: `${SITE_URL}/`,
-      inLanguage: 'en',
-    },
-    {
-      '@context': 'https://schema.org',
-      '@type': 'Organization',
-      name: SITE_NAME,
-      url: `${SITE_URL}/`,
-      logo: `${SITE_URL}/icon-512.png`,
-    },
-  ];
+/** Serve the same page-specific HTML to link crawlers and interactive clients. */
+export function appShell(html: string, entry: AppPage): string {
+  const { title, description, slug } = entry;
+  const url = SITE_URL + '/' + (slug ? slug + '/' : '');
+  const robots = entry.private ? 'noindex,follow' : 'index,follow,max-image-preview:large';
+  const head = [
+    '<title>' + escapeHtml(title) + '</title>',
+    '<meta name="description" content="' + escapeHtml(description) + '">',
+    '<link rel="canonical" href="' + url + '">',
+    '<meta name="robots" content="' + robots + '">',
+    socialMeta({ title, description, url }),
+    structuredData(pageSchema(entry, SITE_URL + '/')),
+  ].join('\n  ');
+  return html
+    .replace('<head>', slug ? '<head>\n    <base href="../">' : '<head>')
+    .replace(/<meta\s+name="description"[^>]*>/, '')
+    .replace(/<title>[^<]*<\/title>/, () => head)
+    .replace(/(<h1 id="app-heading"[^>]*>)[^<]*/, '$1' + escapeHtml(title))
+    .replace(/(<p id="app-summary">)[^<]*/, '$1' + escapeHtml(description));
+}
 
-  return `
-  <link rel="canonical" href="${SITE_URL}/">
-  <meta name="robots" content="index,follow,max-image-preview:large">
-  ${socialMeta({ title, description, url: `${SITE_URL}/` })}
-  ${structuredData(jsonLd)}
-`;
+export function appDevPages(): Plugin {
+  return {
+    name: 'localscribe-app-pages',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        const url = new URL(request.url || '/', 'http://localhost');
+        if (pageAtPath(url.pathname)) request.url = '/index.html' + url.search;
+        next();
+      });
+    },
+    transformIndexHtml(html, context) {
+      const path = (context.originalUrl || context.path).split('?')[0];
+      return appShell(html, pageAtPath(path) ?? homePage);
+    },
+  };
 }
 
 function toolsHubPage(locale: string): string {
@@ -647,7 +636,7 @@ ${structuredData(jsonLd)}
     <p class="kicker">${t('Quick tools')}</p>
     <h1>${t('Quick tools')}</h1>
     <p class="lead">${t('Drop a file or browse')}. ${escapeHtml(copy.formatsBody)}</p>
-    <div class="actions"><a class="button primary" href="${base}?ui=${locale}#/tools">${t('Open tool')}</a></div>
+    <div class="actions"><a class="button primary" href="${base}video-converter/?ui=${locale}">${t('Open tool')}</a></div>
   </section>
   <section class="section">
     <div class="section-head"><h2>${t('Video tools')} / ${t('Image tools')}</h2><span>${QUICK_TOOLS.length} ${t('Tool')}</span></div>
@@ -677,7 +666,7 @@ function quickToolPage(locale: string, id: QuickTool, title: string, description
   const base = '../../../';
   const slug = `tools/${locale}/${id}/`;
   const url = `${SITE_URL}/${slug}`;
-  const href = `${base}?ui=${locale}#/tools?tool=${id}`;
+  const href = `${base}${id}/?ui=${locale}`;
   const languageTag = locale === 'zh' ? 'zh-Hans' : locale;
   const titleText = QUICK_TITLE_OVERRIDES[`${locale}:${id}`] ?? quickTranslate(locale, title);
   const descriptionText = quickTranslate(locale, description);
@@ -821,6 +810,7 @@ export function seoPages(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir);
     },
     async closeBundle() {
+      useQuickTerms(QUICK_TERMS);
       const generated = [];
 
       for (const page of ALL_PAGES) {
@@ -857,6 +847,7 @@ export function seoPages(): Plugin {
       const today = new Date().toISOString().slice(0, 10);
       const urls = [
         `  <url><loc>${SITE_URL}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+        ...publicPages.map(entry => `  <url><loc>${SITE_URL}/${entry.slug}/</loc></url>`),
         ...HUBS.map(
           (hub) =>
             `  <url><loc>${SITE_URL}/${hub.slug}/</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>`,
@@ -885,28 +876,13 @@ export function seoPages(): Plugin {
       );
 
       const indexPath = path.join(outDir, 'index.html');
-      let index = await readFile(indexPath, 'utf8');
-      if (!index.includes('rel="canonical"')) {
-        index = index.replace('</head>', `${appSeoMeta()}</head>`);
-        await writeFile(indexPath, index, 'utf8');
+      const index = await readFile(indexPath, 'utf8');
+      for (const entry of appPages) {
+        const directory = path.join(outDir, entry.slug);
+        await mkdir(directory, { recursive: true });
+        await writeFileIfChanged(path.join(directory, 'index.html'), appShell(index, entry));
+        generated.push(entry.slug ? '/' + entry.slug + '/' : '/');
       }
-
-      // A real /video-editor/ entry point, so a refresh or a shared editor URL
-      // works on static hosts without a server-side rewrite.
-      const videoEditorDir = path.join(outDir, VIDEO_EDITOR_SLUG);
-      await mkdir(videoEditorDir, { recursive: true });
-      const videoEditorHtml = index
-        .replace('<head>', '<head>\n    <base href="../" />')
-        .replace(
-          /<link rel="canonical"[^>]*>/,
-          `<link rel="canonical" href="${SITE_URL}/${VIDEO_EDITOR_SLUG}/" />`,
-        )
-        .replace(
-          /<meta name="robots"[^>]*>/,
-          '<meta name="robots" content="noindex,follow" />',
-        );
-      await writeFileIfChanged(path.join(videoEditorDir, 'index.html'), videoEditorHtml);
-      generated.push(`/${VIDEO_EDITOR_SLUG}/`);
 
       console.log(
         `[seo] generated ${generated.length + toolHubPaths.length + toolPaths.length} pages, sitemap.xml, robots.txt (${SITE_URL})`,

@@ -152,11 +152,16 @@ self.addEventListener('message', (event) => {
 });
 
 async function cachedNavigation(request) {
-  return (
-    (await caches.match(request)) ??
-    (await caches.match(new URL('index.html', self.registration.scope).href)) ??
-    (await caches.match(new URL('./', self.registration.scope).href))
-  );
+  const exact = await caches.match(request);
+  if (exact) return exact;
+
+  // Client-side navigation can put a tool path in the address bar without
+  // fetching its HTML. Its offline fallback still loads assets from the root.
+  const scope = self.registration.scope;
+  const shell = await caches.match(new URL('index.html', scope).href) ?? await caches.match(scope);
+  if (!shell) return;
+  const html = (await shell.text()).replace('<head>', () => '<head><base href="' + scope + '">');
+  return isolate(new Response(html, { headers: shell.headers }));
 }
 
 self.addEventListener('fetch', (event) => {

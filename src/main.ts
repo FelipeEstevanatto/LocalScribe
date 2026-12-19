@@ -1,4 +1,6 @@
 import './style.css';
+import { pageAtPath, pageFor, pagePath, pageSchema, type AppView } from './app-pages';
+import { setupDirectory } from './tool-directory';
 import {
   TARGET_SAMPLE_RATE,
   computePeaks,
@@ -40,7 +42,7 @@ import type { SpeakerLine } from './diarization';
 import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts-plugins';
 import { isEnglishOnlyEngine, prepareSpeechText } from './tts-text';
 import { setupJobTray, type JobHandle } from './jobs';
-import { renderEngineStorage, setupOpenMenu, setupShortcutSheet, showTipFor } from './app-ux';
+import { renderEngineStorage, setupOpenMenu, setupShortcutSheet } from './app-ux';
 import { sharedFfmpeg } from './audio-ffmpeg';
 import { SAMPLE_TRANSCRIPT, wordErrorRate } from './benchmark';
 import { addWavePeaks, openWaveSource, streamWaveChunks, summarizeWave, type WaveSource } from './wave-source';
@@ -237,9 +239,7 @@ const els = {
   sidebarCollapse: byId<HTMLButtonElement>('sidebar-collapse'),
   sidebarOverlay: byId<HTMLDivElement>('sidebar-overlay'),
   pageHeader: byId<HTMLElement>('page-header'),
-  pageEyebrow: byId<HTMLParagraphElement>('page-eyebrow'),
   pageTitle: byId<HTMLHeadingElement>('page-title'),
-  pageDescription: byId<HTMLParagraphElement>('page-description'),
 
 
   queueAddPage: byId<HTMLButtonElement>('queue-add-page'),
@@ -374,97 +374,20 @@ const els = {
 
 type BusyState = 'idle' | 'decoding' | 'loading' | 'transcribing' | 'recording' | 'clearing' | 'benchmarking';
 
-type AppView =
-  | 'home'
-  | 'transcribe'
-  | 'tts'
-  | 'vision'
-  | 'tools'
-  | 'converter'
-  | 'documents'
-  | 'record'
-  | 'audio'
-  | 'video'
-  | 'models'
-  | 'history'
-  | 'settings';
-
-const VIEW_META: Record<
-  AppView,
-  { eyebrow: string; title: string; description: string }
-> = {
-  home: {
-    eyebrow: 'Local Media studio',
-    title: 'LocalScribe',
-    description: 'Everything runs in this tab.',
-  },
-  transcribe: {
-    eyebrow: 'Speech & audio',
-    title: 'Audio to text',
-    description:
-      'Upload, record, or try the sample. The selected model runs in this tab on WebGPU or CPU.',
-  },
-  tts: {
-    eyebrow: 'Speech & audio',
-    title: 'Text to speech',
-    description:
-      'Six local voice engines, including zero-shot cloning. Audition voices, generate speech, and export in seven formats.',
-  },
-  vision: {
-    eyebrow: 'Vision & image',
-    title: 'Vision studio',
-    description:
-      'Background removal, depth, object detection, segmentation, classification, and captions, all in this tab.',
-  },
-  tools: { eyebrow: 'Video & image', title: 'Quick tools', description: '' },
-  converter: {
-    eyebrow: 'Universal file conversion',
-    title: 'File converter',
-    description:
-      'Convert video, audio, images, and documents on this device.',
-  },
-  documents: {
-    eyebrow: 'Files',
-    title: 'Documents & privacy',
-    description:
-      'Inspect metadata, redact documents, and prepare files to share. Processing stays on this device.',
-  },
-  record: {
-    eyebrow: 'Video',
-    title: 'Screen recorder',
-    description:
-      'Capture a screen, tab, or camera with microphone and system audio, all in this tab.',
-  },
-  audio: {
-    eyebrow: 'Audio editing',
-    title: 'Audio studio',
-    description:
-      'Remove vocals, change pitch and tempo, cut, join, and record. Everything runs on this device.',
-  },
-  video: {
-    eyebrow: 'Video',
-    title: 'Video editor',
-    description:
-      'Arrange video, images, and audio on a free multi-track timeline, then export.',
-  },
-  models: {
-    eyebrow: 'Library',
-    title: 'Models & storage',
-    description:
-      'Compare speech, voice, and vision models, and manage what is saved on this device.',
-  },
-  history: {
-    eyebrow: 'Library',
-    title: 'History',
-    description:
-      'Transcripts saved in this browser. Text and segment timings only; audio is never stored.',
-  },
-  settings: {
-    eyebrow: 'System',
-    title: 'Settings & verification',
-    description:
-      'Device capabilities, storage, the benchmark, and the per-run request receipt.',
-  },
+const VIEW_META: Record<AppView, { title: string }> = {
+  home: { title: 'LocalScribe' },
+  transcribe: { title: 'Audio to text' },
+  tts: { title: 'Text to speech' },
+  vision: { title: 'Vision studio' },
+  tools: { title: 'Quick tools' },
+  converter: { title: 'File converter' },
+  documents: { title: 'Documents & privacy' },
+  record: { title: 'Screen recorder' },
+  audio: { title: 'Audio studio' },
+  video: { title: 'Video editor' },
+  models: { title: 'Models & storage' },
+  history: { title: 'History' },
+  settings: { title: 'Settings & verification' },
 };
 
 let currentView: AppView = 'home';
@@ -608,6 +531,13 @@ let ttsCancelled = false;
 let ttsAbort: AbortController | null = null;
 let ttsObjectUrl: string | null = null;
 
+// Pin relative media, worker and footer links to the deployment root across route changes.
+const entryPage = pageAtPath(location.pathname);
+const appBase = document.querySelector('base') ?? document.createElement('base');
+appBase.href = new URL(entryPage ? '../' : './', location.href).href;
+document.head.prepend(appBase);
+const appRoot = new URL(appBase.href).pathname;
+const siteRoot = new URL('./', document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content || appBase.href).href;
 const SAMPLE_URL = new URL('samples/jfk.wav', document.baseURI).href;
 const TTS_TEXT_LIMIT = 8_000;
 
@@ -703,6 +633,7 @@ let audioEditorPromise: Promise<AudioStudio> | null = null;
 function loadAudioEditor(): Promise<AudioStudio> {
   return audioEditorPromise ??= import('./audio-studio').then(({ setupAudioStudio: setup }) => {
     audioEditor = setup(els.viewAudio, {
+      onTool: id => setPage('audio', id),
       trackJob: (label) => startJob(label, 'audio'),
       transcribe: transcribeLyrics,
       modelName: () => currentModel().name,
@@ -782,7 +713,7 @@ let documentStudioPromise: Promise<DocumentStudio> | null = null;
 
 function loadDocumentStudio(): Promise<DocumentStudio> {
   return documentStudioPromise ??= import('./document-studio').then(({ setupDocumentStudio: setup }) => {
-    documentStudio = setup(els.viewDocuments, { download: saveBlob });
+    documentStudio = setup(els.viewDocuments, { download: saveBlob, onTool: id => setPage('documents', id) });
     return documentStudio;
   }).catch((error) => {
     documentStudioPromise = null;
@@ -820,6 +751,7 @@ let quickToolsPromise: Promise<ReturnType<typeof setupQuickTools>> | null = null
 function loadQuickTools(): Promise<ReturnType<typeof setupQuickTools>> {
   return quickToolsPromise ??= import('./quick-tools').then(({ setupQuickTools }) => {
     quickTools = setupQuickTools(els.viewTools, {
+      onTool: id => setPage('tools', id),
       download: saveBlob,
       open(file, studio) {
         navigate(studio);
@@ -1156,7 +1088,9 @@ async function init(): Promise<void> {
 
   populateModelOptions();
   loadPreferences();
-  applyUrlState();
+  const legacyView = viewFromHash();
+  const requestedView = legacyView ?? entryPage?.view;
+  if (!requestedView || requestedView === 'transcribe') applyUrlState();
   renderModelPicker();
   renderPresets();
   renderExportFormats();
@@ -1169,6 +1103,7 @@ async function init(): Promise<void> {
   updateTtsCount();
   els.buildInfo.textContent = 'LocalScribe v1.0.0 · static build';
   bindEvents();
+  setupDirectory((view, tool) => navigate(view, { tool }), () => navigate('home'));
   updatePresetNote();
   updateCounts();
   setBackend(null);
@@ -1186,10 +1121,10 @@ async function init(): Promise<void> {
       state.webgpu = status;
       deviceProfile = readDeviceProfile(status.supported, status.shaderF16);
       renderWebGpuStatus();
-      renderTtsModel();
+      if (currentView === 'tts') renderTtsModel();
       renderModelPicker();
       updatePresetNote();
-      renderVisionTask();
+      if (currentView === 'vision') renderVisionTask();
       void refreshCacheStatus();
       return status;
     })
@@ -1201,17 +1136,18 @@ async function init(): Promise<void> {
       state.webgpu = status;
       deviceProfile = readDeviceProfile(false);
       renderWebGpuStatus();
-      renderTtsModel();
+      if (currentView === 'tts') renderTtsModel();
       renderModelPicker();
-      renderVisionTask();
+      if (currentView === 'vision') renderVisionTask();
       return status;
     });
 
-  const startWithSample =
+  const startWithSample = (!requestedView || requestedView === 'transcribe') &&
     new URLSearchParams(location.search).get('sample') === '1';
   const legacyQueue = location.hash.startsWith('#/queue');
-  const startView = isVideoEditorPath() ? 'video' : (viewFromHash() ?? initialView);
-  navigate(startView, { scroll: false });
+  const startView = requestedView ?? initialView;
+  const tool = legacyView ? (startView === 'tools' ? legacyTool() : undefined) : entryPage?.tool;
+  navigate(startView, { scroll: false, tool, keepSpeechLink: true });
   if (legacyQueue) requestAnimationFrame(focusQueue);
 
   await Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
@@ -1275,18 +1211,35 @@ function viewFromHash(): AppView | null {
   return views.includes(raw as AppView) ? (raw as AppView) : null;
 }
 
-const VIDEO_EDITOR_SLUG = 'video-editor';
-
-function isVideoEditorPath(): boolean {
-  return /\/video-editor\/?$/i.test(location.pathname);
+function legacyTool(): string | undefined {
+  return new URLSearchParams(location.hash.split('?')[1]).get('tool') ?? undefined;
 }
 
-/** Root of the deployed app, e.g. "/" or "/audio-to-text/". */
-function appRootPath(): string {
-  const match = location.pathname.match(/^(.*\/)video-editor\/?$/i);
-  if (match) return match[1] || '/';
-  const directory = location.pathname.replace(/[^/]*$/, '');
-  return directory || '/';
+function setPage(view: AppView, tool?: string, keepSpeechLink = false): void {
+  if (view !== currentView) return;
+  const entry = pageFor(view, tool);
+  const path = pagePath(entry, appRoot, location.search, keepSpeechLink);
+  if (path !== location.pathname + location.search + location.hash) {
+    history.replaceState(history.state, '', path);
+  }
+  jobTray.setTitle(entry.title);
+  const url = siteRoot + (entry.slug ? entry.slug + '/' : '');
+  document.getElementById('app-heading')!.textContent = entry.title;
+  document.getElementById('app-summary')!.textContent = entry.description;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]')) {
+    meta.content = entry.description;
+  }
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[property="og:title"], meta[name="twitter:title"]')) {
+    meta.content = entry.title;
+  }
+  const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (canonical) canonical.href = url;
+  const social = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+  if (social) social.content = url;
+  const robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+  if (robots) robots.content = entry.private ? 'noindex,follow' : 'index,follow,max-image-preview:large';
+  const schema = document.querySelector('script[type="application/ld+json"]');
+  if (schema) schema.textContent = JSON.stringify(pageSchema(entry, siteRoot));
 }
 
 function focusQueue(): void {
@@ -1431,12 +1384,18 @@ window.setInterval(refreshSidebarActivities, 600);
 
 function navigate(
   view: AppView,
-  options: { scroll?: boolean; updateHash?: boolean } = {},
+  options: { scroll?: boolean; keepSpeechLink?: boolean; tool?: string } = {},
 ): void {
   // Read before changing the view so navigation at the top avoids forcing layout.
   const shouldScroll = options.scroll !== false && window.scrollY !== 0;
   currentView = view;
   document.body.dataset.view = view;
+  const selectedTool = view === 'tools' ? quickTools?.current()
+    : view === 'audio' && audioEditor ? els.viewAudio.querySelector<HTMLElement>('[data-studio-tab][aria-selected="true"]')?.dataset.studioTab
+    : view === 'documents' && documentStudio ? els.viewDocuments.querySelector<HTMLElement>('[data-doc-tab][aria-selected="true"]')?.dataset.docTab
+    : view === 'vision' && visionTaskId !== 'background-removal' ? visionTaskId : undefined;
+  const tool = options.tool ?? selectedTool;
+  setPage(view, tool, options.keepSpeechLink);
 
   const modelOperation = byId<HTMLDivElement>('model-operation');
   if (view === 'models') {
@@ -1462,11 +1421,13 @@ function navigate(
   }
   if (view === 'tools') {
     void loadQuickTools().then(studio => {
-      if (currentView === 'tools') studio.show();
+      if (currentView === 'tools') studio.show(tool);
     }).catch(error => showToast(describeError(error)));
   } else quickTools?.pause();
   if (view === 'documents') {
-    void loadDocumentStudio().catch((error) => showToast(describeError(error)));
+    void loadDocumentStudio().then(studio => {
+      if (currentView === 'documents' && tool) studio.selectTab(tool);
+    }).catch((error) => showToast(describeError(error)));
   }
   if (view === 'record') {
     void loadRecordStudio().then((studio) => {
@@ -1484,7 +1445,9 @@ function navigate(
   }
   if (view === 'audio') {
     void loadAudioEditor().then((editor) => {
-      if (currentView === 'audio') editor.updateControls();
+      if (currentView !== 'audio') return;
+      if (tool) editor.selectTool(tool);
+      editor.updateControls();
     }).catch((error) => showToast(describeError(error)));
   }
   els.viewHistory.classList.toggle('hidden', view !== 'history');
@@ -1492,9 +1455,13 @@ function navigate(
 
   els.pageHeader.classList.toggle('hidden', view === 'home');
   const meta = VIEW_META[view];
-  els.pageEyebrow.textContent = meta.eyebrow;
   els.pageTitle.textContent = meta.title;
-  els.pageDescription.textContent = meta.description;
+  if (view === 'transcribe') {
+    document.getElementById('session-preferences')!.append(els.languageField, els.cleanModeField);
+  } else if (view === 'models') {
+    els.variantField.after(els.languageField);
+    document.querySelector('#model-inspector .model-settings')!.after(els.cleanModeField);
+  }
 
   for (const link of document.querySelectorAll<HTMLElement>(
     '#sidebar [data-view-link]',
@@ -1504,21 +1471,6 @@ function navigate(
   }
   paintAllSidebarActivities();
 
-  if (options.updateHash !== false) {
-    const existingTool = new URLSearchParams(location.hash.split('?')[1]).get('tool');
-    const route = view === 'tools'
-      ? 'tools?tool=' + encodeURIComponent(existingTool || quickTools?.current() || 'video-converter')
-      : view;
-    const root = appRootPath();
-    const search = location.search;
-    if (view === 'video') {
-      window.history.replaceState(null, '', `${root}${VIDEO_EDITOR_SLUG}/${search}`);
-    } else {
-      window.history.replaceState(null, '', `${root}${search}#/${route}`);
-    }
-  }
-
-  syncUrlState();
   closeSidebar();
 
   if (view === 'tts') {
@@ -1527,7 +1479,10 @@ function navigate(
     renderReverbLanguages();
     renderVoiceGallery();
   }
-  if (view === 'vision') renderVisionTask();
+  if (view === 'vision') {
+    renderVisionTask();
+    if (tool) els.visionTaskGrid.querySelector<HTMLButtonElement>(`[data-vision-task="${CSS.escape(tool)}"]`)?.click();
+  }
   if (view === 'history') void refreshHistory();
   if (view === 'models') {
     renderModelComparison();
@@ -1536,7 +1491,6 @@ function navigate(
     void refreshCacheStatus();
     renderModelsStorage();
   }
-  showTipFor(view);
   if (view === 'settings') {
     void refreshStorageStatus();
     void refreshCacheStatus();
@@ -1553,6 +1507,10 @@ function navigate(
 /* -------------------------------------------------------------------------- */
 
 function bindEvents(): void {
+  document.querySelector('a[href="#main"]')?.addEventListener('click', event => {
+    event.preventDefault();
+    document.getElementById('main')?.focus();
+  });
   els.menuToggle.addEventListener('click', toggleSidebar);
   els.sidebarOverlay.addEventListener('click', closeSidebar);
 
@@ -1560,10 +1518,16 @@ function bindEvents(): void {
     const link = (event.target as HTMLElement).closest<HTMLElement>(
       '[data-view-link]',
     );
-    if (!link) return;
+    if (!link || (link instanceof HTMLAnchorElement && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey))) return;
     event.preventDefault();
     const view = link.dataset.viewLink as AppView | undefined;
-    if (view && VIEW_META[view]) navigate(view);
+    if (view && VIEW_META[view]) navigate(view, { tool: link.dataset.routeTool });
+  });
+
+  window.addEventListener('popstate', () => {
+    if (location.hash) return;
+    const entry = pageAtPath(location.pathname);
+    navigate(entry?.view ?? 'home', { tool: entry?.tool, keepSpeechLink: true });
   });
 
   window.addEventListener('hashchange', () => {
@@ -1576,12 +1540,8 @@ function bindEvents(): void {
       navigate('home');
       return;
     }
-    if (view && view !== currentView) navigate(view, { updateHash: false });
-    else if (view === 'tools') void loadQuickTools().then(studio => studio.show()).catch(error => showToast(describeError(error)));
-    if (legacyQueue) {
-      requestAnimationFrame(focusQueue);
-      history.replaceState(history.state, '', `${location.pathname}${location.search}#/transcribe`);
-    }
+    if (view) navigate(view, { tool: view === 'tools' ? legacyTool() : undefined });
+    if (legacyQueue) requestAnimationFrame(focusQueue);
   });
 
   els.queueAddPage.addEventListener('click', () => {
@@ -1768,6 +1728,7 @@ function bindEvents(): void {
     const id = button.dataset.visionTask as VisionTaskId;
     if (!id || id === visionTaskId) return;
     visionTaskId = id;
+    setPage('vision', id);
     visionPoints = [];
     clearVisionResult();
     renderVisionTask();
@@ -2802,38 +2763,6 @@ function applyUrlState(): void {
 
   if (preset || params.get('model')) initialView = 'transcribe';
   if (params.get('tab') === 'tts') initialView = 'tts';
-}
-
-function syncUrlState(): void {
-  const params = new URLSearchParams(location.search);
-  const model = currentModel();
-
-  if (state.modelId === initialSelection.modelId) params.delete('model');
-  else params.set('model', state.modelId);
-
-  if (state.variantId === model.defaultVariant) params.delete('variant');
-  else params.set('variant', state.variantId);
-
-  if (state.language) params.set('lang', state.language);
-  else params.delete('lang');
-
-  if (currentClean()) params.set('clean', '1');
-  else params.delete('clean');
-
-  if (state.forceCpu) params.set('cpu', '1');
-  else params.delete('cpu');
-
-  params.delete('tab');
-
-  params.delete('preset');
-  params.delete('sample');
-
-  const query = params.toString();
-  window.history.replaceState(
-    null,
-    '',
-    `${location.pathname}${query ? `?${query}` : ''}${location.hash}`,
-  );
 }
 
 function escapeHtml(value: string): string {
@@ -5041,7 +4970,7 @@ function handleModelSettingsChange(): void {
   renderSession();
   renderQueueSettings();
   renderPresets();
-  syncUrlState();
+  if (currentView === 'transcribe') setPage('transcribe');
   void refreshCacheStatus();
 
   const engine = state.engine;

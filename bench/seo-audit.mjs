@@ -31,8 +31,7 @@ const isFile = async (path) => {
 
 for (const file of pages) {
   const html = await readFile(file, 'utf8');
-  // Standalone noindex screens (for example /video-editor/) are intentionally
-  // outside the indexable SEO inventory and may use their own base URL.
+  // Local history and settings are excluded from the sitemap.
   if (/<meta name="robots" content="noindex/i.test(html)) continue;
   const path = relative(root, file).replace(/\\/g, '/');
   const title = /<title>(.*?)<\/title>/s.exec(html)?.[1] ?? '';
@@ -54,11 +53,12 @@ for (const file of pages) {
       validJsonLd = false;
     }
   }
-  for (const match of html.matchAll(/href="([^"]+)"/g)) {
+  const base = resolve(dirname(file), /<base href="([^"]+)"/.exec(html)?.[1] ?? '.');
+  for (const match of html.replace(/<base [^>]+>/g, '').matchAll(/href="([^"]+)"/g)) {
     const href = match[1];
     if (!href || href.startsWith('#') || href.startsWith('http') || href.startsWith('mailto:') || href.startsWith('data:')) continue;
     const clean = href.split('?')[0].split('#')[0];
-    if (clean) links.add(resolve(dirname(file), clean));
+    if (clean) links.add(resolve(base, clean));
   }
   report.push({
     path,

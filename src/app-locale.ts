@@ -25,9 +25,6 @@ export function preferredQuickLanguage(): QuickLanguage {
 function localizedUrl(language: QuickLanguage): URL {
   const url = new URL(location.href);
   url.searchParams.set('ui', language);
-  const route = new URLSearchParams(url.hash.split('?')[1]);
-  if (!route.has('tool')) route.set('tool', 'video-converter');
-  url.hash = '/tools?' + route.toString();
   return url;
 }
 
@@ -48,7 +45,7 @@ export function setupAppLocale(): void {
   if (!root || !toggle || !label || !options) return;
 
   let language = preferredQuickLanguage();
-  const onTools = () => location.hash.startsWith('#/tools');
+  const onTools = () => document.body.dataset.view === 'tools';
 
   const refresh = (): void => {
     const name = languageName(language);

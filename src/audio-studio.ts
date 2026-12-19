@@ -66,6 +66,7 @@ export interface LyricLine {
 }
 
 interface StudioOptions {
+  onTool?(id: string): void;
   trackJob?: (label: string) => JobHandle;
   transcribe?: (file: File, signal: AbortSignal, onProgress: (fraction: number, message: string) => void) => Promise<LyricLine[]>;
   modelName?: () => string;
@@ -635,9 +636,11 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     if (!version && karaoke.checked) karaoke.checked = false;
   }
 
+  let tabsReady = false;
   // Tabs ---------------------------------------------------------------------
   function selectTab(next: Tab, focus = false): void {
     tab = next;
+    if (tabsReady) options.onTool?.(next);
     for (const button of tabs) {
       const selected = button.dataset.studioTab === next;
       button.setAttribute('aria-selected', String(selected));
@@ -2050,6 +2053,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   let saved: string | null = null;
   try { saved = localStorage.getItem(TAB_KEY); } catch { /* storage unavailable */ }
   selectTab(saved && saved in TABS ? (saved as Tab) : 'remover');
+  tabsReady = true;
   updateEffects();
   updatePitchLabels();
   describeSeparation();

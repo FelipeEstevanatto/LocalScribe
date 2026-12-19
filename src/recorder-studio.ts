@@ -446,8 +446,8 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     camOptions.classList.toggle('hidden', !webcamOverlay);
 
     hint.textContent = camera
-      ? 'Camera capture runs on this device. Resolution, frame rate, and bitrate are targets; the camera may choose a lower size or rate.'
-      : 'Screen capture and system audio depend on the browser and platform. Resolution, frame rate, and bitrate are targets; the browser may lower them, and some browsers only capture the screen.';
+      ? 'The camera may lower resolution or frame rate.'
+      : 'System audio and recording quality depend on your browser and device.';
     const sourceSize = quality.querySelector<HTMLOptionElement>('option[value="0"]');
     if (sourceSize) sourceSize.textContent = camera ? 'Camera default' : 'Source size';
 

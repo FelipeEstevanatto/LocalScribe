@@ -1,24 +1,7 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
-import { seoPages } from './scripts/seo-plugin';
+import { appDevPages, seoPages } from './scripts/seo-plugin';
 import { ffmpegMultithread } from './scripts/ffmpeg-mt-plugin';
-
-/** Serve /video-editor/ from the app shell while running `vite dev`. */
-function videoEditorDevRoute(): Plugin {
-  return {
-    name: 'localscribe-video-editor-route',
-    configureServer(server) {
-      server.middlewares.use((request, _response, next) => {
-        const url = request.url ?? '';
-        if (/^\/video-editor\/?(?:\?|$)/.test(url)) {
-          const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
-          request.url = `/index.html${query}`;
-        }
-        next();
-      });
-    },
-  };
-}
 
 /**
  * GitHub Pages-friendly config.
@@ -32,7 +15,7 @@ function videoEditorDevRoute(): Plugin {
  */
 export default defineConfig({
   base: './',
-  plugins: [tailwindcss(), seoPages(), ffmpegMultithread(), videoEditorDevRoute()],
+  plugins: [tailwindcss(), seoPages(), ffmpegMultithread(), appDevPages()],
   worker: { format: 'es' },
   // Local dev and preview can send isolation headers directly. GitHub Pages
   // cannot, so public/coi-serviceworker.js provides the same headers there.

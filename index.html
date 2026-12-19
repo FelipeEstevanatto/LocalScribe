@@ -1,13 +1,13 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070b14" />
+    <meta name="theme-color" content="#101115" />
     <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="A local speech, audio, video, and vision studio. Transcribe, speak, edit media, and process images in your browser. No uploads, no accounts, no backend."
+      content="Transcribe audio, generate speech, edit video, record your screen, convert files, remove backgrounds and read PDFs with OCR. No uploads or account required."
     />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link
@@ -15,9 +15,9 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236366f1'/%3E%3Cpath d='M16 34v-4M24 42V22M32 48V16M40 38V26M48 34v-4' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E"
     />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <title>LocalScribe: local speech, voice cloning, and vision tools</title>
+    <title>Free Audio, Video, Image &amp; PDF Tools | LocalScribe</title>
   </head>
-  <body class="min-h-screen bg-[#070b14] text-white antialiased">
+  <body class="min-h-screen bg-[#101115] text-white antialiased">
     <a
       href="#main"
       class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
@@ -25,8 +25,6 @@
       Skip to content
     </a>
 
-    <div class="page-glow" aria-hidden="true"></div>
-    <div class="page-grid" aria-hidden="true"></div>
 
     <!-- Mobile top bar -->
     <div id="mobile-bar" class="mobile-bar">
@@ -35,13 +33,13 @@
           <path d="M4 7h16M4 12h16M4 17h16" />
         </svg>
       </button>
-      <a href="#/home" data-view-link="home" class="mobile-brand">LocalScribe</a>
+      <a href="./" data-view-link="home" class="mobile-brand">LocalScribe</a>
       <span id="mobile-badge" class="badge badge-muted">Local</span>
     </div>
 
     <!-- Sidebar -->
     <aside id="sidebar" aria-label="Primary navigation">
-      <a href="#/home" data-view-link="home" class="sidebar-brand">
+      <a href="./" data-view-link="home" class="sidebar-brand">
         <span class="sidebar-logo">
           <svg class="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" />
@@ -49,7 +47,6 @@
         </span>
         <span class="min-w-0 leading-tight">
           <span class="block truncate text-base font-bold tracking-tight">LocalScribe</span>
-          <span class="block truncate text-[10px] uppercase tracking-[0.18em] text-slate-500">Local Media studio</span>
         </span>
       </a>
       <button id="sidebar-collapse" type="button" class="sidebar-collapse" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
@@ -59,7 +56,11 @@
       </button>
 
       <nav class="sidebar-nav">
-        <p class="sidebar-section">Conversion</p>
+        <button type="button" data-view-link="home" class="sidebar-link" aria-current="page">
+          <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+          <span>All tools</span>
+        </button>
+        <p class="sidebar-section">Workspace</p>
         <button type="button" data-view-link="converter" class="sidebar-link">
           <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
@@ -68,11 +69,9 @@
             <path d="M16 16h5v5" />
           </svg>
           <span>File converter</span>
-          <span class="chip">New</span>
         </button>
 
-        <p class="sidebar-section">Speech &amp; audio</p>
-        <button type="button" data-view-link="transcribe" class="sidebar-link" aria-current="page">
+        <button type="button" data-view-link="transcribe" class="sidebar-link">
           <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" />
           </svg>
@@ -84,7 +83,6 @@
             <path d="M17 8a5 5 0 0 1 0 8M20 5a9 9 0 0 1 0 14" />
           </svg>
           <span>Text to speech</span>
-          <span class="chip">Beta</span>
         </button>
         <button type="button" data-view-link="audio" class="sidebar-link">
           <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
@@ -93,7 +91,6 @@
           <span>Audio studio</span>
         </button>
 
-        <p class="sidebar-section">Video</p>
         <button type="button" data-view-link="video" class="sidebar-link">
           <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <rect x="3" y="5" width="13" height="14" rx="2.5" />
@@ -110,7 +107,6 @@
           <span>Screen recorder</span>
         </button>
 
-        <p class="sidebar-section">Vision &amp; image</p>
         <button type="button" data-view-link="tools" class="sidebar-link">
           <svg class="sidebar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <rect x="3.5" y="3.5" width="7" height="7" rx="1.4" />
@@ -151,13 +147,12 @@
           <span>History</span>
         </button>
 
-        <p class="sidebar-section">System</p>
         <button type="button" data-view-link="settings" class="sidebar-link">
           <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1.03H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1.03-1.55V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.55 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z" />
           </svg>
-          <span>Settings &amp; verification</span>
+          <span>Settings</span>
         </button>
       </nav>
 
@@ -186,69 +181,26 @@
     </aside>
     <div id="sidebar-overlay" class="sidebar-overlay hidden"></div>
 
-    <main id="main" class="app-main">
+    <main id="main" class="app-main" tabindex="-1">
+      <h1 id="app-heading" class="sr-only">LocalScribe</h1>
       <header id="page-header" class="page-header">
-        <p id="page-eyebrow" class="eyebrow">Speech &amp; audio</p>
         <h2 id="page-title" class="page-title">Audio to text</h2>
-        <p id="page-description" class="page-desc">
-          Upload, record, or try the sample. The model runs in this tab on WebGPU or CPU.
-        </p>
       </header>
 
       <!-- ─────────────────────────────── Home ─────────────────────────────── -->
       <div id="view-home">
-        <section class="home-hero mx-auto max-w-3xl pb-8 pt-8 text-center sm:pt-14">
-          <div class="mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1 text-[11px] font-medium text-emerald-300">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"></span>
-            All processing runs on your device
-          </div>
-          <h1 class="text-balance text-4xl font-semibold tracking-tight text-white sm:text-6xl">
-            Local AI studio
-          </h1>
-          <p class="mx-auto mt-4 max-w-xl text-pretty text-[15px] leading-relaxed text-slate-400 sm:text-base">
-            Transcribe, speak, edit audio, merge video, and process images in your browser.
-            No uploads, no accounts.
-          </p>
-        </section>
 
-        <section aria-labelledby="featured-heading">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="featured-heading" class="section-title">Try these first</h2>
-            <span class="section-hint">Ready to go, nothing to install</span>
-          </div>
-          <div class="featured-grid home-featured mt-3">
-            <button type="button" data-view-link="transcribe" class="featured-card">
-              <span class="featured-tag">Audio AI</span>
-              <span class="featured-title">Audio to text</span>
-              <span class="featured-desc">Record or drop a file and get a transcript with timestamps and subtitles.</span>
-              <span class="featured-meta">32 MB – 1.73 GB models</span>
-            </button>
-            <button type="button" data-view-link="audio" class="featured-card">
-              <span class="featured-tag">Audio studio</span>
-              <span class="featured-title">Vocal remover &amp; editor</span>
-              <span class="featured-desc">Split vocals and music, change key and tempo, cut, join, and record karaoke.</span>
-              <span class="featured-meta">166 MB separation model · editor needs none</span>
-            </button>
-            <button type="button" data-view-link="video" class="featured-card">
-              <span class="featured-tag">Video</span>
-              <span class="featured-title">Merge video &amp; audio</span>
-              <span class="featured-desc">Join clips and add music or narration on a timeline with start and end offsets.</span>
-              <span class="featured-meta">No model download</span>
-            </button>
-          </div>
-        </section>
-
-        <section class="mt-6" aria-labelledby="more-heading">
-          <h2 id="more-heading" class="section-title">More tools</h2>
-          <div class="home-more mt-3">
-            <button type="button" data-view-link="converter" class="home-more-link"><span>File converter</span><span class="text-slate-500">Convert media and documents locally</span></button>
-            <button type="button" data-view-link="tts" class="home-more-link"><span>Text to speech</span><span class="text-slate-500">Four voice engines, voice cloning</span></button>
-            <button type="button" data-view-link="vision" class="home-more-link"><span>Vision studio</span><span class="text-slate-500">Background removal, depth, detection</span></button>
-            <button type="button" data-view-link="record" class="home-more-link"><span>Screen recorder</span><span class="text-slate-500">Capture screen or camera with audio</span></button>
-            <button type="button" data-view-link="documents" class="home-more-link"><span>Documents &amp; privacy</span><span class="text-slate-500">OCR, redaction, metadata and checksums</span></button>
-            <button type="button" data-view-link="models" class="home-more-link"><span>Models &amp; storage</span><span class="text-slate-500">Compare and manage downloads</span></button>
-          </div>
-        </section>
+        <div class="directory-head">
+          <h2>All tools</h2>
+          <label class="tool-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input id="tool-search" type="search" aria-label="Search tools" placeholder="Search tools…" autocomplete="off" />
+            <kbd>/</kbd>
+          </label>
+        </div>
+        <div id="tool-filters" role="group" aria-label="Filter tools"></div>
+        <div id="tool-directory"></div>
+        <p id="tool-empty" role="status" hidden></p>
       </div>
 
       <!-- ─────────────────────────── Transcribe ─────────────────────────── -->
@@ -256,32 +208,45 @@
 
 
       <div id="session-strip" class="setup-card">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <p class="text-[9px] font-semibold uppercase tracking-[0.16em] text-indigo-300/70">Model setup</p>
-            <span id="variant-count" class="text-[10px] text-slate-500"></span>
+        <label class="model-choice">Model <select id="session-model-select" class="select text-sm" aria-label="Select a model"></select></label>
+        <details class="model-options">
+          <summary>Model settings &amp; presets</summary>
+          <div class="model-controls">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="text-[9px] font-semibold uppercase tracking-[0.16em] text-indigo-300/70">Model setup</p>
+                <span id="variant-count" class="text-[10px] text-slate-500"></span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-baseline gap-2">
+                <span id="session-model" class="text-sm font-semibold text-white">Fluid Speech Mini</span>
+                <span id="session-detail" class="text-[11px] text-slate-500"></span>
+              </div>
+              <div class="mt-2 flex flex-wrap items-center gap-2">
+                <span id="session-status-dot" class="status-dot"></span>
+                <span id="session-status" class="text-[10px] text-slate-400">Checking…</span>
+                <span id="session-fit" class="badge badge-muted">Checking…</span>
+                <span id="session-cache" class="badge badge-muted">Checking…</span>
+              </div>
+            </div>
+            <div class="setup-actions">
+              <div class="segmented" role="group" aria-label="Inference device">
+                <button id="device-webgpu" type="button" class="segmented-btn" aria-pressed="true">WebGPU</button>
+                <button id="device-cpu" type="button" class="segmented-btn" aria-pressed="false">WASM</button>
+              </div>
+              <select id="session-variant-select" class="select hidden w-auto max-w-[230px] text-xs" aria-label="Model precision"></select>
+              <button id="session-preload" type="button" class="btn-primary">Load model</button>
+              <a href="#models" class="btn-ghost">All models</a>
+            </div>
           </div>
-          <div class="mt-1.5 flex flex-wrap items-baseline gap-2">
-            <span id="session-model" class="text-sm font-semibold text-white">Fluid Speech Mini</span>
-            <span id="session-detail" class="text-[11px] text-slate-500"></span>
+          <div id="session-preferences"></div>
+          <div id="transcribe-presets" class="mb-5">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <p class="field-label">Presets</p>
+              <p class="text-[10px] text-slate-400">A preset picks the model, language, and clean mode.</p>
+            </div>
+            <div id="preset-row" class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Job presets"></div>
           </div>
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            <span id="session-status-dot" class="status-dot"></span>
-            <span id="session-status" class="text-[10px] text-slate-400">Checking…</span>
-            <span id="session-fit" class="badge badge-muted">Checking…</span>
-            <span id="session-cache" class="badge badge-muted">Checking…</span>
-          </div>
-        </div>
-        <div class="setup-actions">
-          <div class="segmented" role="group" aria-label="Inference device">
-            <button id="device-webgpu" type="button" class="segmented-btn" aria-pressed="true">WebGPU</button>
-            <button id="device-cpu" type="button" class="segmented-btn" aria-pressed="false">WASM</button>
-          </div>
-          <select id="session-model-select" class="select w-auto max-w-[230px] text-xs" aria-label="Select a model"></select>
-          <select id="session-variant-select" class="select hidden w-auto max-w-[230px] text-xs" aria-label="Model precision"></select>
-          <button id="session-preload" type="button" class="btn-primary">Load model</button>
-          <a href="#models" class="btn-ghost">All models</a>
-        </div>
+        </details>
         <div id="session-progress" class="setup-progress hidden">
           <div class="setup-progress-row">
             <span id="session-progress-label">Preparing…</span>
@@ -295,14 +260,6 @@
             <button id="session-cancel" type="button" class="btn-ghost hidden">Cancel</button>
           </div>
         </div>
-      </div>
-
-      <div id="transcribe-presets" class="mb-5">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <p class="field-label">Start with a job</p>
-          <p class="text-[10px] text-slate-400">A preset picks the model, language, and clean mode.</p>
-        </div>
-        <div id="preset-row" class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Job presets"></div>
       </div>
 
       <div id="transcribe-error-slot"></div>
@@ -330,12 +287,9 @@
         <section class="card p-5 sm:p-6" aria-labelledby="input-heading">
           <div class="flex items-start justify-between gap-4">
             <div>
-              <p class="eyebrow">01 · Audio</p>
-              <h2 id="input-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Choose a recording</h2>
+              <h2 id="input-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Audio or video</h2>
             </div>
-            <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">
-              Memory-bound
-            </span>
+
           </div>
 
           <div
@@ -358,8 +312,8 @@
                 <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
               </svg>
             </div>
-            <p class="mt-3 text-sm font-medium text-white">Drop your audio or video here</p>
-            <p class="mt-1 text-xs text-slate-400">OGG, WAV, MP3, M4A, MP4, or WebM · processed locally</p>
+            <p class="mt-3 text-sm font-medium text-white">Drop a file here</p>
+            <p class="mt-1 text-xs text-slate-400">Processed on this device</p>
             <span class="btn-secondary mt-4 inline-flex">Choose a file</span>
           </div>
 
@@ -369,19 +323,19 @@
                 <rect x="9" y="3" width="6" height="11" rx="3" />
                 <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
               </svg>
-              Record from microphone
+              Record
             </button>
             <button id="try-sample-inline" type="button" class="btn-secondary">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z" />
               </svg>
-              Try the sample clip
+              Try sample
             </button>
             <button id="queue-add" type="button" class="btn-secondary">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" />
               </svg>
-              Add files to queue
+              Add to queue
             </button>
           </div>
 
@@ -443,7 +397,7 @@
           <p id="download-hint" class="mt-2 min-h-4 text-center text-[10px] leading-relaxed text-slate-400" aria-live="polite"></p>
           <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-300">
             <input id="transcription-recovery" type="checkbox" class="checkbox" />
-            <span>Save transcription and queue progress for reloads in this tab</span>
+            <span>Save progress in this tab</span>
           </label>
           <p id="transcription-recovery-hint" class="mt-1 text-[10px] text-slate-400" role="status"></p>
 
@@ -478,21 +432,14 @@
             <p id="progress-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
           </div>
 
-          <p class="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-slate-400">
-            <svg class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="10" width="16" height="10" rx="2" />
-              <path d="M8 10V7a4 4 0 1 1 8 0v3" />
-            </svg>
-            The file is read and decoded by this tab only. It is never uploaded, not even during model setup.
-          </p>
+
         </section>
 
         <!-- ──────────────────────────── Transcript ─────────────────────────── -->
         <section class="card flex min-h-[500px] flex-col p-5 sm:p-6" aria-labelledby="output-heading">
           <div class="flex items-start justify-between gap-4">
             <div>
-              <p class="eyebrow">02 · Transcript</p>
-              <h2 id="output-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Your words, in text</h2>
+              <h2 id="output-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Transcript</h2>
             </div>
             <div class="flex shrink-0 items-center gap-1.5 text-[10px] text-slate-400">
               <span id="word-count">0 words</span>
@@ -504,7 +451,7 @@
           <textarea
             id="transcript"
             class="transcript mt-5 flex-1"
-            placeholder="Your transcript will appear here. You can edit it before copying or downloading."
+            placeholder="Your transcript will appear here."
             spellcheck="true"
             aria-label="Transcript"
           ></textarea>
@@ -536,8 +483,8 @@
           <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
             <input id="auto-speakers" type="checkbox" class="checkbox mt-0.5" />
             <span>
-              Detect speakers after every transcription
-              <span class="block text-[10px] text-slate-400">Nemotron 3 Diarization labels up to 8 speakers locally (about 80 MB, downloaded once).</span>
+              Auto-detect speakers
+              <span class="block text-[10px] text-slate-400">Up to 8 speakers · 80 MB download</span>
             </span>
           </label>
           <p id="speakers-status" class="mt-2 hidden text-[10px] text-slate-400" role="status"></p>
@@ -545,22 +492,18 @@
           <label class="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-slate-400">
             <input id="polish-toggle" type="checkbox" class="checkbox mt-0.5" />
             <span>
-              Clean up dictated punctuation and numbers
-              <span class="block text-[10px] text-slate-400">
-                Applies to the final text only: “comma”, “full stop”, and “twenty five percent”.
-              </span>
+              Format spoken punctuation and numbers
+
             </span>
           </label>
 
           <p id="run-stats" class="mt-3 hidden rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-400"></p>
 
-          <p id="status-line" class="mt-4 border-t border-white/5 pt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite">
-            Select an audio file to begin. Everything stays on this device.
-          </p>
+          <p id="status-line" class="mt-4 border-t border-white/5 pt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3">
             <p class="text-[10px] leading-relaxed text-slate-400">
-              History is stored only on this device when enabled. Audio is never saved.
+              History saves text only.
             </p>
             <button type="button" data-view-link="history" class="btn-ghost">Open history →</button>
           </div>
@@ -769,131 +712,22 @@
 
       <div id="view-tts" class="hidden">
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <section class="card p-5 sm:p-6" aria-labelledby="tts-heading">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p class="eyebrow">Text to speech</p>
-                <h2 id="tts-heading" class="mt-1 text-lg font-semibold tracking-tight text-white">Local voice</h2>
-                <p class="mt-1 max-w-xl text-xs leading-relaxed text-slate-400">
-                  Type a sentence, choose a voice, and generate audio on this device. MP3 is the
-                  default; OGG Vorbis loads the local ffmpeg encoder on first use.
-                </p>
-              </div>
-              <span class="badge badge-good">100% local</span>
-            </div>
-
-            <label class="field mt-5" for="tts-text">
-              <span class="field-label">Text</span>
-              <textarea
-                id="tts-text"
-                rows="7"
-                class="mt-1 w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm leading-relaxed text-slate-200 outline-none transition placeholder:text-slate-400 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-400/10"
-                placeholder="Write something to say…"
-              >Hello! This is tiny voca, a small text to speech model that runs in your browser.</textarea>
-            </label>
-            <div class="mt-1.5 flex items-center justify-between gap-3 text-[10px] text-slate-400">
-              <span>English · text stays on this device</span>
-              <span id="tts-count">0 / 8,000</span>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <button id="tts-generate-btn" type="button" class="btn-secondary">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                <span data-label>Generate speech</span>
-              </button>
-              <button id="tts-cancel-btn" type="button" class="btn-ghost hidden">Cancel</button>
-              <span class="text-[10px] text-slate-400">No audio or text leaves the browser.</span>
-            </div>
-            <p id="tts-download-hint" class="mt-2 text-[10px] leading-relaxed text-slate-400"></p>
-
-            <div class="mt-4 grid gap-3 sm:grid-cols-3">
-              <label class="field" for="tts-format">
-                <span class="field-label">Output format</span>
-                <select id="tts-format" class="select"></select>
-                <span id="tts-format-hint" class="mt-1 block text-[10px] leading-relaxed text-slate-400"></span>
-              </label>
-
-              <label class="field" for="tts-voice">
-                <span class="field-label">Voice</span>
-                <select id="tts-voice" class="select">
-                  <option value="0">F2 · female, American English</option>
-                  <option value="1">M2 · male, American English</option>
-                </select>
-              </label>
-
-              <label class="field" for="tts-speed">
-                <span class="field-label">Speed · <span id="tts-speed-value">1.0×</span></span>
-                <input id="tts-speed" type="range" min="0.5" max="2" step="0.05" value="1" class="mt-3 w-full accent-indigo-400" />
-              </label>
-            </div>
-
-            <div class="mt-4">
-              <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <p class="field-label">Voices</p>
-                <span id="tts-voice-summary" class="text-[10px] text-slate-400"></span>
-              </div>
-              <div id="tts-voice-grid" class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
-              <audio id="tts-preview-audio" class="mt-2 hidden w-full" controls aria-label="Voice preview"></audio>
-              <p class="mt-2 text-[10px] leading-relaxed text-slate-400">
-                Preview synthesizes a short line with the selected voice. The first preview may load the model.
-              </p>
-            </div>
-
-            <div id="tts-progress" class="mt-4 hidden">
-              <div class="flex items-baseline justify-between gap-3">
-                <p id="tts-progress-label" class="text-[11px] font-medium text-slate-300">Preparing the local voice…</p>
-                <span id="tts-progress-detail" class="font-mono text-[10px] text-slate-400">0%</span>
-              </div>
-              <div class="progress-track mt-2">
-                <div id="tts-progress-bar" class="progress-bar" role="progressbar" aria-label="Speech generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
-              </div>
-            </div>
-
-            <p id="tts-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite">
-              The first generation loads the local phonemizer; later runs start immediately.
-            </p>
-
-            <div id="tts-result" class="mt-4 hidden rounded-xl border border-white/10 bg-white/5 p-4">
-              <audio id="tts-audio" class="w-full" controls></audio>
-              <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <p id="tts-meta" class="text-[10px] text-slate-400"></p>
-                <a id="tts-download" class="btn-ghost" download="tiny-voca.mp3" href="#">Download MP3</a>
-              </div>
-            </div>
-          </section>
-
-          <aside class="card p-5 sm:p-6">
-            <p class="eyebrow">Voice engine</p>
-
-            <label class="field mt-2" for="tts-model">
+          <section class="card min-w-0 p-5 sm:p-6" aria-label="Text to speech">
+            <label class="field" for="tts-model">
               <span class="field-label">Model</span>
               <select id="tts-model" class="select">
-                <option value="tiny-voca">tiny-voca · 21 MB · 2 voices · English</option>
-                <option value="kokoro">Kokoro-82M · 28 English voices</option>
-                <option value="woof">Underdog Woof · 41 MB · 2 voices · English · NC</option>
-                <option value="reverb">Reverb-TTS · ~191 MB int4 · voice cloning · 7 languages · NC</option>
-                <option value="phonon">Phonon 31M · ~65 MB · streams as it speaks · English</option>
-                <option value="supertonic">Supertonic 3 · ~398 MB · 31 languages · 10 voices</option>
+                <option value="tiny-voca">tiny-voca · English</option>
+                <option value="kokoro">Kokoro-82M · English</option>
+                <option value="woof">Underdog Woof · English · NC</option>
+                <option value="reverb">Reverb-TTS · voice cloning · NC</option>
+                <option value="phonon">Phonon 31M · English</option>
+                <option value="supertonic">Supertonic 3 · 31 languages</option>
               </select>
             </label>
 
             <label id="tts-language-field" class="field mt-4 hidden" for="tts-language">
               <span class="field-label">Language</span>
               <select id="tts-language" class="select"></select>
-            </label>
-
-            <label id="tts-kokoro-device-field" class="field mt-4 hidden" for="tts-kokoro-device">
-              <span class="field-label">Quality and compute</span>
-              <select id="tts-kokoro-device" class="select">
-                <option value="wasm">High quality · CPU · FP32 · ~325 MB</option>
-                <option value="webgpu">High quality · WebGPU · FP32 · ~325 MB</option>
-                <option value="wasm-q8">Smaller download · CPU · Q8 · ~88 MB</option>
-              </select>
-              <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
-                FP32 uses the full-precision model. Q8 downloads smaller weights.
-              </span>
             </label>
 
             <div id="tts-reverb-fields" class="mt-4 hidden space-y-3">
@@ -936,6 +770,101 @@
               </p>
             </div>
 
+            <label class="field mt-5" for="tts-text">
+              <span class="field-label">Text</span>
+              <textarea
+                id="tts-text"
+                rows="7"
+                class="mt-1 w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm leading-relaxed text-slate-200 outline-none transition placeholder:text-slate-400 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-400/10"
+                placeholder="Write something to say…"
+              ></textarea>
+            </label>
+            <div class="mt-1.5 flex items-center justify-between gap-3 text-[10px] text-slate-400">
+              <span>Processed on this device</span>
+              <span id="tts-count">0 / 8,000</span>
+            </div>
+
+            <div class="mt-4 flex flex-wrap items-center gap-2">
+              <button id="tts-generate-btn" type="button" class="btn-primary">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span data-label>Generate speech</span>
+              </button>
+              <button id="tts-cancel-btn" type="button" class="btn-ghost hidden">Cancel</button>
+            </div>
+            <p id="tts-download-hint" class="mt-2 text-[10px] leading-relaxed text-slate-400"></p>
+
+            <div id="tts-progress" class="mt-4 hidden">
+              <div class="flex items-baseline justify-between gap-3">
+                <p id="tts-progress-label" class="text-[11px] font-medium text-slate-300">Preparing the local voice…</p>
+                <span id="tts-progress-detail" class="font-mono text-[10px] text-slate-400">0%</span>
+              </div>
+              <div class="progress-track mt-2">
+                <div id="tts-progress-bar" class="progress-bar" role="progressbar" aria-label="Speech generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+              </div>
+            </div>
+
+            <p id="tts-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
+
+            <div id="tts-result" class="mt-4 hidden rounded-xl border border-white/10 bg-white/5 p-4">
+              <audio id="tts-audio" class="w-full" controls></audio>
+              <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <p id="tts-meta" class="text-[10px] text-slate-400"></p>
+                <a id="tts-download" class="btn-ghost" download="tiny-voca.mp3" href="#">Download MP3</a>
+              </div>
+            </div>
+            <div class="mt-4">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="field-label">Voices</p>
+                <span id="tts-voice-summary" class="text-[10px] text-slate-400"></span>
+              </div>
+              <div id="tts-voice-grid" class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
+              <audio id="tts-preview-audio" class="mt-2 hidden w-full" controls aria-label="Voice preview"></audio>
+              <p class="mt-2 text-[10px] leading-relaxed text-slate-400">
+                Preview loads the selected model.
+              </p>
+            </div>
+
+          </section>
+
+          <aside class="card min-w-0 p-5 sm:p-6">
+            <p class="eyebrow">Voice engine</p>
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <label class="field" for="tts-format">
+                <span class="field-label">Output format</span>
+                <select id="tts-format" class="select"></select>
+                <span id="tts-format-hint" class="mt-1 block text-[10px] leading-relaxed text-slate-400"></span>
+              </label>
+
+              <label class="field sm:col-span-2 sm:row-start-1" for="tts-voice">
+                <span class="field-label">Voice</span>
+                <select id="tts-voice" class="select">
+                  <option value="0">F2 · female, American English</option>
+                  <option value="1">M2 · male, American English</option>
+                </select>
+              </label>
+
+              <label class="field" for="tts-speed">
+                <span class="field-label">Speed · <span id="tts-speed-value">1.0×</span></span>
+                <input id="tts-speed" type="range" min="0.5" max="2" step="0.05" value="1" class="mt-3 w-full accent-indigo-400" />
+              </label>
+            </div>
+
+
+
+            <label id="tts-kokoro-device-field" class="field mt-4 hidden" for="tts-kokoro-device">
+              <span class="field-label">Quality and compute</span>
+              <select id="tts-kokoro-device" class="select">
+                <option value="wasm">High quality · CPU · FP32 · ~325 MB</option>
+                <option value="webgpu">High quality · WebGPU · FP32 · ~325 MB</option>
+                <option value="wasm-q8">Smaller download · CPU · Q8 · ~88 MB</option>
+              </select>
+              <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
+                FP32 uses the full-precision model. Q8 downloads smaller weights.
+              </span>
+            </label>
+
             <label id="tts-phonemizer-field" class="field mt-4" for="tts-phonemizer">
               <span class="field-label">Phonemizer</span>
               <select id="tts-phonemizer" class="select">
@@ -943,12 +872,12 @@
                 <option value="accurate">Accurate · dizione/Pyodide · ~27 MB</option>
               </select>
               <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
-                Fast starts instantly and covers the 125k-word lexicon; accurate uses dizione’s context and homograph model.
+                Accurate uses context to choose pronunciations.
               </span>
             </label>
 
-            <div class="mt-5 border-t border-white/5 pt-4">
-              <p class="eyebrow">Model details</p>
+            <details class="mt-5 border-t border-white/5 pt-4">
+              <summary class="cursor-pointer text-sm">Model details</summary>
               <h2 id="tts-model-title" class="mt-1 text-lg font-semibold tracking-tight text-white">tiny-voca</h2>
             <p id="tts-model-description" class="mt-2 text-xs leading-relaxed text-slate-400">
               A 4.5M-parameter English text-to-speech model trained from scratch. Two voices,
@@ -973,6 +902,7 @@
               </a>
             </div>
 
+            </details>
             <details class="mt-4 border-t border-white/5 pt-4">
               <summary class="cursor-pointer text-[11px] font-medium text-slate-400 transition hover:text-white">
                 Licenses &amp; credits
@@ -2600,8 +2530,8 @@
                 <button id="doc-image-flip" type="button" class="btn-ghost">Flip</button>
                 <button id="doc-image-rotate" type="button" class="btn-ghost">Rotate 90°</button>
                 <button id="doc-image-strip" type="button" class="btn-ghost">Strip metadata</button>
-                <a class="btn-ghost" href="#/tools?tool=image-converter">Resize / convert</a>
-                <a class="btn-ghost" href="#/tools?tool=background-remover">Remove BG</a>
+                <a class="btn-ghost" href="./image-converter/" data-view-link="tools" data-route-tool="image-converter">Resize / convert</a>
+                <a class="btn-ghost" href="./background-remover/" data-view-link="tools" data-route-tool="background-remover">Remove BG</a>
               </div>
               <div id="doc-pdf-tools" class="doc-pdf-tools hidden">
                 <div class="doc-actions">
@@ -2911,7 +2841,7 @@
           <h2 class="page-title" data-quick-label="Quick tools">Quick tools</h2>
         </header>
         <div class="quick-heading">
-          <select id="quick-tool" hidden></select>
+          <select id="quick-tool" class="select" aria-label="Quick tools"></select>
           <div class="min-w-0">
             <p id="quick-active-label" class="eyebrow">Video converter</p>
             <p id="quick-description"></p>
@@ -3064,10 +2994,9 @@
         <section class="card p-5 sm:p-6">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p class="eyebrow">Library</p>
               <h2 class="mt-1 text-lg font-semibold tracking-tight">Saved transcripts</h2>
               <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-                Stored in this browser's IndexedDB. Text and segment timings only; audio is never saved.
+                Only text and timestamps are saved in this browser.
               </p>
             </div>
             <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px]">
@@ -3176,16 +3105,7 @@
 
       <!-- ─────────────────────────── File Converter ─────────────────────────── -->
       <div id="view-converter" class="hidden space-y-6">
-        <header class="flex flex-col gap-2">
-          <div class="inline-flex items-center gap-2">
-            <span class="eyebrow">Universal file conversion</span>
-            <span class="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">100% Local · WebAssembly</span>
-          </div>
-          <h2 class="text-3xl font-bold tracking-tight text-white">File Converter</h2>
-          <p class="max-w-2xl text-sm leading-relaxed text-slate-400">
-            Convert video, audio, images, and documents in your browser. Files stay on this device.
-          </p>
-        </header>
+
 
         <!-- Dropzone -->
         <section aria-label="Drop files to convert">
@@ -3200,14 +3120,7 @@
               </svg>
             </div>
             <h3 class="mt-4 text-base font-semibold text-white">Drop your files here, or <button type="button" id="converter-browse-btn" class="text-indigo-400 underline underline-offset-4 hover:text-indigo-300">browse</button></h3>
-            <p class="mt-1.5 text-xs text-slate-400">Supports batch selection across Video, Audio, Images, Documents, and Data</p>
-
-            <div class="mt-5 flex flex-wrap justify-center gap-2">
-              <span class="rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-300">Video · MP4, WebM, MKV, AVI, MOV, WMV, GIF, 3GP, MPG, TS...</span>
-              <span class="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">Audio · MP3, WAV, FLAC, AAC, M4A, OGG, OPUS, AIFF, WMA...</span>
-              <span class="rounded-lg border border-sky-500/20 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300">Image · PNG, JPG, WebP, GIF, BMP, TIFF, ICO, SVG, AVIF, PDF...</span>
-              <span class="rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">Doc · PDF, DOCX, TXT, HTML, MD, JSON, CSV, RTF...</span>
-            </div>
+            <p class="mt-1.5 text-xs text-slate-400">Audio, video, images, documents or data</p>
           </div>
         </section>
 
@@ -3263,7 +3176,7 @@
 
             <div class="p-4 border-b border-white/10 space-y-3">
               <input id="converter-format-search" type="search" placeholder="Search format (e.g. mp4, mp3, webp, pdf)..." class="w-full rounded-xl border border-white/10 bg-black/30 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
-              
+
               <div id="converter-format-tabs" class="flex flex-wrap gap-1.5" role="tablist">
                 <button type="button" data-tab="all" class="rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white transition">All</button>
                 <button type="button" data-tab="video" class="rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-400 hover:text-white transition">Video</button>
@@ -3490,9 +3403,19 @@
       </div>
 
       <footer class="app-footer">
-        <p>All processing happens locally in your browser. No analytics, no cookies, no backend.</p>
+        <p id="app-summary">Files stay on this device.</p>
+        <nav class="footer-tools" aria-label="Tools">
+          <a href="./transcribe/" data-view-link="transcribe">Audio to text</a>
+          <a href="./text-to-speech/" data-view-link="tts">Text to speech</a>
+          <a href="./audio-studio/" data-view-link="audio">Audio studio</a>
+          <a href="./video-editor/" data-view-link="video">Video editor</a>
+          <a href="./screen-recorder/" data-view-link="record">Screen recorder</a>
+          <a href="./file-converter/" data-view-link="converter">File converter</a>
+          <a href="./vision-studio/" data-view-link="vision">Vision studio</a>
+          <a href="./document-tools/" data-view-link="documents">Documents &amp; privacy</a>
+          <a href="./models/" data-view-link="models">Models &amp; storage</a>
+        </nav>
         <nav class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px]" aria-label="Guides">
-          <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./audio-to-text/">Audio to text</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./use-cases/">Use cases</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./languages/">Languages</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./meetings/">Meeting transcription</a>
