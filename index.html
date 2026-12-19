@@ -701,17 +701,77 @@
       </div>
 
       <div id="view-tts" class="hidden">
-        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <section class="card min-w-0 p-5 sm:p-6" aria-label="Text to speech">
+        <div class="speech-workspace">
+          <section class="speech-editor card">
+            <div class="speech-heading">
+              <label for="tts-text">Text</label>
+              <button id="tts-clear" type="button" disabled>Clear</button>
+            </div>
+            <textarea id="tts-text" rows="10" placeholder="Write something to say…"></textarea>
+            <div class="speech-counter">
+              <span>Processed on this device</span>
+              <span id="tts-count">0 / 8,000</span>
+            </div>
+          </section>
+          <section class="speech-output card">
+            <div class="speech-options">
+              <label class="field" for="tts-format">
+                <span class="field-label">Output format</span>
+                <select id="tts-format" class="select"></select>
+                <span id="tts-format-hint" class="mt-1 block text-[10px] leading-relaxed text-slate-400"></span>
+              </label>
+
+              <label class="field" for="tts-speed">
+                <span class="field-label">Speed · <span id="tts-speed-value">1.0×</span></span>
+                <input id="tts-speed" type="range" min="0.5" max="2" step="0.05" value="1" class="mt-3 w-full accent-indigo-400" />
+              </label>
+            </div>
+            <div class="speech-actions">
+              <button id="tts-generate-btn" type="button" class="btn-primary">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4" />
+                </svg>
+                <span data-label>Generate speech</span>
+              </button>
+              <button id="tts-cancel-btn" type="button" class="btn-ghost hidden">Cancel</button>
+            </div>
+            <div id="tts-progress" class="mt-4 hidden">
+              <div class="flex items-baseline justify-between gap-3">
+                <p id="tts-progress-label" class="text-[11px] font-medium text-slate-300">Preparing the local voice…</p>
+                <span id="tts-progress-detail" class="font-mono text-[10px] text-slate-400">0%</span>
+              </div>
+              <div class="progress-track mt-2">
+                <div id="tts-progress-bar" class="progress-bar" role="progressbar" aria-label="Speech generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+              </div>
+            </div>
+
+            <p id="tts-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
+
+            <div id="tts-result" class="mt-4 hidden rounded-xl border border-white/10 bg-white/5 p-4">
+              <audio id="tts-audio" class="w-full" controls></audio>
+              <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <p id="tts-meta" class="text-[10px] text-slate-400"></p>
+                <a id="tts-download" class="btn-ghost" download="tiny-voca.mp3" href="#">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11M8 11l4 4 4-4" />
+                <path d="M5 19h14" />
+              </svg>
+              <span data-label>Download MP3</span>
+                </a>
+              </div>
+            </div>
+          </section>
+          <aside class="speech-settings card">
             <label class="field" for="tts-model">
               <span class="field-label">Model</span>
-              <select id="tts-model" class="select">
-                <option value="tiny-voca">tiny-voca · English</option>
-                <option value="kokoro">Kokoro-82M · English</option>
-                <option value="woof">Underdog Woof · English · NC</option>
-                <option value="reverb">Reverb-TTS · voice cloning · NC</option>
-                <option value="phonon">Phonon 31M · English</option>
-                <option value="supertonic">Supertonic 3 · 31 languages</option>
+              <select id="tts-model" class="select model-menu">
+                <button type="button"><selectedcontent></selectedcontent></button>
+                <option value="tiny-voca"><span><strong>tiny-voca</strong> <small> English · 2 voices</small></span> <span class="model-size">21 MB <small>Bundled</small></span></option>
+                <option value="kokoro"><span><strong>Kokoro-82M</strong> <small> English · 28 voices</small></span> <span class="model-size">88 / 325 MB <small>Q8 / FP32</small></span></option>
+                <option value="woof"><span><strong>Underdog Woof</strong> <small> English · 2 voices</small></span> <span class="model-size">41 MB <small>Non-commercial</small></span></option>
+                <option value="reverb"><span><strong>Reverb-TTS</strong> <small> 7 languages · Voice cloning · WebGPU</small></span> <span class="model-size">191 MB + codec <small>Non-commercial</small></span></option>
+                <option value="phonon"><span><strong>Phonon 31M</strong> <small> English · 1 voice</small></span> <span class="model-size">65 MB <small>Streaming</small></span></option>
+                <option value="supertonic"><span><strong>Supertonic 3</strong> <small> 31 languages · 10 voices</small></span> <span class="model-size">398 MB <small>44.1 kHz</small></span></option>
               </select>
             </label>
 
@@ -760,89 +820,16 @@
               </p>
             </div>
 
-            <label class="field mt-5" for="tts-text">
-              <span class="field-label">Text</span>
-              <textarea
-                id="tts-text"
-                rows="7"
-                class="mt-1 w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm leading-relaxed text-slate-200 outline-none transition placeholder:text-slate-400 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-400/10"
-                placeholder="Write something to say…"
-              ></textarea>
-            </label>
-            <div class="mt-1.5 flex items-center justify-between gap-3 text-[10px] text-slate-400">
-              <span>Processed on this device</span>
-              <span id="tts-count">0 / 8,000</span>
-            </div>
-
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <button id="tts-generate-btn" type="button" class="btn-primary">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                <span data-label>Generate speech</span>
-              </button>
-              <button id="tts-cancel-btn" type="button" class="btn-ghost hidden">Cancel</button>
-            </div>
-            <p id="tts-download-hint" class="mt-2 text-[10px] leading-relaxed text-slate-400"></p>
-
-            <div id="tts-progress" class="mt-4 hidden">
-              <div class="flex items-baseline justify-between gap-3">
-                <p id="tts-progress-label" class="text-[11px] font-medium text-slate-300">Preparing the local voice…</p>
-                <span id="tts-progress-detail" class="font-mono text-[10px] text-slate-400">0%</span>
-              </div>
-              <div class="progress-track mt-2">
-                <div id="tts-progress-bar" class="progress-bar" role="progressbar" aria-label="Speech generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
-              </div>
-            </div>
-
-            <p id="tts-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
-
-            <div id="tts-result" class="mt-4 hidden rounded-xl border border-white/10 bg-white/5 p-4">
-              <audio id="tts-audio" class="w-full" controls></audio>
-              <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <p id="tts-meta" class="text-[10px] text-slate-400"></p>
-                <a id="tts-download" class="btn-ghost" download="tiny-voca.mp3" href="#">Download MP3</a>
-              </div>
-            </div>
-            <div class="mt-4">
+            <p id="tts-download-hint"></p>
+            <select id="tts-voice" hidden aria-label="Voice"></select>
+            <div class="speech-voices">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <p class="field-label">Voices</p>
                 <span id="tts-voice-summary" class="text-[10px] text-slate-400"></span>
               </div>
-              <div id="tts-voice-grid" class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3"></div>
+              <div id="tts-voice-grid" class="mt-2"></div>
               <audio id="tts-preview-audio" class="mt-2 hidden w-full" controls aria-label="Voice preview"></audio>
-              <p class="mt-2 text-[10px] leading-relaxed text-slate-400">
-                Preview loads the selected model.
-              </p>
             </div>
-
-          </section>
-
-          <aside class="card min-w-0 p-5 sm:p-6">
-            <p class="eyebrow">Voice engine</p>
-            <div class="mt-4 grid gap-3 sm:grid-cols-2">
-              <label class="field" for="tts-format">
-                <span class="field-label">Output format</span>
-                <select id="tts-format" class="select"></select>
-                <span id="tts-format-hint" class="mt-1 block text-[10px] leading-relaxed text-slate-400"></span>
-              </label>
-
-              <label class="field sm:col-span-2 sm:row-start-1" for="tts-voice">
-                <span class="field-label">Voice</span>
-                <select id="tts-voice" class="select">
-                  <option value="0">F2 · female, American English</option>
-                  <option value="1">M2 · male, American English</option>
-                </select>
-              </label>
-
-              <label class="field" for="tts-speed">
-                <span class="field-label">Speed · <span id="tts-speed-value">1.0×</span></span>
-                <input id="tts-speed" type="range" min="0.5" max="2" step="0.05" value="1" class="mt-3 w-full accent-indigo-400" />
-              </label>
-            </div>
-
-
-
             <label id="tts-kokoro-device-field" class="field mt-4 hidden" for="tts-kokoro-device">
               <span class="field-label">Quality and compute</span>
               <select id="tts-kokoro-device" class="select">
@@ -855,8 +842,10 @@
               </span>
             </label>
 
+            <details class="speech-pronunciation">
+              <summary>Phonemizer</summary>
             <label id="tts-phonemizer-field" class="field mt-4" for="tts-phonemizer">
-              <span class="field-label">Phonemizer</span>
+              <span class="sr-only">Phonemizer</span>
               <select id="tts-phonemizer" class="select">
                 <option value="fast">Fast · JS lexicon + eSpeak · ~3 MB</option>
                 <option value="accurate">Accurate · dizione/Pyodide · ~27 MB</option>
@@ -866,8 +855,9 @@
               </span>
             </label>
 
-            <details class="mt-5 border-t border-white/5 pt-4">
-              <summary class="cursor-pointer text-sm">Model details</summary>
+            </details>
+            <details>
+              <summary>Model details</summary>
               <h2 id="tts-model-title" class="mt-1 text-lg font-semibold tracking-tight text-white">tiny-voca</h2>
             <p id="tts-model-description" class="mt-2 text-xs leading-relaxed text-slate-400">
               A 4.5M-parameter English text-to-speech model trained from scratch. Two voices,
@@ -3393,18 +3383,17 @@
       </div>
 
       <footer class="app-footer">
-        <p id="app-summary">Files stay on this device.</p>
-        <nav class="footer-tools" aria-label="Tools">
-          <a href="./transcribe/" data-view-link="transcribe">Audio to text</a>
-          <a href="./text-to-speech/" data-view-link="tts">Text to speech</a>
-          <a href="./audio-studio/" data-view-link="audio">Audio studio</a>
-          <a href="./video-editor/" data-view-link="video">Video editor</a>
-          <a href="./screen-recorder/" data-view-link="record">Screen recorder</a>
-          <a href="./file-converter/" data-view-link="converter">File converter</a>
-          <a href="./vision-studio/" data-view-link="vision">Vision studio</a>
-          <a href="./document-tools/" data-view-link="documents">Documents &amp; privacy</a>
-          <a href="./models/" data-view-link="models">Models &amp; storage</a>
-        </nav>
+        <div class="footer-about">
+          <div>
+            <h2 id="footer-title">LocalScribe</h2>
+            <p id="app-summary">Files stay on this device.</p>
+            <p>Free to use. No account or file uploads. Some tools download models on first use.</p>
+          </div>
+          <div>
+            <h2 id="footer-links-title">Tools</h2>
+            <nav class="footer-tools" aria-labelledby="footer-links-title"></nav>
+          </div>
+        </div>
         <nav class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px]" aria-label="Guides">
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./use-cases/">Use cases</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./languages/">Languages</a>

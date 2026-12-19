@@ -1,5 +1,6 @@
 import './style.css';
-import { pageAtPath, pageFor, pagePath, pageSchema, type AppView } from './app-pages';
+import './speech.css';
+import { pageAtPath, pageFor, pagePath, pageSchema, previewFile, relatedPages, type AppView } from './app-pages';
 import { setupDirectory } from './tool-directory';
 import {
   TARGET_SAMPLE_RATE,
@@ -1232,6 +1233,22 @@ function setPage(view: AppView, tool?: string, keepSpeechLink = false): void {
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[property="og:title"], meta[name="twitter:title"]')) {
     meta.content = entry.title;
   }
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[property="og:image"], meta[name="twitter:image"]')) {
+    meta.content = siteRoot + previewFile(entry);
+  }
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[property="og:image:alt"], meta[name="twitter:image:alt"]')) {
+    meta.content = entry.title;
+  }
+  document.getElementById('footer-title')!.textContent = entry.title.split(' | ')[0];
+  document.getElementById('footer-links-title')!.textContent = entry.slug ? 'Related tools' : 'Tools';
+  document.querySelector('.footer-tools')!.replaceChildren(...relatedPages(entry).map(item => {
+    const link = document.createElement('a');
+    link.textContent = item.title.split(' | ')[0].replace(' in your browser', '');
+    link.href = pagePath(item, appRoot, location.search);
+    link.dataset.viewLink = item.view;
+    if (item.tool) link.dataset.routeTool = item.tool;
+    return link;
+  }));
   const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (canonical) canonical.href = url;
   const social = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
@@ -1650,6 +1667,10 @@ function bindEvents(): void {
     const value = els.ttsModel.value as TtsModelId;
     ttsModelId = TTS_MODEL_IDS.includes(value) ? value : 'tiny-voca';
     ttsLanguage = '';
+    els.ttsPreviewAudio.pause();
+    els.ttsPreviewAudio.removeAttribute('src');
+    els.ttsPreviewAudio.classList.add('hidden');
+    els.ttsStatus.textContent = '';
     renderTtsModel();
   });
 
@@ -2296,20 +2317,17 @@ function bindEvents(): void {
     }
 
     const card = target.closest<HTMLButtonElement>('[data-voice-id]');
-    if (!card) return;
+    if (!card || ttsBusy) return;
     const id = card.dataset.voiceId;
     if (!id) return;
     els.ttsVoice.value = id;
     renderVoiceSelection();
   });
 
-  els.ttsVoiceGrid.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const card = (event.target as HTMLElement).closest<HTMLElement>('[data-voice-id]');
-    if (!card) return;
-    event.preventDefault();
-    els.ttsVoice.value = card.dataset.voiceId ?? '';
-    renderVoiceSelection();
+  document.getElementById('tts-clear')!.addEventListener('click', () => {
+    els.ttsText.value = '';
+    updateTtsCount();
+    els.ttsText.focus();
   });
 
   window.addEventListener('beforeunload', (event) => {
@@ -3289,30 +3307,15 @@ function renderVoiceGallery(): void {
     .map((voice) => {
       const active = voice.id === selected;
       return `
-        <div
-          role="button"
-          tabindex="0"
-          data-voice-id="${voice.id}"
-          aria-pressed="${active}"
-          class="voice-card ${active ? 'voice-card-active' : ''}"
-        >
-          <span class="flex items-start justify-between gap-2">
-            <span class="min-w-0">
-              <span class="block truncate text-[11px] font-semibold text-white">${escapeHtml(
-                voice.title,
-              )}</span>
-              <span class="mt-0.5 block truncate text-[9px] text-slate-400">${escapeHtml(
-                voice.meta,
-              )}</span>
-            </span>
-            ${voice.grade ? `<span class="badge badge-muted shrink-0">${escapeHtml(voice.grade)}</span>` : ''}
-          </span>
-          <button
-            type="button"
-            data-voice-preview="${voice.id}"
-            class="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-[10px] font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
-            aria-label="Preview ${escapeHtml(voice.title)}"
-          >Preview</button>
+        <div class="speech-voice">
+          <button type="button" data-voice-id="${escapeHtml(voice.id)}" aria-pressed="${active}">
+            <span class="speech-radio"></span>
+            <span><strong>${escapeHtml(voice.title)}</strong><small>${escapeHtml(voice.meta)}</small></span>
+            ${voice.grade ? '<small>' + escapeHtml(voice.grade) + '</small>' : ''}
+          </button>
+          <button type="button" data-voice-preview="${escapeHtml(voice.id)}" aria-label="Preview ${escapeHtml(voice.title)}" title="Preview">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4v16l14-8Z"/></svg>
+          </button>
         </div>
       `;
     })
@@ -3333,7 +3336,6 @@ function renderVoiceSelection(): void {
 
   for (const card of els.ttsVoiceGrid.querySelectorAll<HTMLElement>('[data-voice-id]')) {
     const active = card.dataset.voiceId === selected;
-    card.classList.toggle('voice-card-active', active);
     card.setAttribute('aria-pressed', String(active));
   }
 
@@ -3359,6 +3361,7 @@ async function previewVoice(id: string): Promise<void> {
   }
 
   previewBusy = true;
+  els.ttsModel.disabled = true;
   els.ttsKokoroDevice.disabled = true;
   els.ttsStatus.textContent = 'Preparing a local voice preview…';
 
@@ -3420,12 +3423,14 @@ async function previewVoice(id: string): Promise<void> {
     els.ttsStatus.textContent = describeError(error);
   } finally {
     previewBusy = false;
+    els.ttsModel.disabled = ttsBusy;
     els.ttsKokoroDevice.disabled = ttsBusy;
   }
 }
 
 function updateTtsCount(): void {
   const length = els.ttsText.value.length;
+  byId<HTMLButtonElement>('tts-clear').disabled = !length;
   els.ttsCount.textContent = `${length.toLocaleString()} / ${TTS_TEXT_LIMIT.toLocaleString()}`;
   els.ttsCount.classList.toggle('text-rose-300', length >= TTS_TEXT_LIMIT);
 }
@@ -3651,7 +3656,7 @@ function updateTtsDownloadHint(): void {
   }
 
   els.ttsDownloadHint.textContent =
-    'The 21 MB tiny-voca model is bundled with the site, so there is no model download.';
+    '21 MB · Included with LocalScribe';
 }
 
 /* -------------------------------------------------------------------------- */
@@ -7115,7 +7120,7 @@ function showSpeechResult(result: TtsOutput): void {
           ? 'reverb-tts'
           : 'tiny-voca'
   }.${result.extension}`;
-  els.ttsDownload.textContent = `Download ${result.extension.toUpperCase()}`;
+  els.ttsDownload.querySelector('[data-label]')!.textContent = `Download ${result.extension.toUpperCase()}`;
   els.ttsMeta.textContent = `${result.sampleRate / 1000} kHz mono · ${result.extension.toUpperCase()} · ${formatDuration(result.duration)} · ${
     plugin ? plugin.title : ttsModelId === 'kokoro'
       ? 'Kokoro-82M'

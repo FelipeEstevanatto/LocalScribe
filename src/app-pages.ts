@@ -1,4 +1,4 @@
-import { QUICK_TOOLS } from './quick-catalog';
+import { QUICK_TOOLS, isImageTool, type QuickTool } from './quick-catalog';
 
 export type AppView = 'home' | 'transcribe' | 'tts' | 'audio' | 'video' | 'record' | 'converter'
   | 'tools' | 'vision' | 'documents' | 'models' | 'history' | 'settings';
@@ -24,7 +24,7 @@ export const appPages: AppPage[] = [
   page('transcribe', 'transcribe', 'Audio to Text & Subtitle Generator',
     'Transcribe audio or video, record dictation and identify speakers. Choose a local speech model and export text, SRT or VTT subtitles.'),
   page('tts', 'text-to-speech', 'Text to Speech & Voice Cloning',
-    'Turn text into spoken audio in your browser. Choose a voice model, adjust speed or clone a reference voice, then download the recording.'),
+    'Generate speech from text in 31 languages. Preview voices, adjust speed or clone a voice from a sample. Download MP3 or WAV audio without uploading your text.'),
   page('converter', 'file-converter', 'File Converter for Media & Documents',
     'Convert audio, video, images and documents on your device. Choose output formats and settings for each file, then download individually or as a ZIP.'),
   page('video', 'video-editor', 'Video Editor with Audio & Captions',
@@ -38,7 +38,7 @@ export const appPages: AppPage[] = [
   page('documents', 'document-tools', 'PDF Redaction, OCR & File Privacy',
     'Extract text from images and PDFs, redact sensitive information, inspect file metadata and make cleaned copies on your device.'),
   page('models', 'models', 'Speech Models & Download Manager',
-    'Compare transcription models by language, size, accuracy and device support. Choose precision, prepare a model or manage cached downloads.'),
+    'Compare speech recognition and text-to-speech models by language, download size and device support. Check error rates and manage local downloads.'),
   { ...page('history', 'history', 'Transcript History', 'Review transcripts saved in this browser. Shared links do not include your saved text.'), private: true },
   { ...page('settings', 'settings', 'Device Settings', 'Check device support and storage, benchmark speech models and review network requests in this browser.'), private: true },
   page('audio', 'vocal-remover', 'Vocal Remover & Music Separation', 'Separate vocals from backing music to make karaoke tracks or isolate a voice. Preview and export stems locally in your browser.', 'remover'),
@@ -92,6 +92,31 @@ export function pagePath(entry: AppPage, root: string, search: string, keepSpeec
 
 export const publicPages = appPages.filter(entry => entry.slug && !entry.private);
 
+export function previewFile(entry: AppPage): string {
+  return 'og-' + (entry.slug || 'home') + '.jpg';
+}
+
+const workflows = {
+  home: ['transcribe', 'text-to-speech', 'file-converter', 'audio-studio', 'video-editor', 'screen-recorder', 'vision-studio', 'document-tools', 'models'],
+  transcribe: ['screen-recorder', 'extract-audio', 'audio-cutter', 'video-editor', 'models'],
+  tts: ['audio-joiner', 'audio-effects', 'video-editor', 'transcribe', 'models'],
+  audio: ['audio-cutter', 'audio-joiner', 'vocal-remover', 'pitch-tempo', 'key-bpm', 'batch-audio'],
+  video: ['video-trimmer', 'video-compressor', 'extract-audio', 'text-to-speech', 'transcribe'],
+  record: ['video-editor', 'video-compressor', 'transcribe', 'extract-audio'],
+  converter: ['video-converter', 'image-converter', 'batch-audio', 'strip-metadata'],
+  documents: ['ocr', 'pdf-redaction', 'metadata', 'strip-metadata', 'file-converter'],
+  vision: ['background-removal', 'select-object', 'image-to-text', 'ocr', 'image-converter'],
+  models: ['transcribe', 'text-to-speech', 'vision-studio'],
+} as const;
+
+export function relatedPages(entry: AppPage): AppPage[] {
+  const group = entry.view === 'tools'
+    ? isImageTool(entry.tool as QuickTool) ? 'vision' : 'video'
+    : entry.view === 'history' || entry.view === 'settings' ? 'models' : entry.view;
+  return workflows[group].filter(slug => slug !== entry.slug)
+    .map(slug => publicPages.find(item => item.slug === slug)!);
+}
+
 export function pageSchema(entry: AppPage, root: string) {
   const url = root + (entry.slug ? entry.slug + '/' : '');
   const app = {
@@ -102,7 +127,10 @@ export function pageSchema(entry: AppPage, root: string) {
     operatingSystem: 'Any',
     description: entry.description,
     url,
-    image: root + 'og.jpg',
+    image: root + previewFile(entry),
+    isAccessibleForFree: true,
+    browserRequirements: 'Requires JavaScript and a modern web browser',
+    publisher: { '@type': 'Organization', name: 'LocalScribe', url: root },
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   };
   if (entry.slug) return [app, {

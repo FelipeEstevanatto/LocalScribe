@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { appPages, homePage, pageAtPath, pageSchema, publicPages, type AppPage } from '../src/app-pages';
+import { appPages, homePage, pageAtPath, pageSchema, previewFile, relatedPages, publicPages, type AppPage } from '../src/app-pages';
 import { QUICK_TOOLS, isImageTool, type QuickTool } from '../src/quick-catalog';
 import { QUICK_LANGUAGES, quickTranslate, useQuickTerms } from '../src/quick-locale';
 import { QUICK_TERMS } from '../src/quick-locale-terms';
@@ -43,6 +43,7 @@ function socialMeta(options: {
   title: string;
   description: string;
   url: string;
+  image?: string;
   type?: 'website' | 'article';
   locale?: string;
   alternates?: string[];
@@ -54,17 +55,17 @@ function socialMeta(options: {
   <meta property="og:title" content="${escapeHtml(options.title)}">
   <meta property="og:description" content="${escapeHtml(options.description)}">
   <meta property="og:url" content="${options.url}">
-  <meta property="og:image" content="${OG_IMAGE}">
+  <meta property="og:image" content="${options.image ?? OG_IMAGE}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="${OG_ALT}">
+  <meta property="og:image:alt" content="${options.image ? escapeHtml(options.title) : OG_ALT}">
   <meta property="og:locale" content="${locale}">
   ${(options.alternates ?? []).map((alternate) => `<meta property="og:locale:alternate" content="${alternate}">`).join('\n  ')}
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(options.title)}">
   <meta name="twitter:description" content="${escapeHtml(options.description)}">
-  <meta name="twitter:image" content="${OG_IMAGE}">
-  <meta name="twitter:image:alt" content="${OG_ALT}">`;
+  <meta name="twitter:image" content="${options.image ?? OG_IMAGE}">
+  <meta name="twitter:image:alt" content="${options.image ? escapeHtml(options.title) : OG_ALT}">`;
 }
 
 function structuredData(data: unknown): string {
@@ -524,10 +525,16 @@ export function appShell(html: string, entry: AppPage): string {
     '<meta name="description" content="' + escapeHtml(description) + '">',
     '<link rel="canonical" href="' + url + '">',
     '<meta name="robots" content="' + robots + '">',
-    socialMeta({ title, description, url }),
+    socialMeta({ title, description, url, image: SITE_URL + "/" + previewFile(entry) }),
     structuredData(pageSchema(entry, SITE_URL + '/')),
   ].join('\n  ');
+  const links = relatedPages(entry).map(item =>
+    '<a href="./' + item.slug + '/">' + escapeHtml(item.title.split(' | ')[0].replace(' in your browser', '')) + '</a>'
+  ).join('');
   return html
+    .replace('<h2 id="footer-title">LocalScribe', '<h2 id="footer-title">' + escapeHtml(title.split(' | ')[0]))
+    .replace('<h2 id="footer-links-title">Tools', '<h2 id="footer-links-title">' + (slug ? 'Related tools' : 'Tools'))
+    .replace(/(<nav class="footer-tools"[^>]*>)/, '$1' + links)
     .replace('<head>', slug ? '<head>\n    <base href="../">' : '<head>')
     .replace(/<meta\s+name="description"[^>]*>/, '')
     .replace(/<title>[^<]*<\/title>/, () => head)
@@ -543,6 +550,35 @@ function guideLink(locale: string, id: string): string {
   return id + '/' + (locale === 'en' ? '' : '?ui=' + locale);
 }
 
+async function previewImage(entry: AppPage) {
+  const { default: sharp } = await import('sharp');
+  function lines(value: string, width: number) {
+    const rows = [''];
+    for (const word of value.split(' ')) {
+      const last = rows.length - 1;
+      if (rows[last].length + word.length + 1 > width) rows.push(word);
+      else rows[last] = (rows[last] + ' ' + word).trim();
+    }
+    return rows;
+  }
+  const title = lines(entry.title.split(' | ')[0], 24);
+  const description = lines(entry.description, 56);
+  const svg = `<svg width="1200" height="630" xmlns="http://www.w3.org/2000/svg">
+    <rect width="1200" height="630" fill="#111217"/>
+    <rect x="76" y="65" width="66" height="66" rx="18" fill="#7957ef"/>
+    <path d="M90 96v5m9-13v20m10-29v38m10-29v20m9-13v5" stroke="white" stroke-width="5" stroke-linecap="round"/>
+    <g font-family="DejaVu Sans, Arial, sans-serif" fill="white" font-weight="bold">
+      <text x="162" y="111" font-size="36">LocalScribe</text>
+      ${title.map((row, i) => `<text x="72" y="${247+i*80}" font-size="68">${escapeHtml(row)}</text>`).join('')}
+    </g>
+    <g font-family="DejaVu Sans, Arial, sans-serif" fill="#c2c6d7" font-size="32">
+      ${description.map((row, i) => `<text x="76" y="${247+title.length*80+i*47}">${escapeHtml(row)}</text>`).join('')}
+    </g>
+    <rect y="618" width="1200" height="12" fill="#7957ef"/>
+  </svg>`;
+  return sharp(Buffer.from(svg)).jpeg({ quality: 92 }).toBuffer();
+}
+
 export function appDevPages(): Plugin {
   return {
     name: 'localscribe-app-pages',
@@ -550,6 +586,12 @@ export function appDevPages(): Plugin {
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
         const url = new URL(request.url || '/', 'http://localhost');
+        const preview = appPages.find(entry => url.pathname === '/' + previewFile(entry));
+        if (preview) {
+          _response.setHeader('Content-Type', 'image/jpeg');
+          previewImage(preview).then(image => _response.end(image), next);
+          return;
+        }
         if (url.pathname.startsWith('/tools/en/')) {
           const target = url.pathname.slice('/tools/en/'.length);
           const guide = !target || QUICK_TOOLS.some(([id]) => target === id + '/');
@@ -916,6 +958,7 @@ export function seoPages(): Plugin {
       const indexPath = path.join(outDir, 'index.html');
       const index = await readFile(indexPath, 'utf8');
       for (const entry of appPages) {
+        await writeFile(path.join(outDir, previewFile(entry)), await previewImage(entry));
         const directory = path.join(outDir, entry.slug);
         await mkdir(directory, { recursive: true });
         await writeFileIfChanged(path.join(directory, 'index.html'), appShell(index, entry));

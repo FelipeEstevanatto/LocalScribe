@@ -234,32 +234,6 @@ body.is-recording {
   }
 }
 
-.voice-card {
-  cursor: pointer;
-  border-radius: 0.75rem;
-  border: 1px solid rgb(255 255 255 / 0.1);
-  background: rgb(255 255 255 / 0.02);
-  padding: 0.625rem;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-
-.voice-card:hover {
-  border-color: rgb(255 255 255 / 0.2);
-  background: rgb(255 255 255 / 0.04);
-}
-
-.voice-card:focus-visible {
-  outline: 2px solid rgb(129 140 248 / 0.6);
-  outline-offset: 2px;
-}
-
-.voice-card-active {
-  border-color: rgb(129 140 248 / 0.5);
-  background: rgb(99 102 241 / 0.1);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .record-dot {
     animation: none;
@@ -674,9 +648,7 @@ body[data-view="models"] .app-main {
     gap: 1.5rem;
   }
 
-  body[data-view="tts"] #tts-voice-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+
 }
 
 body[data-view="video"] .app-main {
@@ -1475,20 +1447,6 @@ body[data-view="models"] #models {
   color: #e0e7ff;
 }
 
-.voice-card {
-  border-color: rgb(255 255 255 / 0.1);
-  background: rgb(255 255 255 / 0.02);
-}
-
-.voice-card:hover {
-  border-color: rgb(255 255 255 / 0.2);
-  background: rgb(255 255 255 / 0.04);
-}
-
-.voice-card-active {
-  border-color: rgb(129 140 248 / 0.5);
-  background: rgb(99 102 241 / 0.1);
-}
 
 audio {
   color-scheme: dark;
@@ -3056,6 +3014,12 @@ body.transition-resizing * {
   line-height: 1.6;
 }
 
+.footer-about { display:grid; gap:20px; font-size:12px; }
+.footer-about h2 { font-size:13px; color:var(--ink); font-weight:600; margin-bottom:6px; }
+.footer-about p + p { margin-top:6px; }
+@media (min-width: 800px) {
+  .footer-about { grid-template-columns: 1.2fr 1fr; gap:48px; }
+}
 #app-summary { max-width: 85ch; color: var(--muted); font-size: 13px; }
 .footer-tools { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--ink-soft); font-size: 12px; }
 .footer-tools a:hover { color: white; text-decoration: underline; }
@@ -6872,19 +6836,20 @@ body.sidebar-collapsed .sidebar-locale {
     display: flex;
     height: 100dvh;
     flex-direction: column;
-    overflow: hidden;
+    overflow-y: auto;
     padding-bottom: 10px;
   }
 
   body[data-view="video"] .app-footer {
-    display: none;
+    flex: none;
+    padding: 18px;
   }
 
   body[data-view="video"] #view-video {
     display: flex;
     height: 100%;
     min-height: 0;
-    flex: 1;
+    flex: none;
     flex-direction: column;
     padding-top: 10px;
   }

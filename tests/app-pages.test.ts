@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { appPages, homePage, pageAtPath, pageFor, pagePath } from '../src/app-pages';
+import { appPages, homePage, pageAtPath, pageFor, pagePath, previewFile, relatedPages } from '../src/app-pages';
 import { QUICK_TOOLS } from '../src/quick-catalog';
 import { VISION_TASKS } from '../src/vision';
 import { appShell } from '../scripts/seo-plugin';
@@ -39,6 +39,16 @@ test('the initial HTML has matching titles, summaries and canonical URLs before 
     }
     const schema = JSON.parse(html.match(/application\/ld\+json">([^<]+)/)![1]);
     expect(schema[0].url).toBe(url);
+    const image = new URL(previewFile(entry), entry.slug ? new URL('../', url) : url).href;
+    expect(schema[0].image).toBe(image);
+    expect(html).toContain('property="og:image" content="' + image + '"');
+    expect(html).toContain('name="twitter:image" content="' + image + '"');
+    const links = html.match(/<nav class="footer-tools"[^>]*>(.*?)<\/nav>/)![1];
+    expect(relatedPages(entry).length).toBeGreaterThan(0);
+    for (const tool of relatedPages(entry)) {
+      expect(tool).not.toBe(entry);
+      expect(links).toContain('href="./' + tool.slug + '/"');
+    }
     expect(schema[0].description).toBe(entry.description);
     expect(html.includes('noindex,follow')).toBe(Boolean(entry.private));
   }

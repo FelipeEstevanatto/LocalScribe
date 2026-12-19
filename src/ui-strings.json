@@ -1151,5 +1151,17 @@
   "Selected",
   "Select model",
   "External model",
-  "Without a benchmark score"
+  "Without a benchmark score",
+  "Bundled",
+  "Streaming",
+  "Non-commercial",
+  "English · 2 voices",
+  "English · 28 voices",
+  "English · 1 voice",
+  "7 languages · Voice cloning · WebGPU",
+  "31 languages · 10 voices",
+  "191 MB + codec",
+  "Related tools",
+  "Free to use. No account or file uploads. Some tools download models on first use.",
+  "21 MB · Included with LocalScribe"
 ]
