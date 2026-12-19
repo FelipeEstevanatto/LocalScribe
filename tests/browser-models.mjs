@@ -35,6 +35,24 @@ try {
   expect(await page.locator('.map-row').count()).toBe(5);
   await page.selectOption('[data-scope]', 'all');
   expect(await page.locator('.map-row').count()).toBe(22);
+  await page.selectOption('[data-scope]', 'app');
+  await page.click('[data-dataset="asr"]');
+  await page.click('.map-compare');
+  expect(await page.inputValue('[data-scope]')).toBe('all');
+  for (const [id, score] of [['cohere-transcribe-2', '4.39%'], ['cohere-transcribe-2-nano', '5.22%']]) {
+    expect(await page.locator('[data-point="' + id + '"] b').innerText()).toBe(score);
+  }
+  await page.click('[data-dataset="agents"]');
+  expect(await page.locator('[data-point="fish-realtime1-mini"] summary').innerText()).toContain('#3');
+  expect(await page.isVisible('[data-scope]')).toBe(false);
+  await page.click('[data-dataset="ocr"]');
+  expect(await page.locator('[data-point="ocr-vl"] b').innerText()).toBe('97.44');
+  await page.click('[data-open-ocr]');
+  await page.waitForSelector('#view-vision');
+  expect(page.url()).toContain('ocr-vl');
+  await page.click('.sidebar-link[data-view-link="models"]');
+  await panel('att-extra');
+  await page.click('[data-dataset="tts"]');
   await page.click('[data-point="supertonic-3"] summary');
   await page.click('[data-use="supertonic"]');
   await page.waitForSelector('#tts-model');

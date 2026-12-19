@@ -1,10 +1,12 @@
-import { MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data';
-import { getVariant, SUPPORTED_MODELS } from './catalog';
+import { RELEASE_BENCHMARKS, MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data';
+import { PADDLEOCR_VL_BYTES } from './paddleocr-vl-storage';
+import { getVariant, RESEARCH_MODELS, SUPPORTED_MODELS } from './catalog';
 import { formatBytes } from './transfer';
 
 interface ModelChartOptions {
   selectedModelId: string;
   selectedVoiceId: string;
+  onOpenOcr(): void;
   onSelectModel(id: string): void;
   onSelectVoice(id: string): void;
 }
@@ -27,6 +29,34 @@ function metric(value: string, fraction: number): string {
   return `<span class="map-metric"><span class="map-track" aria-hidden="true"><i style="width:${fraction * 100}%"></i></span>${value}</span>`;
 }
 
+function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
+  const data = RELEASE_BENCHMARKS[key];
+  const rows = data.rows.map(row => {
+    const model = RESEARCH_MODELS.find(entry => entry.id === row.id);
+    if (row.id && row.id !== 'ocr-vl' && !model) throw new Error('Missing research model: ' + row.id);
+    const heading = `<span>#${row.rank}</span><strong>${row.name}</strong><b>${row.score}</b>`;
+    if (!row.id) return `<div class="map-ranking">${heading}</div>`;
+    const details = model ? `
+      <div><p>${model.reason}</p><p>${model.tags.join(' · ')} · ${model.license}</p>
+      <a href="${model.url}" target="_blank" rel="noreferrer">Model details ↗</a></div>
+      <span>External model</span>` : `
+      <div><p>The full pipeline locates text, tables and formulas and reconstructs reading order.
+      Vision Studio runs the 0.9B recognizer on a single cropped text region.</p>
+      <p>${formatBytes(PADDLEOCR_VL_BYTES)} · WebGPU with shader-f16 · Apache 2.0</p>
+      <a href="https://huggingface.co/spaces/PaddlePaddle/PaddleOCR-VL-1.8_Online_Demo" target="_blank" rel="noreferrer">External full-page demo ↗</a></div>
+      <button type="button" class="btn-secondary" data-open-ocr>Open Vision Studio →</button>`;
+    return `<details open class="map-release" data-point="${row.id}">
+      <summary class="map-ranking">${heading}</summary><div class="map-details">${details}</div>
+    </details>`;
+  }).join('');
+  return `<section class="map-group">
+    <div class="map-caption"><h3>${data.title}</h3>
+      <a href="${data.url}" target="_blank" rel="noreferrer">${data.source} · Dec 2026 ↗</a>
+    </div>
+    <p class="map-guide">${data.guide}</p>${rows}
+  </section>`;
+}
+
 type Order = 'error' | 'size' | 'params';
 let datasetId = 'asr';
 let includeExternal = false;
@@ -39,6 +69,8 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     <div class="map-controls">
       <div class="map-datasets" role="group" aria-label="Model type">
         ${MODEL_CHART_DATASETS.map(data => `<button type="button" data-dataset="${data.id}">${data.label}</button>`).join('')}
+        <button type="button" data-dataset="agents">Voice agents</button>
+        <button type="button" data-dataset="ocr">Document OCR</button>
       </div>
       <div class="map-filters">
         <select class="select" aria-label="Filter models" data-scope>
@@ -66,12 +98,20 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
   sort.onchange = () => { order = sort.value as Order; draw(); };
 
   function draw() {
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === datasetId));
+    const standalone = datasetId === 'agents' || datasetId === 'ocr';
+    container.querySelector<HTMLElement>('.map-filters')!.hidden = standalone;
+    if (datasetId === 'agents' || datasetId === 'ocr') {
+      content.innerHTML = releaseComparison(datasetId);
+      content.querySelector('[data-open-ocr]')?.addEventListener('click', options.onOpenOcr);
+      return;
+    }
     const data = MODEL_CHART_DATASETS.find(entry => entry.id === datasetId)!;
     const speech = data.id === 'asr';
     const current = speech ? options.selectedModelId : options.selectedVoiceId;
     const appId = (point: ModelChartPoint) => speech ? point.catalogModelId : voiceIds[point.id];
     const points = data.points.filter(point => includeExternal || appId(point));
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === data.id));
+
     const sizeMax = Math.max(...points.map(point => downloadSize(point) ?? 0));
     const errorMax = Math.max(...data.points.filter(point => point.source === 'leaderboard').map(point => point.score));
     const value = (point: ModelChartPoint) => order === 'size' ? downloadSize(point) ?? Infinity
@@ -125,8 +165,16 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       </section>`;
     }
 
-    content.innerHTML = group(false) + group(true) +
+    const comparison = !speech ? '' : includeExternal ? releaseComparison('asr')
+      : '<button class="map-compare" type="button">Cohere Transcribe 2.0 &amp; Nano · Show all models →</button>';
+    content.innerHTML = comparison + group(false) + group(true) +
       `<details class="map-missing"><summary><span>Without a benchmark score</span> (${missing.length})</summary><p>${missing.join(', ')}</p></details>`;
+    content.querySelector('.map-compare')?.addEventListener('click', () => {
+      scope.value = 'all';
+      includeExternal = true;
+      draw();
+      content.querySelector<HTMLElement>('.map-release summary')?.focus();
+    });
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-use]')) {
       button.onclick = () => (speech ? options.onSelectModel : options.onSelectVoice)(button.dataset.use!);
     }

@@ -110,6 +110,29 @@ body:not([data-view="models"]) #model-nav,
 /* Aligned measures keep overlapping model scores readable at any width. */
 #att-extra { container-type: inline-size; padding: clamp(14px, 2vw, 24px); }
 .map-datasets, .map-filters { display: flex; gap: 6px; }
+.map-filters[hidden] { display: none; }
+.map-datasets { flex-wrap: wrap; }
+.map-compare { margin-top: 12px; color: #c0acff; font-size: 13px; text-align: left; }
+.map-compare:hover { text-decoration: underline; }
+.map-ranking {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: 8px;
+  padding: 12px 8px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  color: #b7b9c7;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.map-ranking strong { font-weight: 500; }
+.map-release .map-ranking { color: #e6e2ff; cursor: pointer; background: #aa93ff0d; }
+.map-release .map-ranking strong::after { content: ' +'; color: #c0acff; }
+.map-release[open] .map-ranking strong::after { content: ' −'; }
+.map-release .map-details { padding-left: 16px; }
+@container (max-width: 580px) {
+  .map-controls .map-datasets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .map-datasets { background: #101115; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
 .map-datasets button { padding: 8px 14px; color: #a8aabb; border-radius: 6px; font-size: 13px; font-weight: 550; }
 .map-datasets button[aria-pressed=true] { background: #37304f; color: #d4c9ff; }

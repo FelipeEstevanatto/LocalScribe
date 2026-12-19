@@ -1096,6 +1096,33 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
 
 export const RESEARCH_MODELS: ResearchModel[] = [
   {
+    id: 'cohere-transcribe-2',
+    name: 'Cohere Transcribe 2.0',
+    status: 'research',
+    reason: 'Detects the language and timestamps individual words. Choose verbatim speech for interviews or clean text for dictation. The full model has the lower English error rate.',
+    url: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0',
+    license: 'Apache 2.0',
+    tags: ['2B', '14 languages', 'Word timestamps'],
+  },
+  {
+    id: 'cohere-transcribe-2-nano',
+    name: 'Cohere Transcribe 2.0 Nano',
+    status: 'research',
+    reason: 'A smaller option for limited memory. Keeps language detection, word timestamps and both transcript styles. The ONNX export has not been validated in this browser runtime.',
+    url: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano',
+    license: 'Apache 2.0',
+    tags: ['450M', '14 languages', 'Word timestamps'],
+  },
+  {
+    id: 'fish-realtime1-mini',
+    name: 'Fish Audio Realtime1-Mini',
+    status: 'research',
+    reason: 'A voice agent that listens while speaking and responds to interruptions and background sounds. Evaluated on English calls. Self-hosting requires a GPU server. Commercial and hosted use have license conditions.',
+    url: 'https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini',
+    license: 'Fish Audio Community License 1.1',
+    tags: ['35B total', '3B active', 'Speech to speech'],
+  },
+  {
     id: 'fluid-pico',
     name: 'Fluid Speech Pico',
     status: 'upcoming',

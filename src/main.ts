@@ -6016,6 +6016,7 @@ function renderPerformanceChart(): void {
   void import('./model-chart').then(({ renderModelChart }) => {
     if (currentView !== 'models' || els.attExtra.hidden) return;
     renderModelChart(els.modelChart, {
+      onOpenOcr: () => navigate('vision', { tool: 'ocr-vl' }),
       selectedModelId: state.modelId,
       selectedVoiceId: ttsModelId,
       onSelectVoice: id => {
@@ -6063,7 +6064,7 @@ function renderResearchModels(): void {
           ${model.license ? `<span>· ${model.license}</span>` : ''}
         </div>
         <a class="mt-2 inline-block text-[10px] font-medium text-indigo-300 underline decoration-indigo-300/30 underline-offset-2 transition hover:text-indigo-300" href="${model.url}" target="_blank" rel="noreferrer">
-          Open source ↗
+          Model details ↗
         </a>
       </div>
     `;

@@ -124,3 +124,45 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
     ],
   },
 ];
+
+// December release comparisons have different evaluation sets from the November map.
+// Keep the publisher's comparison population and metric with each snapshot.
+export const RELEASE_BENCHMARKS = {
+  asr: {
+    title: 'English transcription · 7 datasets',
+    source: 'Cohere · Open ASR results',
+    url: 'https://cohere.com/blog/transcribe-2',
+    guide: 'Average word error rate, lower is better. Ranks cover these four models only. The November table uses a different snapshot.',
+    rows: [
+      { name: 'Cohere Transcribe 2.0', id: 'cohere-transcribe-2', score: '4.39%', rank: 1 },
+      { name: 'Cohere Transcribe 2.0 Nano', id: 'cohere-transcribe-2-nano', score: '5.22%', rank: 2 },
+      { name: 'Cohere Transcribe (March 2026)', score: '6.26%', rank: 3 },
+      { name: 'Whisper large-v3', score: '7.84%', rank: 4 },
+    ],
+  },
+  agents: {
+    title: 'Speech to speech · 21 models',
+    source: 'Fish Audio · Artificial Analysis',
+    url: 'https://fish.audio/realtime1-mini/',
+    guide: 'Speech-to-Speech Index, higher is better. Top four of 21 voice agents on December 13, 2026.',
+    rows: [
+      { name: 'Gemini 4 Live (High)', score: '86.6', rank: 1 },
+      { name: 'Grok Voice 3.0', score: '85.5', rank: 2 },
+      { name: 'Fish Audio Realtime1-Mini', id: 'fish-realtime1-mini', score: '84.9', rank: 3 },
+      { name: 'GPT-Live-1 (Astra, medium)', score: '83.6', rank: 4 },
+    ],
+  },
+  ocr: {
+    title: 'Document parsing · OmniDocBench v1.6',
+    source: 'PaddlePaddle · Model card',
+    url: 'https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8',
+    guide: 'Overall score, higher is better. First among the systems compared by PaddlePaddle. The score covers full pages, including layout and reading order.',
+    rows: [{ name: 'PaddleOCR-VL 1.8', id: 'ocr-vl', score: '97.44', rank: 1 }],
+  },
+} satisfies Record<string, {
+  title: string;
+  source: string;
+  url: string;
+  guide: string;
+  rows: { name: string; id?: string; score: string; rank: number }[];
+}>;
