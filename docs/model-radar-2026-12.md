@@ -46,9 +46,30 @@ bun bench/models-stt.mjs --model cohere-transcribe-2-nano --device webgpu --corp
 
 For a custom corpus, replace `jfk` with a JSON file containing an array of objects with `file` and `reference` fields. Paths are relative to that file. Save the result before the next run overwrites it.
 
-## Candidates to test next
+## Browser trials
 
-These are research leads. No browser performance claims for these candidates have been independently verified here.
+Open Models > Model map > Browser trials to compare and select these models. These are local Edge CPU measurements. The small samples are useful for checking integration and estimating speed. Keep the existing defaults pending broader tests.
+
+| Test | Existing model | Candidate | Interpretation |
+| --- | --- | --- | --- |
+| JFK and FLEURS English validation en_us-0 and en_us-2 | Parakeet Ultra, 3.17% mean WER in 4.3 s | Nemotron 3.5 INT4, 7.62% in 29.0 s | Mean of three clip error rates, total decode time excluding download. Both read JFK correctly. Nemotron shows partial results on files. Live microphone latency is untested. |
+| “The quick brown fox jumps over the lazy dog.” | tiny-voca, 58 ms for 3.49 s of audio | Kale INT8, 103 ms for 3.10 s | Warm synthesis. Voice quality needs listening tests. |
+| First four seconds of JFK at 48 kHz with seeded noise (77), input SNR 9.97 dB | DeepFilterNet3, 13.45 dB in 1.43 s | DPDFNet2, 20.63 dB in 1.77 s | Full strength with cached weights. Test real calls for loss of speech detail. |
+| 800 × 800 canvas, title and two columns of eight identical lines at x=50 and x=425 | PP-OCRv6 Tiny read 17 lines in 0.30 s | PP-DocLayoutV4 found 9 regions in 1.18 s | Warm runs. The detector merged both columns on each row. Use Page layout separately and inspect regions before cropping. |
+
+## Vocal removal
+
+The [HTDemucs](https://github.com/facebookresearch/demucs) worker runs on CPU via WASM. Two tracks and four stems share the [same model](https://huggingface.co/StemSplitio/htdemucs-onnx). The [six-stem export](https://huggingface.co/StemSplitio/htdemucs-6s-onnx) adds guitar and piano. Compare all candidates against FP16, one pass. Download size alone says little about processing time.
+
+| Test order | Candidate | Why try it |
+| --- | --- | --- |
+| 1 | [SCNet](https://arxiv.org/html/2401.13276v1) | Four stems. The authors report 48% of HT Demucs CPU time. Table 2 compares research runs with and without additional songs. The map uses only runs without extra songs. Verify permission before shipping the [SCNet Small ONNX export](https://huggingface.co/Ryan5453/unblend), which the uploader marks unlicensed. |
+| 2 | [Kim Vocal 2 and UVR MDXNET KARA 2](https://github.com/incidentist/web-audio-separation) | Smaller ONNX downloads with a browser implementation. Test lead and backing removal separately. KARA 2 aims to leave backing vocals in the mix. |
+| 3 | [Mel-Band RoFormer Kim](https://huggingface.co/Ryan5453/unblend) | A two-track quality comparison. Check breath sounds, reverb tails and cymbal leakage. The browser export uses FP16 computation, so check device support. |
+
+For a local comparison, mix known vocal and accompaniment stems at 44.1 kHz stereo. Record download and startup separately, then time three warm runs on the same clips and report median seconds per minute of music. Score both outputs against the original stems and listen for bleed. Keep browser results separate from the paper.
+
+## Sources and further tests
 
 | Priority | Candidate | Where it fits | What to measure |
 | --- | --- | --- | --- |

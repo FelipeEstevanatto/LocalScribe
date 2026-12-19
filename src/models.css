@@ -183,3 +183,24 @@ body:not([data-view="models"]) #model-nav,
   .map-row .map-metric .map-track { width: 100%; max-width: none; flex: none; height: 4px; }
   .map-details { padding: 10px; }
 }
+
+.trial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 clamp(12px, 3vw, 48px);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.trial-grid > * { padding-block: 9px; }
+.trial-grid b { color: #a8aabb; font-size: 12px; }
+.trial-grid b:first-child, .trial-grid button { text-align: left; }
+.trial-grid button { color: #c0acff; }
+.trial-grid button:hover { text-decoration: underline; }
+.separation-grid > :nth-child(3n+1) { text-align: left; }
+.separation-grid small { display: block; color: #afb0bf; }
+.separation-grid > :nth-child(n+4) { border-top: 1px solid var(--line); }
+@container (max-width: 580px) {
+  .map-datasets button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

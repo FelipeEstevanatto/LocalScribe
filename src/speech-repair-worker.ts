@@ -32,18 +32,24 @@ const scope = self as unknown as {
   onmessage: ((event: MessageEvent<RepairWorkerRequest>) => void) | null;
 };
 
-let model: { ort: OrtModule; session: Session } | null = null;
+let model: { ort: OrtModule; session: Session; initial?: Float32Array } | null = null;
 
 async function load(bytes: ArrayBuffer): Promise<void> {
   const ort = await getOrt('wasm');
   ort.env.wasm.numThreads = 1;
   const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
-  model = { ort, session };
+  const initial = session.inputNames.includes('spec') ? (await import('./dpdfnet')).initialState(bytes) : undefined;
+  model = { ort, session, initial };
 }
 
 async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenuation: number): Promise<Float32Array> {
   if (!model) throw new Error('The noise removal model is not loaded.');
   const { ort, session } = model;
+  if (model.initial) {
+    const { denoiseDpdf } = await import('./dpdfnet');
+    return denoiseDpdf(ort, session, model.initial, input, plan, attenuation,
+      (done, total) => scope.postMessage({ type: 'progress', id, done, total }));
+  }
   let states: InstanceType<OrtModule['Tensor']> = new ort.Tensor('float32', new Float32Array(DENOISE_STATE_SIZE), [DENOISE_STATE_SIZE]);
   const limit = new ort.Tensor('float32', new Float32Array([attenuation]), []);
   try {

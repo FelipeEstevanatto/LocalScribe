@@ -295,6 +295,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const effectsReset = $<HTMLButtonElement>('effects-reset');
   const repairDeclip = $<HTMLInputElement>('repair-declip');
   const repairDenoise = $<HTMLInputElement>('repair-denoise');
+  const repairModel = $<HTMLSelectElement>('repair-model');
   const repairStrength = $<HTMLSelectElement>('repair-strength');
   const repairDemuffle = $<HTMLInputElement>('repair-demuffle');
   const repairButton = $<HTMLButtonElement>('repair');
@@ -624,7 +625,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     effectsApply.disabled = busy || !version || !effectsPending();
     effectsReset.disabled = !effectsPending();
     repairButton.disabled = busy || !version || (!repairDeclip.checked && !repairDenoise.checked && !repairDemuffle.checked);
-    repairStrength.disabled = !repairDenoise.checked;
+    repairModel.disabled = repairStrength.disabled = busy || !repairDenoise.checked;
     const selection = wave.getSelection();
     cutApply.disabled = busy || !version || (!selection && !Number(fadeIn.value) && !Number(fadeOut.value));
     selPlay.disabled = !version || !selection;
@@ -1327,6 +1328,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       const result = await repairSpeech(pcm, {
         declip,
         denoise: denoiseAi,
+        denoiser: repairModel.value === 'dpdf' ? 'dpdf' : 'deepfilter',
         attenuation: Number(repairStrength.value) || 100,
         demuffle: fixMuffled,
         resample: async (source, rate) => {

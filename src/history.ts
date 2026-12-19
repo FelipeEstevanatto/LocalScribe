@@ -26,6 +26,7 @@ export interface HistoryEntry {
   backend: string;
   text: string;
   segments: ExportSegment[];
+  review?: Array<import('./review').Decision | null>;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;

@@ -344,7 +344,7 @@ export interface ChunkPlan {
  * Each chunk starts `preroll` samples early (on the hop grid) to warm up the
  * model's state, and produces `crossfade` extra samples on each side.
  */
-export function planDenoiseChunks(length: number, parts: number, minimum: number, preroll: number, crossfade: number): ChunkPlan[] {
+export function planDenoiseChunks(length: number, parts: number, minimum: number, preroll: number, crossfade: number, delay = DENOISE_DELAY): ChunkPlan[] {
   const count = Math.max(1, Math.min(parts, Math.floor(length / Math.max(1, minimum))));
   const plans: ChunkPlan[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -353,7 +353,7 @@ export function planDenoiseChunks(length: number, parts: number, minimum: number
     const outputStart = i === 0 ? 0 : start - crossfade;
     const outputEnd = i === count - 1 ? length : end + crossfade;
     const inputStart = Math.max(0, Math.floor((outputStart - preroll) / DENOISE_HOP) * DENOISE_HOP);
-    const inputEnd = Math.min(length, outputEnd + DENOISE_DELAY);
+    const inputEnd = Math.min(length, outputEnd + delay);
     plans.push({ start, end, inputStart, inputEnd, outputStart, outputEnd });
   }
   return plans;

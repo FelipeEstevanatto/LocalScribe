@@ -41,6 +41,7 @@ import { listVideoProjects } from './video-projects';
 import type { setupQuickTools } from './quick-tools';
 import { TransferMeter, WorkMeter } from './transfer';
 import type { SpeakerLine } from './diarization';
+import { KalePlugin } from './kale';
 import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts-plugins';
 import { isEnglishOnlyEngine, prepareSpeechText } from './tts-text';
 import { setupJobTray, type JobHandle } from './jobs';
@@ -508,7 +509,7 @@ let reverbClip: { samples: Float32Array; sampleRate: number; name: string } | nu
 let reverbBusy = false;
 let reverbBuildToken = 0;
 let reverbLanguage: (typeof REVERB_LANGUAGES)[number]['id'] = 'en';
-type TtsModelId = 'tiny-voca' | 'kokoro' | 'woof' | 'reverb' | 'phonon' | 'supertonic';
+type TtsModelId = 'tiny-voca' | 'kokoro' | 'woof' | 'reverb' | 'phonon' | 'supertonic' | 'kale';
 let ttsModelId: TtsModelId = 'tiny-voca';
 
 /** Engines that plug in through the TtsPlugin interface. */
@@ -516,6 +517,7 @@ const TTS_PLUGINS = new Map<string, TtsPlugin>();
 function registerTtsPlugin(plugin: TtsPlugin): void {
   TTS_PLUGINS.set(plugin.id, plugin);
 }
+registerTtsPlugin(new KalePlugin());
 registerTtsPlugin(new PhononPlugin(() => state.webgpu.supported));
 registerTtsPlugin(new SupertonicPlugin(() => state.webgpu.supported && !state.forceCpu));
 
@@ -523,7 +525,7 @@ function ttsPlugin(): TtsPlugin | null {
   return TTS_PLUGINS.get(ttsModelId) ?? null;
 }
 
-const TTS_MODEL_IDS: TtsModelId[] = ['tiny-voca', 'kokoro', 'woof', 'reverb', 'phonon', 'supertonic'];
+const TTS_MODEL_IDS: TtsModelId[] = ['tiny-voca', 'kokoro', 'woof', 'reverb', 'phonon', 'supertonic', 'kale'];
 let ttsLanguage = '';
 let ttsPhonemizerMode: PhonemizerMode = 'fast';
 let ttsKokoroDevice: KokoroMode = 'wasm';
@@ -2066,7 +2068,9 @@ function bindEvents(): void {
 
   els.errorDismiss.addEventListener('click', clearError);
 
+  byId('review-btn').addEventListener('click', () => void reviewTranscript());
   els.transcript.addEventListener('input', () => {
+    reviewDecisions = reviewDecisions.map(value => value === 'done' ? null : value);
     updateCounts();
     updateTranscriptButtons();
     scheduleHistoryEditSave();
@@ -2563,7 +2567,7 @@ function modelRunsOnCpu(model = currentModel()): boolean {
 }
 
 /** Pipelines whose engine always runs ONNX Runtime on WASM (transformers-asr.ts). */
-const WASM_ONLY_PIPELINES = new Set<string>(['moonshine', 'whisper']);
+const WASM_ONLY_PIPELINES = new Set<string>(['moonshine', 'whisper', 'nemotron']);
 /** True once the user picked WebGPU or CPU; model defaults stop applying. */
 let deviceChosen = false;
 
@@ -3005,6 +3009,7 @@ async function openHistoryEntry(id: string): Promise<void> {
 
   els.transcript.value = entry.text;
   lastHistoryEntry = entry;
+  reviewDecisions = entry.review ?? [];
   navigate('transcribe');
   renderSegments();
   updateCounts();
@@ -3697,7 +3702,7 @@ function renderVisionTask(): void {
   if (!els.visionTaskGrid.childElementCount) {
     els.visionTaskGrid.innerHTML = VISION_TASKS.map((entry) => `
       <button type="button" data-vision-task="${entry.id}" class="vision-task" aria-pressed="false">
-        <img class="vision-task-preview" src="${import.meta.env.BASE_URL}vision-previews/${entry.id === 'ocr-vl' ? 'ocr' : entry.id}.webp" width="320" height="320" alt="" loading="lazy" decoding="async" draggable="false" />
+        <img class="vision-task-preview" src="${import.meta.env.BASE_URL}vision-previews/${entry.id === 'ocr-vl' || entry.id === 'page-layout' ? 'ocr' : entry.id}.webp" width="320" height="320" alt="" loading="lazy" decoding="async" draggable="false" />
         <span class="vision-task-title">${escapeHtml(entry.short)}</span>
       </button>
     `).join('');
@@ -3741,7 +3746,7 @@ function renderVisionTask(): void {
     visionDevice = 'webgpu';
   }
   const vl = task.id === 'ocr-vl';
-  const device = vl ? 'webgpu' : visionDevice;
+  const device = vl ? 'webgpu' : task.id === 'page-layout' ? 'wasm' : visionDevice;
   const available = !vl || (state.webgpu.supported && state.webgpu.shaderF16);
   els.visionDevice.value = device;
   const canUseHalf = visionDevice === 'webgpu' && state.webgpu.shaderF16;
@@ -3764,7 +3769,7 @@ function renderVisionTask(): void {
     button.disabled = visionBusy;
   }
   els.visionModel.disabled = visionBusy;
-  els.visionDevice.disabled = visionBusy || vl;
+  els.visionDevice.disabled = visionBusy || vl || task.id === 'page-layout';
   els.visionPrecision.disabled = visionBusy || vl;
   const loaded = isVisionModelLoaded({ task: task.id, model: model.id, device, precision });
   els.visionLoad.disabled = visionBusy || visionImageLoading || loaded || !available;
@@ -4337,7 +4342,7 @@ async function runVisionTask(loadOnly = false): Promise<void> {
     const options = {
       task: task.id,
       model,
-      device: task.id === 'ocr-vl' ? 'webgpu' as const : visionDevice,
+      device: task.id === 'ocr-vl' ? 'webgpu' as const : task.id === 'page-layout' ? 'wasm' as const : visionDevice,
       precision: task.id === 'ocr-vl' ? 'fp16' as const : effectiveVisionPrecision(getVisionModel(task, model)),
       threshold: Number(els.visionThreshold.value),
       onProgress: (progress: VisionProgress) => {
@@ -4518,6 +4523,7 @@ function flushHistoryEdit(): Promise<void> | undefined {
   const entry = pendingHistoryEdit;
   pendingHistoryEdit = null;
   if (!entry || entry !== lastHistoryEntry || !isHistoryEnabled()) return;
+  entry.review = [...reviewDecisions];
   entry.text = els.transcript.value;
   entry.segments = speakerLines || entry.segments.some((segment) => segment.speaker)
     ? realignSpeakerSegments(speakerLines ? speakerExportSegments() : entry.segments, entry.text)
@@ -4590,6 +4596,7 @@ async function detectSpeakers(): Promise<void> {
     }
     const turns = speakerTurns(probs, frames);
     const words = wordsFromSegments(state.segments, turns);
+    reviewDecisions = [];
     speakerLines = alignSpeakers(words, turns);
     speakerNames = [];
     const count = new Set(speakerLines.map((line) => line.speaker)).size;
@@ -6017,6 +6024,28 @@ function renderPerformanceChart(): void {
     if (currentView !== 'models' || els.attExtra.hidden) return;
     renderModelChart(els.modelChart, {
       onOpenOcr: () => navigate('vision', { tool: 'ocr-vl' }),
+      onSeparate: mode => {
+        navigate('audio', { tool: 'remover' });
+        void loadAudioEditor().then(() => {
+          if (currentView !== 'audio') return;
+          els.viewAudio.querySelector<HTMLButtonElement>(`[data-stem-mode="${mode}"]`)?.click();
+        }).catch(error => showToast(describeError(error)));
+      },
+      onTrial: id => {
+        if (id === 'ocr' || id === 'page-layout') {
+          navigate('vision', { tool: id });
+          return;
+        }
+        navigate('audio', { tool: 'effects' });
+        void loadAudioEditor().then(() => {
+          if (currentView !== 'audio') return;
+          const model = byId<HTMLSelectElement>('studio-repair-model');
+          const section = model.closest('details')!;
+          section.open = true;
+          model.value = id;
+          model.scrollIntoView({ block: 'center' });
+        }).catch(error => showToast(describeError(error)));
+      },
       selectedModelId: state.modelId,
       selectedVoiceId: ttsModelId,
       onSelectVoice: id => {
@@ -6516,6 +6545,7 @@ function setBusy(next: BusyState): void {
   els.transcribeBtn.disabled = !idle || !state.audio;
   els.recordBtn.disabled = !idle;
   els.trySampleInline.disabled = !idle;
+  byId<HTMLButtonElement>('review-btn').disabled = !idle || diarizing || !els.transcript.value.trim();
   els.speakersBtn.disabled = !idle || diarizing || !state.audio || !els.transcript.value.trim();
   els.queueAdd.disabled = !idle;
   els.benchmarkBtn.disabled = !idle;
@@ -6551,6 +6581,7 @@ function resetTranscript(): void {
   els.transcript.value = '';
   state.segments = [];
   speakerLines = null;
+  reviewDecisions = [];
   lastHistoryEntry = null;
   els.speakersStatus.classList.add('hidden');
   state.exportMeta = null;
@@ -6575,10 +6606,52 @@ function updateCounts(): void {
 
 function updateTranscriptButtons(): void {
   const hasText = els.transcript.value.trim().length > 0;
+  byId<HTMLButtonElement>('review-btn').disabled = !hasText || state.busy !== 'idle' || diarizing;
   els.copyBtn.disabled = !hasText;
   els.downloadBtn.disabled = !hasText;
   els.speakersBtn.disabled = !hasText || !state.audio || state.busy !== 'idle' || diarizing;
   els.clearBtn.disabled = !hasText;
+}
+
+let reviewDecisions: NonNullable<HistoryEntry['review']> = [];
+
+async function reviewTranscript() {
+  const { openReview } = await import('./transcript-review');
+  const { reviewText } = await import('./review');
+  const text = els.transcript.value;
+  if (!text.trim() || state.busy !== 'idle' || diarizing) return;
+  const source = speakerLines ? speakerExportSegments() : state.segments;
+  const segments = source.some(t => t.speaker)
+    ? realignSpeakerSegments(source, text) : realignSegments(source, text);
+  if (!segments.length) {
+    const paragraphs = text.split(/\n\s*\n/).filter(part => part.trim());
+    for (const part of paragraphs) segments.push({ start: 0, end: 0, text: part });
+  }
+  openReview({
+    turns: segments.map((segment, index) => ({ ...segment, decision: reviewDecisions[index] ?? undefined })),
+    audio: els.audioPlayer.getAttribute('src') ? els.audioPlayer : undefined,
+    formatTime: formatDuration,
+    download: body => saveBlob(new Blob([body], { type: 'text/plain;charset=utf-8' }), 'reviewed.txt'),
+    apply: turns => {
+      reviewDecisions = turns.map(t => t.decision ?? null);
+      const changed = turns.some((t, i) => t.text !== segments[i].text || t.speaker !== segments[i].speaker);
+      if (changed) {
+        state.segments = turns.map(({ decision, ...segment }) => ({ ...segment, partial: false }));
+        if (turns.some(t => t.speaker)) {
+          speakerNames = [...new Set(turns.map(t => t.speaker || 'Unassigned'))];
+          speakerLines = turns.map(t => ({
+            start: t.start, end: t.end, text: t.text, speaker: speakerNames.indexOf(t.speaker || 'Unassigned'),
+          }));
+        }
+        els.transcript.value = reviewText(turns);
+        if (lastHistoryEntry) lastHistoryEntry.segments = state.segments;
+        renderSegments();
+      }
+      updateCounts();
+      updateTranscriptButtons();
+      scheduleHistoryEditSave();
+    },
+  });
 }
 
 async function copyTranscript(): Promise<void> {

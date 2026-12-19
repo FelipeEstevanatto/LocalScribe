@@ -62,6 +62,7 @@ export const appPages: AppPage[] = [
     ['image-classification', 'Image Classification', 'Identify the most likely ImageNet categories for a picture and compare confidence scores using a model running on your device.'],
     ['select-object', 'Object Selection with SAM 3', 'Click to isolate an object in a photo and refine the selection by adding or removing regions. Process the image locally with SAM 3.'],
     ['ocr', 'Image to Text with OCR', 'Extract printed text from screenshots, photos and scans in 49 languages. Copy the recognized text or have it read aloud on your device.'],
+    ['page-layout', 'Document Layout Detection', 'Find text blocks, tables and headings in a page image with PP-DocLayoutV4 in your browser.'],
     ['ocr-vl', 'Read Image Text with PaddleOCR-VL', 'Extract printed text from a cropped paragraph or column using PaddleOCR-VL. Process one image region at a time in your browser.'],
     ['describe-scene', 'Photo Descriptions with Mirage', 'Identify objects, relationships and visible text in a photo. Generate a short scene description on your device with Mirage.'],
     ['image-to-text', 'AI Image Caption Generator', 'Write a short English caption for a photo using a local vision model. Generate descriptions offline after the first model download.'],

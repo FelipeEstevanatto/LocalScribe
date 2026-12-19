@@ -127,6 +127,12 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
         const describe = async (image: RawImage) => mirage.describe(image.data as Uint8ClampedArray, image.width, image.height, image.channels);
         return describe as unknown as LoadedPipeline;
       }
+      if (task === 'page-layout') {
+        const { loadPageLayout } = await import('./page-layout');
+        return await loadPageLayout((loaded, total) => onProgress?.({
+          phase: 'loading', text: 'Downloading PP-DocLayoutV4', percent: (loaded / total) * 100, loaded, total,
+        })) as unknown as LoadedPipeline;
+      }
       if (task === 'ocr') {
         const ocr = await import('./ocr');
         await ocr.loadOcr((loaded, total) => onProgress?.({
@@ -356,7 +362,7 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
     return { kind: 'depth', image: output.depth };
   }
 
-  if (task === 'object-detection') {
+  if (task === 'object-detection' || task === 'page-layout') {
     const output = (await pipe(image, {
       threshold: options.threshold ?? 0.5,
       percentage: true,

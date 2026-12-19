@@ -26,5 +26,5 @@ export function prepareSpeechText(input: string): PreparedSpeechText {
 
 /** Engines that only speak English. */
 export function isEnglishOnlyEngine(id: string): boolean {
-  return id === 'tiny-voca' || id === 'kokoro' || id === 'woof' || id === 'phonon';
+  return id === 'kale' || id === 'tiny-voca' || id === 'kokoro' || id === 'woof' || id === 'phonon';
 }

@@ -239,6 +239,9 @@ const OTHER_CACHE_LABELS: Record<string, string> = {
   'localscribe-ocr-v1': 'PP-OCR text recognition',
   'localscribe-cactus-v1': 'Cactus engine',
   'localscribe-htdemucs-v1': 'Vocal remover (HTDemucs)',
+  'localscribe-kale-tiny-v1': 'Kale TTS 1 Tiny',
+  'localscribe-layout-v4': 'PP-DocLayoutV4',
+  'localscribe-dpdf-v1': 'Noise removal (DPDFNet2)',
   'localscribe-deepfilternet3-v1': 'Noise removal (DeepFilterNet3)',
   'localscribe-supertonic-v1': 'Supertonic 3 voice',
   'kokoro-voices': 'Kokoro voice styles',
@@ -2225,6 +2228,7 @@ export class AsrEngine {
   private encoder: OrtSession | null = null;
   private decoder: OrtSession | null = null;
   private embedding: OrtSession | null = null;
+  private nemotron: import('./nemotron').Nemotron | null = null;
   private nano: import('./cohere-nano').CohereNano | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
@@ -2267,7 +2271,7 @@ export class AsrEngine {
     this.language = this.model.languageOptions?.includes(options.language ?? '')
       ? options.language ?? ''
       : '';
-    this.useWebGPU = options.useWebGPU;
+    this.useWebGPU = options.useWebGPU && this.model.pipeline !== 'nemotron';
     this.onProgress = options.onProgress;
     this.onWarning = options.onWarning;
   }
@@ -2286,6 +2290,7 @@ export class AsrEngine {
     }
 
     if (this.model.pipeline === 'cactus') return Boolean(this.cactus);
+    if (this.model.pipeline === 'nemotron') return Boolean(this.nemotron);
     if (this.model.pipeline === 'cohere-nano') return Boolean(this.nano);
     if (this.model.pipeline === 'qwen3-asr-webgpu') return Boolean(this.qwenWebGpu);
 
@@ -2410,6 +2415,7 @@ export class AsrEngine {
       return this.transcribeQwen(samples, options);
     }
 
+    if (this.nemotron) return this.nemotron.transcribe(samples, options);
     if (this.nano) return this.nano.transcribe(samples, options);
     if (this.qwenWebGpu) return this.qwenWebGpu.transcribe(samples, options);
 
@@ -3748,7 +3754,7 @@ export class AsrEngine {
         return;
       }
 
-      if (this.model.pipeline === 'qwen3-asr-webgpu' || this.model.pipeline === 'cohere-nano') {
+      if (this.model.pipeline === 'qwen3-asr-webgpu' || this.model.pipeline === 'cohere-nano' || this.model.pipeline === 'nemotron') {
         await this.loadExternalAsrSessions(ort, blobs, specs, signal);
         this.emit({ phase: 'ready', message: 'Model ready.' });
         return;
@@ -4169,7 +4175,7 @@ export class AsrEngine {
         dataName: spec?.name.split('/').at(-1),
         label: this.model.name,
         preferWebGPU: this.useWebGPU,
-        webgpuOnly: !nano,
+        webgpuOnly: this.model.pipeline === 'qwen3-asr-webgpu',
         preferredOutputLocation,
         onWarning: (message) => this.recordWarning(message),
       });
@@ -4178,6 +4184,17 @@ export class AsrEngine {
       blobs.delete(dataRole);
       return session;
     };
+
+    if (this.model.pipeline === 'nemotron') {
+      const { Nemotron } = await import('./nemotron');
+      this.encoder = await open('encoderGraph', 'encoderData');
+      this.decoder = await open('decoderGraph', 'decoderData');
+      this.joint = await open('jointGraph', 'jointData');
+      const vocab = await modelDataToText(requireFile('vocab'));
+      assertActive();
+      this.nemotron = new Nemotron(ort, this.encoder, this.decoder, this.joint, vocab);
+      return;
+    }
 
     if (nano) {
       const { CohereNano } = await import('./cohere-nano');
@@ -4588,6 +4605,7 @@ export class AsrEngine {
     this.encoder = null;
     this.decoder = null;
     this.embedding = null;
+    this.nemotron = null;
     this.nano = null;
     this.qwenWebGpu = null;
     this.frontend = null;

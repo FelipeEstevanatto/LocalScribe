@@ -18,6 +18,7 @@ import {
 } from './cactus';
 
 export type ModelId =
+  | 'nemotron-streaming'
   | 'cohere-transcribe-2-nano'
   | 'fluid-mini'
   | 'moonshine-tiny'
@@ -38,6 +39,7 @@ export type ModelId =
   | 'whistle';
 
 export type ModelPipeline =
+  | 'nemotron'
   | 'cohere-nano'
   | 'fused-tdt'
   | 'projected-tdt'
@@ -75,6 +77,7 @@ export type ModelFileRole =
   | 'decoderGraph'
   | 'decoderData'
   | 'jointGraph'
+  | 'jointData'
   | 'vocab'
   | 'tokenizer'
   | 'tokenizerVocab'
@@ -962,6 +965,39 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
         files: RUMBLE_FILES,
       },
     ],
+  },
+  {
+    id: 'nemotron-streaming',
+    name: 'Nemotron 3.5 ASR Streaming',
+    family: 'NVIDIA · 600M',
+    pipeline: 'nemotron',
+    repo: 'onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4',
+    revision: '8364d9e2dd9da23789b480bdbba9e423717e42ee',
+    description: 'Experimental CPU decoder. Shows partial text as it processes a recording in 560 ms steps. Tested on English audio.',
+    languages: '19 transcription-ready locales',
+    languagesDetail: ['English', 'Spanish', 'French', 'Italian', 'Portuguese', 'Dutch', 'German', 'Turkish', 'Russian', 'Arabic', 'Hindi', 'Japanese', 'Korean', 'Vietnamese', 'Ukrainian'],
+    languageCount: 15,
+    wer: 'See local browser trials in the model map.',
+    release: '2026-06-04',
+    license: 'NVIDIA Open Model License',
+    licenseUrl: 'https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/',
+    cleanMode: false,
+    preferCpu: true,
+    bestFor: 'Incremental file transcription',
+    defaultVariant: 'int4',
+    variants: [{
+      id: 'int4', label: 'INT4 · 790 MB', approxBytes: 790454260,
+      note: 'CPU only. Files are decoded locally, without microphone streaming.',
+      files: () => [
+        { role: 'encoderGraph', name: 'encoder.onnx', size: 2677548 },
+        { role: 'encoderData', name: 'encoder.onnx.data', size: 690089984 },
+        { role: 'decoderGraph', name: 'decoder.onnx', size: 4696 },
+        { role: 'decoderData', name: 'decoder.onnx.data', size: 59785216 },
+        { role: 'jointGraph', name: 'joint.onnx', size: 2136 },
+        { role: 'jointData', name: 'joint.onnx.data', size: 37830656 },
+        { role: 'vocab', name: 'vocab.txt', size: 64024 },
+      ],
+    }],
   },
   {
     id: 'cohere-transcribe-2-nano',

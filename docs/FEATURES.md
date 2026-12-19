@@ -1,4 +1,4 @@
-﻿# LocalScribe feature reference
+# LocalScribe feature reference
 
 This file keeps the detailed feature guide from the previous README.
 
@@ -82,7 +82,7 @@ explains why before a download starts.
 
 ### Text to speech and voice cloning
 
-The TTS tab has six engines. **tiny-voca** is bundled and starts immediately. **Kokoro-82M** runs through kokoro-js on WASM or WebGPU. **Underdog Woof** is a 41 MB NumPy model with no ONNX graph; a typed-array port runs in a worker, and the weights are cached with the Cache API. **Reverb-TTS** is a 297M zero-shot cloner that runs on WebGPU through Software Mansion's `runntime` runtime. **Phonon 31M** (Gradium, Apache 2.0, ~65 MB) streams English speech while it generates, from a WebAssembly build in its own worker. **Supertonic 3** (Supertone, ~398 MB) speaks 31 languages with 10 preset voices and plays each sentence as soon as it is ready; its weights use OpenRAIL-M, which forbids some uses such as impersonation without consent. New engines plug in through one `TtsPlugin` interface in `src/tts-plugins.ts`.
+The TTS tab has seven engines. **Kale TTS 1 Tiny** offers ten English voices on CPU. **tiny-voca** is bundled and starts immediately. **Kokoro-82M** runs through kokoro-js on WASM or WebGPU. **Underdog Woof** is a 41 MB NumPy model with no ONNX graph; a typed-array port runs in a worker, and the weights are cached with the Cache API. **Reverb-TTS** is a 297M zero-shot cloner that runs on WebGPU through Software Mansion's `runntime` runtime. **Phonon 31M** (Gradium, Apache 2.0, ~65 MB) streams English speech while it generates, from a WebAssembly build in its own worker. **Supertonic 3** (Supertone, ~398 MB) speaks 31 languages with 10 preset voices and plays each sentence as soon as it is ready; its weights use OpenRAIL-M, which forbids some uses such as impersonation without consent. New engines plug in through one `TtsPlugin` interface in `src/tts-plugins.ts`.
 
 For Reverb, choose a clean 3-20 second clip of one speaker, type exactly what the clip says, and press **Build voice**. The reference is decoded locally, encoded into codec frames on the GPU, and reused for any text in the selected language. The first load downloads the int4 model and codec and caches them in OPFS.
 
@@ -361,7 +361,7 @@ Granite Speech’s 4-bit `embed_tokens` uses `GatherBlockQuantized`, which ONNX 
 
 ### Text to speech
 
-The **Text to speech** tab has six engines. tiny-voca, Kokoro, Underdog Woof and Phonon speak English; Reverb-TTS clones voices in seven languages and Supertonic 3 speaks 31. Markup such as SSML tags is removed before synthesis, and English-only engines refuse text that is mostly in another script.
+The **Text to speech** tab has seven engines. Kale, tiny-voca, Kokoro, Underdog Woof and Phonon speak English; Reverb-TTS clones voices in seven languages and Supertonic 3 speaks 31. Markup such as SSML tags is removed before synthesis, and English-only engines refuse text that is mostly in another script.
 
 **tiny-voca** by Muhammed Nazeem:
 

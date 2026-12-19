@@ -1,3 +1,5 @@
+import { browserTrials } from './browser-trials';
+import { MUSIC_MODEL_VARIANTS } from './music-model';
 import { RELEASE_BENCHMARKS, MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data';
 import { PADDLEOCR_VL_BYTES } from './paddleocr-vl-storage';
 import { getVariant, RESEARCH_MODELS, SUPPORTED_MODELS } from './catalog';
@@ -7,6 +9,8 @@ interface ModelChartOptions {
   selectedModelId: string;
   selectedVoiceId: string;
   onOpenOcr(): void;
+  onSeparate(mode: string): void;
+  onTrial(id: string): void;
   onSelectModel(id: string): void;
   onSelectVoice(id: string): void;
 }
@@ -63,6 +67,38 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
 
 type Order = 'error' | 'size' | 'params';
 let datasetId = 'asr';
+function separationMap(): string {
+  const size = (key: keyof typeof MUSIC_MODEL_VARIANTS) =>
+    Math.round(MUSIC_MODEL_VARIANTS[key].bytes / 1_000_000) + ' MB';
+  return `
+    <section class="map-group">
+      <div class="map-caption"><h3>Vocal remover</h3><a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noreferrer">Demucs guide ↗</a></div>
+      <p class="map-guide">Choose a split to open Audio Studio. For the quickest start, use FP16 and one pass. Extra passes repeat the separation and average the results.</p>
+      <div class="trial-grid separation-grid">
+        <b>Output</b><b>FP16</b><b>FP32</b>
+        <button data-separate="vocals">Vocals + music →<small>HTDemucs</small></button><span>${size('fp16')}</span><span>${size('fp32')}</span>
+        <button data-separate="stems">4 stems →<small>HTDemucs</small></button><span>${size('fp16')}</span><span>${size('fp32')}</span>
+        <button data-separate="stems6">6 stems →<small>HTDemucs 6s</small></button><span>${size('6s-fp16')}</span><span>${size('6s-fp32')}</span>
+      </div>
+      <p class="map-guide">The first two modes share one download per precision. Both compute vocals, drums, bass and other. Choose 6 stems for guitar and piano. Piano may contain other instruments.</p>
+    </section>
+    <section class="map-group">
+      <div class="map-caption"><h3>Published results</h3><a href="https://arxiv.org/html/2401.13276v1#S4.T2" target="_blank" rel="noreferrer">SCNet paper ↗</a></div>
+      <p class="map-guide">MUSDB18-HQ · No extra training songs. Higher SDR means cleaner separation. These research models differ from the downloads above.</p>
+      <div class="trial-grid separation-grid">
+        <b>Model</b><b>Vocals</b><b>4-stem avg.</b>
+        <span>SCNet-large</span><span>10.86 dB</span><span>9.69 dB</span>
+        <span>SCNet</span><span>9.89 dB</span><span>9.00 dB</span>
+        <span>HT Demucs</span><span>7.93 dB</span><span>7.52 dB</span>
+      </div>
+      <p class="map-guide">SCNet took 48% of HT Demucs’ CPU time in the authors’ test. Browser speed is unverified.</p>
+    </section>
+    <section class="map-group">
+      <div class="map-caption"><h3>Two-track alternatives</h3><a href="https://github.com/incidentist/web-audio-separation" target="_blank" rel="noreferrer">Browser examples ↗</a></div>
+      <p class="map-guide">Research only · UVR KARA 2 (~30 MB) keeps backing vocals for karaoke. Kim Vocal 2 (~67 MB) targets lead and backing vocals together.</p>
+    </section>`;
+}
+
 let includeExternal = false;
 let order: Order = 'error';
 
@@ -75,6 +111,8 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         ${MODEL_CHART_DATASETS.map(data => `<button type="button" data-dataset="${data.id}">${data.label}</button>`).join('')}
         <button type="button" data-dataset="agents">Voice agents</button>
         <button type="button" data-dataset="ocr">Document OCR</button>
+        <button type="button" data-dataset="music">Vocal remover</button>
+        <button type="button" data-dataset="trials">Browser trials</button>
       </div>
       <div class="map-filters">
         <select class="select" aria-label="Filter models" data-scope>
@@ -103,8 +141,27 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
 
   function draw() {
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === datasetId));
-    const standalone = datasetId === 'agents' || datasetId === 'ocr';
+    const standalone = !MODEL_CHART_DATASETS.some(data => data.id === datasetId);
     container.querySelector<HTMLElement>('.map-filters')!.hidden = standalone;
+    if (datasetId === 'music') {
+      content.innerHTML = separationMap();
+      for (const button of content.querySelectorAll<HTMLButtonElement>('[data-separate]')) {
+        button.onclick = () => options.onSeparate(button.dataset.separate!);
+      }
+      return;
+    }
+    if (datasetId === 'trials') {
+      content.innerHTML = browserTrials();
+      for (const button of content.querySelectorAll<HTMLButtonElement>('[data-trial]')) {
+        const id = button.dataset.trial!;
+        button.onclick = () => {
+          if (id === 'kale' || id === 'tiny-voca') options.onSelectVoice(id);
+          else if (id === 'nemotron-streaming' || id === 'parakeet-ultra') options.onSelectModel(id);
+          else options.onTrial(id);
+        };
+      }
+      return;
+    }
     if (datasetId === 'agents' || datasetId === 'ocr') {
       content.innerHTML = releaseComparison(datasetId);
       content.querySelector('[data-open-ocr]')?.addEventListener('click', options.onOpenOcr);
@@ -122,7 +179,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       : order === 'params' ? point.paramsB : point.score;
     const missing = speech
       ? SUPPORTED_MODELS.filter(model => !points.some(point => appId(point) === model.id)).map(model => model.name)
-      : ['Reverb-TTS'];
+      : ['Reverb-TTS', 'Kale TTS 1 Tiny'];
 
     function row(point: ModelChartPoint) {
       const id = appId(point);

@@ -14,9 +14,13 @@ Our browser app already handles transcription, automatic speaker detection, loca
 | Terminology | [Vocabulary profiles](https://github.com/TRAILblazer-Lab-UIC/localscribe/blob/main/docs/guides/vocabulary-profiles.md) | Language and model settings | Allow a local glossary of names and acronyms. Preview whole-word corrections before applying them. Only pass hints to models that support them. |
 | Collaboration | [Offline handoff](https://github.com/TRAILblazer-Lab-UIC/localscribe/blob/main/docs/guides/comments-and-offline-handoff.md) | [JSON and timed exports](../src/exports.ts) | Start with a versioned review file containing stable segment IDs and comments. Omit media by default and reject mismatched revisions before merging. |
 
-### First experiment
+### Browser implementation
 
-Add **Review flagged segments** alongside the transcript. Show a count only when flags exist. Start with manual flags, since word timestamps alone say nothing about confidence. Keep decisions local, preserve them across reloads, and keep internal notes out of exports.
+Open **Review & edit** on a transcript. Filter by flag or review status, replay timed passages with two seconds of context, and change individual speakers. With a passage focused, keys 1 to 9 assign speakers. Editing a reviewed passage reopens it. Suggestions use text patterns only. Apply saves decisions with the transcript when history is enabled.
+
+**Find & replace** works on the draft. **Privacy** suggests emails and long numbers. Select other text manually. Download private TXT to substitute generic speaker labels, then cancel to keep the original transcript. Inspect the copy for missed identifiers. Source recordings and existing exports remain unchanged.
+
+### Further testing
 
 Test with the [UIC synthetic interview demo](https://github.com/TRAILblazer-Lab-UIC/localscribe/tree/main/demo). Flag two turns, reassign one speaker, reload, replay the next flag and export SRT and JSON. Check that the other turns keep their names and timing. Measure time to correct both turns and count missed flags against the current editor.
 

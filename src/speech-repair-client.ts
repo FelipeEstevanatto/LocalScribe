@@ -23,7 +23,10 @@ export const DENOISE_MODEL = {
   url: 'https://huggingface.co/kimtos-labs/denoiser-dfn3/resolve/888f33c41851d7168ae31c3637c323b9e2f3c2a4/denoiser_model.onnx',
   bytes: 16_104_687,
 };
-const MODEL_CACHE = 'localscribe-deepfilternet3-v1';
+const DPDF_MODEL = {
+  url: 'https://huggingface.co/Ceva-IP/DPDFNet/resolve/dd6818d00f50c836fed43a6243ebe49116de5964/onnx/dpdfnet2_48khz_hr.onnx',
+  bytes: 10_493_337,
+};
 
 export type RepairProgress =
   | { stage: 'download'; loaded: number; total: number }
@@ -32,6 +35,7 @@ export type RepairProgress =
 export interface RepairOptions {
   declip: boolean;
   denoise: boolean;
+  denoiser?: 'deepfilter' | 'dpdf';
   /** Most the noise is turned down, in dB (100: as far as the model goes). */
   attenuation: number;
   /** Bring back the highs of a muffled or band-limited recording (no model). */
@@ -48,9 +52,9 @@ export interface RepairResult {
   demuffled?: { boost: number; cutoff: number };
 }
 
-async function loadModel(signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
-  const { url, bytes: size } = DENOISE_MODEL;
-  const cache = typeof caches === 'undefined' ? null : await caches.open(MODEL_CACHE).catch(() => null);
+async function loadModel(dpdf: boolean, signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
+  const { url, bytes: size } = dpdf ? DPDF_MODEL : DENOISE_MODEL;
+  const cache = typeof caches === 'undefined' ? null : await caches.open(dpdf ? 'localscribe-dpdf-v1' : 'localscribe-deepfilternet3-v1').catch(() => null);
   const cached = await cache?.match(url);
   if (cached) {
     const bytes = await cached.arrayBuffer().catch(() => null);
@@ -211,10 +215,10 @@ async function declipChannels(pool: Pool, pcm: PcmAudio, onProgress: (fraction: 
   return { channels, clipped: all ? clippedSamples / all : 0 };
 }
 
-async function denoiseChannels(pool: Pool, channels: Float32Array[], attenuation: number, onProgress: (fraction: number) => void): Promise<Float32Array[]> {
+async function denoiseChannels(dpdf: boolean, pool: Pool, channels: Float32Array[], attenuation: number, onProgress: (fraction: number) => void): Promise<Float32Array[]> {
   const perChannel = Math.max(1, Math.floor(pool.size / channels.length));
   const work = channels.map((samples) => {
-    const plans = planDenoiseChunks(samples.length, perChannel, DENOISE_RATE * 4, DENOISE_RATE * DENOISE_PREROLL, Math.round(DENOISE_RATE * DENOISE_CROSSFADE));
+    const plans = planDenoiseChunks(samples.length, perChannel, DENOISE_RATE * 4, DENOISE_RATE * DENOISE_PREROLL, Math.round(DENOISE_RATE * DENOISE_CROSSFADE), dpdf ? 2400 : undefined);
     return { samples, plans };
   });
   const totals = work.flatMap(({ plans }) => plans.map((plan: ChunkPlan) => plan.inputEnd - plan.inputStart));
@@ -237,8 +241,9 @@ async function denoiseChannels(pool: Pool, channels: Float32Array[], attenuation
 
 export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal: AbortSignal, onProgress: (progress: RepairProgress) => void): Promise<RepairResult> {
   signal.throwIfAborted();
+  const dpdf = options.denoiser === 'dpdf';
   const model = options.denoise
-    ? loadModel(signal, (loaded, total) => onProgress({ stage: 'download', loaded, total: total || DENOISE_MODEL.bytes }))
+    ? loadModel(dpdf, signal, (loaded, total) => onProgress({ stage: 'download', loaded, total: total || (dpdf ? DPDF_MODEL : DENOISE_MODEL).bytes }))
     : null;
   model?.catch(() => undefined);
   const local = new AbortController();
@@ -259,7 +264,7 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
       onProgress({ stage: 'denoise', fraction: 0 });
       if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
       signal.throwIfAborted();
-      const channels = await denoiseChannels(pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
+      const channels = await denoiseChannels(dpdf, pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     }
     let demuffled: RepairResult['demuffled'];

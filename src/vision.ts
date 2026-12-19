@@ -30,6 +30,7 @@ export type VisionTaskId =
   | 'image-to-text'
   | 'ocr'
   | 'ocr-vl'
+  | 'page-layout'
   | 'select-object'
   | 'describe-scene';
 
@@ -251,6 +252,20 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
         approxBytes: 6_243_229,
       },
     ],
+  },
+  {
+    id: 'page-layout',
+    title: 'Document layout',
+    short: 'Page regions',
+    description: 'Find headings, figures, tables and text blocks in a page image. Check columns before using the boxes. Use OCR to read the text.',
+    output: 'boxes',
+    defaultModel: 'PaddlePaddle/PP-DocLayoutV4_onnx',
+    models: [{
+      id: 'PaddlePaddle/PP-DocLayoutV4_onnx',
+      label: 'PP-DocLayoutV4',
+      note: 'Experimental CPU layout detector. Apache 2.0.',
+      approxBytes: 136832715,
+    }],
   },
   {
     id: 'ocr-vl',

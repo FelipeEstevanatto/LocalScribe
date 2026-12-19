@@ -1,0 +1,40 @@
+// Browser measurements. Keep speed, noise suppression, layout and WER in separate groups.
+export function browserTrials() {
+  return `
+    <section class="map-group">
+      <div class="map-caption"><h3>Transcription · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4">Nemotron model ↗</a></div>
+      <p class="map-guide">Three English clips in Edge, including JFK. Lower word error and decode time are better. Downloads excluded.</p>
+      <div class="trial-grid">
+        <b>Model</b><b>Mean error</b><b>Decode</b>
+        <button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>3.17%</span><span>4.3 s</span>
+        <button data-trial="nemotron-streaming">Nemotron 3.5 →</button><span>7.62%</span><span>29.0 s</span>
+      </div>
+    </section>
+    <section class="map-group">
+      <div class="map-caption"><h3>Speech generation · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/KaleComputer/kale-tts-1-tiny">Kale model ↗</a></div>
+      <p class="map-guide">One English sentence. Average of two warm runs, excluding loading. Speed only, voice quality was not rated.</p>
+      <div class="trial-grid">
+        <b>Model</b><b>Generated</b><b>Time</b>
+        <button data-trial="tiny-voca">tiny-voca →</button><span>3.49 s</span><span>58 ms</span>
+        <button data-trial="kale">Kale TTS 1 Tiny →</button><span>3.10 s</span><span>103 ms</span>
+      </div>
+    </section>
+    <section class="map-group">
+      <div class="map-caption"><h3>Speech repair · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet models ↗</a></div>
+      <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights.</p>
+      <div class="trial-grid">
+        <b>Model</b><b>Output SNR</b><b>Time</b>
+        <button data-trial="dpdf">DPDFNet2 →</button><span>20.6 dB</span><span>1.77 s</span>
+        <button data-trial="deepfilter">DeepFilterNet3 →</button><span>13.4 dB</span><span>1.43 s</span>
+      </div>
+    </section>
+    <section class="map-group">
+      <div class="map-caption"><h3>Page analysis · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx">Layout model ↗</a></div>
+      <p class="map-guide">One 800 × 800 test page. OCR read 17 lines. Layout detected a heading and merged the two columns across eight rows. Different tasks, no shared accuracy rank.</p>
+      <div class="trial-grid">
+        <b>Model</b><b>Output</b><b>Warm run</b>
+        <button data-trial="ocr">PP-OCRv6 Tiny →</button><span>17 lines</span><span>0.30 s</span>
+        <button data-trial="page-layout">PP-DocLayoutV4 →</button><span>9 regions</span><span>1.18 s</span>
+      </div>
+    </section>`;
+}

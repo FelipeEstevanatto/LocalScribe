@@ -47,6 +47,8 @@ try {
   expect(await page.locator('#language-select option').count()).toBe(15);
   expect(await page.isVisible('#clean-mode-field')).toBe(true);
   await panel('att-extra');
+  await page.click('[data-dataset="trials"]');
+  expect(await page.locator('[data-trial]').count()).toBe(8);
   await page.click('[data-dataset="agents"]');
   expect(await page.locator('[data-point="fish-realtime1-mini"] summary').innerText()).toContain('#3');
   expect(await page.isVisible('[data-scope]')).toBe(false);
@@ -62,6 +64,23 @@ try {
   await page.click('[data-use="supertonic"]');
   await page.waitForSelector('#tts-model');
   expect(await page.inputValue('#tts-model')).toBe('supertonic');
+  for (const [id, target] of [['kale', '#tts-model'], ['dpdf', '#studio-repair-model'], ['page-layout', '#view-vision'], ['nemotron-streaming', '#model-select']]) {
+    await page.goto(link('models/'));
+    await panel('att-extra');
+    await page.click('[data-dataset="trials"]');
+    await page.click('[data-trial="' + id + '"]');
+    if (id === 'page-layout') expect(page.url()).toContain('page-layout');
+    else await page.waitForFunction(([selector, value]) => document.querySelector(selector)?.value === value, [target, id], { timeout: 5000 });
+  }
+  for (const [mode, size] of [['stems6', '136 MB'], ['stems', '166 MB'], ['vocals', '166 MB']]) {
+    await page.goto(link('models/'));
+    await panel('att-extra');
+    await page.click('[data-dataset="music"]');
+    await page.click('[data-separate="' + mode + '"]');
+    await page.waitForSelector('[data-stem-mode="' + mode + '"][aria-pressed="true"]', { timeout: 5000 });
+    expect(page.url()).toContain('vocal-remover');
+    expect(await page.innerText('#studio-separate-size')).toBe(size);
+  }
   await page.goto(link('tools/en/audio-studio/?ui=pt'));
   await page.waitForSelector('#view-audio');
   expect(page.url()).toBe(link('audio-studio/?ui=pt'));
@@ -70,6 +89,7 @@ try {
   await page.setViewportSize({ width: 375, height: 812 });
   await panel('att-extra');
   await page.waitForSelector('.map-row');
+  await page.click('[data-dataset="music"]');
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
   console.log('Model selection, comparison, storage and clean locale URLs passed.');
