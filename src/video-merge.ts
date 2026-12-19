@@ -1,3 +1,4 @@
+import './video-editor.css';
 /**
  * Video merge: join video clips and still images, and add audio on a
  * scrollable timeline.
@@ -1237,10 +1238,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   const libraryTitle = $('library-title');
   const libraryKicker = $('library-kicker');
   const libraryCollapse = $<HTMLButtonElement>('library-collapse');
-  const libraryRail = $<HTMLButtonElement>('library-rail');
   const libraryPanels = Array.from(root.querySelectorAll<HTMLElement>('[data-video-library-panel]'));
   const inspectorClose = $('inspector-close');
-  const inspectorRail = $('inspector-rail');
   const projectName = $<HTMLInputElement>('project-name');
   const searchButton = $<HTMLButtonElement>('search');
   const modeManual = $<HTMLButtonElement>('mode-manual');
@@ -1691,7 +1690,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   let audioTrackHeights: number[] = [];
   type InspectorTab = 'video' | 'audio' | 'effects' | 'file';
   let inspectorTab: InspectorTab = 'video';
-  const openVideoSections = new Set<string>(['timing', 'transform']);
+  const openVideoSections = new Set<string>(['transform', 'audio-sound', 'video-sound', 'embedded-subtitles', 'colour']);
+  const closedVideoSections = new Set<string>();
   let transcriptEdits: { start: number; end: number }[] = [];
   let silenceThreshold = 0.7;
   let rangeIn: number | null = null;
@@ -1989,6 +1989,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   function syncInspectorTabs(): void {
     const allowed = allowedInspectorTabs();
     const hasSelection = allowed.length > 0;
+    $('inspector-panel').classList.toggle('project-only', !hasSelection);
     for (const tab of sideTabs) {
       const name = tab.dataset.videoSide as InspectorTab;
       const active = hasSelection && name === inspectorTab;
@@ -2076,9 +2077,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     ai: { kicker: 'Assistant', title: 'AI editor' },
   };
   const LAYOUT_KEY = 'localscribe.video.layout';
-  let poolWidth = 180;
-  let inspectorWidth = 340;
-  let timelineHeight = 300;
+  const compactWorkspace = window.matchMedia('(min-width: 1000px) and (max-width: 1140px)').matches;
+  const defaultPoolWidth = compactWorkspace ? 210 : 250;
+  const defaultInspectorWidth = compactWorkspace ? 280 : 308;
+  const defaultTimelineHeight = 270;
+  let poolWidth = defaultPoolWidth;
+  let inspectorWidth = defaultInspectorWidth;
+  let timelineHeight = defaultTimelineHeight;
   let inspectorCollapsed = false;
   let libraryCollapsed = false;
   let activeLibrary = 'media';
@@ -2090,7 +2095,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       library?: string; compactTracks?: boolean; linkClips?: boolean;
       videoTrackHeights?: number[]; audioTrackHeights?: number[];
     } | null;
-    if (saved?.pool) poolWidth = Math.max(120, Math.min(620, saved.pool));
+    if (saved?.pool) poolWidth = Math.max(180, Math.min(620, saved.pool));
     if (saved?.inspector) inspectorWidth = Math.max(280, Math.min(560, saved.inspector));
     if (saved?.timeline) timelineHeight = Math.max(150, Math.min(900, saved.timeline));
     if (saved?.collapsed) inspectorCollapsed = true;
@@ -2111,8 +2116,6 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   const applyLibraryState = (): void => {
     editor.classList.toggle('library-collapsed', libraryCollapsed);
     libraryCollapse.setAttribute('aria-expanded', String(!libraryCollapsed));
-    libraryRail.classList.toggle('hidden', !libraryCollapsed);
-    libraryRail.setAttribute('aria-expanded', String(!libraryCollapsed));
     for (const panel of libraryPanels) {
       panel.classList.toggle('hidden', panel.dataset.videoLibraryPanel !== activeLibrary);
     }
@@ -2132,7 +2135,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     editor.classList.toggle('pool-two-columns', poolWidth >= 520);
     root.style.setProperty('--video-timeline-height', `${timelineHeight}px`);
     editor.classList.toggle('inspector-collapsed', inspectorCollapsed);
-    inspectorRail.setAttribute('aria-expanded', String(!inspectorCollapsed));
+    $('inspector-toggle').setAttribute('aria-expanded', String(!inspectorCollapsed));
     applyLibraryState();
     updateTimelineTools();
   };
@@ -2159,7 +2162,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (!collapsed) poolWidth = Math.min(poolWidth, maxPoolWidth());
     applyLayout();
     saveLayout();
-    if (collapsed) inspectorRail.focus({ preventScroll: true });
+    if (collapsed) $('inspector-toggle').focus({ preventScroll: true });
     else inspectorClose.focus({ preventScroll: true });
   };
   const ensureInspectorOpen = (): void => {
@@ -2173,7 +2176,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     activeLibrary = name;
     const wasCollapsed = libraryCollapsed;
     libraryCollapsed = false;
-    if (name !== 'media') poolWidth = Math.max(poolWidth, Math.min(260, maxPoolWidth()));
+    if (name !== 'media') poolWidth = Math.max(poolWidth, Math.min(280, maxPoolWidth()));
     applyLayout();
     saveLayout();
     if (name === 'audio') renderMixer();
@@ -2182,13 +2185,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       effectsPreviewImage = captureEffectPreview();
       renderEffectsPanel();
     }
-    if (wasCollapsed) libraryCollapse.focus({ preventScroll: true });
+    if (wasCollapsed && window.innerWidth >= 1000) libraryCollapse.focus({ preventScroll: true });
   }
   function setLibraryCollapsed(collapsed: boolean): void {
     libraryCollapsed = collapsed;
     applyLayout();
     saveLayout();
-    if (collapsed) libraryRail.focus({ preventScroll: true });
+    if (collapsed) (railButtons.get(activeLibrary) ?? modeAi).focus({ preventScroll: true });
     else libraryCollapse.focus({ preventScroll: true });
   }
   function activateManualMode(): void {
@@ -2198,11 +2201,16 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     saveLayout();
     selectSideTab('clip');
   }
+  $('inspector-toggle').addEventListener('click', () => {
+    const narrow = window.innerWidth < 1000;
+    setInspectorCollapsed(narrow ? false : !inspectorCollapsed);
+    if (narrow) $('inspector-panel').scrollIntoView({ block: 'start' });
+  });
+  $('panel-settings').addEventListener('click', () => openProjectSettingsModal());
+  $('inspector-open').addEventListener('click', () => setInspectorCollapsed(false));
   inspectorClose.addEventListener('click', () => setInspectorCollapsed(true));
-  inspectorRail.addEventListener('click', () => setInspectorCollapsed(false));
   libraryCollapse.addEventListener('click', () => setLibraryCollapsed(true));
-  libraryRail.addEventListener('click', () => setLibraryCollapsed(false));
-  const maxPoolWidth = () => Math.max(120, Math.min(620, editor.clientWidth - (inspectorCollapsed ? 0 : inspectorWidth) - 220));
+  const maxPoolWidth = () => Math.max(180, Math.min(620, editor.clientWidth - (inspectorCollapsed ? 0 : inspectorWidth) - 340));
   const maxInspectorWidth = () => Math.max(280, Math.min(560, editor.clientWidth - poolWidth - 424));
   const maxTimelineHeight = () => Math.max(
     180,
@@ -2219,7 +2227,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       if (kind === 'timeline') {
         timelineHeight = Math.max(150, Math.min(maxTimelineHeight(), timelineHeight + delta));
       } else if (kind === 'pool') {
-        poolWidth = Math.max(120, Math.min(maxPoolWidth(), poolWidth + delta));
+        poolWidth = Math.max(180, Math.min(maxPoolWidth(), poolWidth + delta));
       } else {
         inspectorWidth = Math.max(280, Math.min(maxInspectorWidth(), inspectorWidth - delta));
         poolWidth = Math.min(poolWidth, maxPoolWidth());
@@ -2243,7 +2251,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         } else {
           const delta = moveEvent.clientX - startX;
           if (kind === 'pool') {
-            poolWidth = Math.max(120, Math.min(maxPoolWidth(), startPool + delta));
+            poolWidth = Math.max(180, Math.min(maxPoolWidth(), startPool + delta));
           } else {
             inspectorWidth = Math.max(280, Math.min(maxInspectorWidth(), startInspector - delta));
             poolWidth = Math.min(poolWidth, maxPoolWidth());
@@ -2276,17 +2284,17 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         saveLayout();
       } else if (event.key === 'Home') {
         event.preventDefault();
-        if (kind === 'pool') poolWidth = 180;
-        else if (kind === 'inspector') inspectorWidth = 340;
-        else timelineHeight = 300;
+        if (kind === 'pool') poolWidth = defaultPoolWidth;
+        else if (kind === 'inspector') inspectorWidth = defaultInspectorWidth;
+        else timelineHeight = defaultTimelineHeight;
         applyLayout();
         saveLayout();
       }
     });
     handle.addEventListener('dblclick', () => {
-      if (kind === 'pool') poolWidth = 180;
-      else if (kind === 'inspector') inspectorWidth = 340;
-      else timelineHeight = 300;
+      if (kind === 'pool') poolWidth = defaultPoolWidth;
+      else if (kind === 'inspector') inspectorWidth = defaultInspectorWidth;
+      else timelineHeight = defaultTimelineHeight;
       applyLayout();
       saveLayout();
     });
@@ -4555,8 +4563,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       : mediaSort.value === 'recent'
         ? b.id - a.id
         : a.name.localeCompare(b.name));
+    mediaCount.closest('.video-library-panel')?.classList.toggle('bin-empty', !assets.length);
     mediaCount.textContent = assets.length
-      ? `${visible.length} of ${assets.length} item${assets.length === 1 ? '' : 's'} · double-click or drag to insert`
+      ? `${visible.length} of ${assets.length} item${assets.length === 1 ? '' : 's'}`
       : 'No media yet';
     const visibleIds = new Set(visible.map((asset) => asset.id));
     for (const [id, entry] of mediaCardEntries) {
@@ -10016,7 +10025,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       shownTimecode = nextTimecode;
       timecode.textContent = nextTimecode;
     }
-    const nextTimeLabel = `${formatClock(time, true)} / ${formatClock(timelineEnd(), true)}`;
+    const nextTimeLabel = `${formatClock(time, true)} / ${formatClock(previewEnd(), true)}`;
     if (nextTimeLabel !== shownTimeLabel) {
       shownTimeLabel = nextTimeLabel;
       timeLabel.textContent = nextTimeLabel;
@@ -10837,6 +10846,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function renderTimelineTools(): void {
     timelineTools.replaceChildren();
+    const overflow = $('edit-commands');
+    overflow.replaceChildren();
+    const secondary = new Set(['copy', 'cut', 'paste', 'trim-start', 'trim-end', 'duplicate', 'ripple', 'tracks']);
     const entries: { id: string; title: string; separator?: boolean }[] = [
       { id: 'undo', title: 'Undo (Ctrl+Z)' },
       { id: 'redo', title: 'Redo (Ctrl+Shift+Z)' },
@@ -10874,7 +10886,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       maximize: toggleMaximizeTimeline,
     };
     for (const entry of entries) {
-      if (entry.separator) {
+      if (entry.separator && !secondary.has(entry.id) && entry.id !== 'history') {
         const separator = document.createElement('span');
         separator.className = 'vtool-separator';
         separator.setAttribute('aria-hidden', 'true');
@@ -10887,9 +10899,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       button.title = entry.title;
       button.setAttribute('aria-label', entry.title);
       button.innerHTML = toolIcon(entry.id);
-      button.addEventListener('click', () => actions[entry.id]?.());
+      if (secondary.has(entry.id)) button.append(entry.title);
+      else if (entry.id === 'split') button.append('Split');
+      button.addEventListener('click', () => {
+        if (secondary.has(entry.id)) $('edit-options').hidePopover();
+        actions[entry.id]?.();
+      });
       toolButtons.set(entry.id, button);
-      timelineTools.append(button);
+      (secondary.has(entry.id) ? overflow : timelineTools).append(button);
     }
     updateTimelineTools();
   }
@@ -10900,6 +10917,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     toolButtons.get('redo')!.disabled = historyIndex < 0 || historyIndex >= history.length - 1;
     toolButtons.get('history')!.classList.toggle('active', !historyPanel.classList.contains('hidden'));
     const target = Boolean(selected);
+    for (const button of root.querySelectorAll<HTMLButtonElement>('#video-clip-tools button')) {
+      button.disabled = button.dataset.rail === 'edit' ? !inspectorSelectionKind()
+        : !videos.some(clip => button.dataset.rail === 'keys' || !clip.image);
+    }
     toolButtons.get('copy')!.disabled = !target;
     toolButtons.get('cut')!.disabled = !target;
     toolButtons.get('paste')!.disabled = !clipClipboard;
@@ -11197,78 +11218,73 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function renderToolRail(): void {
     toolRail.replaceChildren();
-    const entries: { id: string; title: string; divider?: boolean }[] = [
-      { id: 'search', title: 'Search commands (Ctrl+K)' },
-      { id: 'media', title: 'Media library' },
-      { id: 'text', title: 'Text and titles' },
-      { id: 'graphics', title: 'Graphics and shapes' },
-      { id: 'effects', title: 'Effects library' },
-      { id: 'transitions', title: 'Transitions' },
-      { id: 'captions', title: 'Captions' },
-      { id: 'audio', title: 'Track mixer' },
-      { id: 'divider-library', title: '', divider: true },
-      { id: 'edit', title: 'Edit selected clip' },
-      { id: 'keys', title: 'Keyframe editor' },
-      { id: 'multicam', title: 'Multi-camera angles' },
-      { id: 'transcript', title: 'Transcript editing' },
-      { id: 'divider-ai', title: '', divider: true },
-      { id: 'ai', title: 'AI editor' },
+    const entries = [
+      ['media', 'Media pool'], ['text', 'Titles'], ['graphics', 'Graphics'],
+      ['effects', 'Effects'], ['transitions', 'Transitions'], ['captions', 'Captions'],
+      ['audio', 'Track mixer'],
     ];
-    const focusClip = (view: 'transform' | 'effects' | 'transcript'): void => {
-      let clip = selected?.kind === 'video' ? videos.find((entry) => entry.id === selected!.id) ?? null : null;
-      if (!clip) clip = activeVideo;
-      if (!clip) {
-        status.textContent = 'Select a video clip first.';
-        return;
-      }
-      selected = { kind: 'video', id: clip.id };
-      ensureInspectorOpen();
-      if (view === 'effects') selectSideTab('effects');
-      else if (view === 'transcript') selectSideTab('transcript');
-      else {
-        openVideoSections.add(view);
-        selectSideTab('video');
-      }
-    };
-    const actions: Record<string, () => void> = {
-      search: openCommandPalette,
-      media: () => {
-        openLibraryPanel('media');
-        mediaSearch.focus();
-        mediaSearch.select();
-      },
-      text: () => openLibraryPanel('text'),
-      graphics: () => openLibraryPanel('graphics'),
-      transitions: () => openLibraryPanel('transitions'),
-      captions: () => openLibraryPanel('captions'),
-      audio: () => openLibraryPanel('audio'),
-      edit: () => focusClip('transform'),
-      effects: () => openLibraryPanel('effects'),
-      keys: () => focusVideoInspectorSection('keys'),
-      multicam: () => focusVideoInspectorSection('multicam'),
-      transcript: () => focusVideoInspectorSection('transcript'),
-      ai: () => openLibraryPanel('ai'),
-    };
-    for (const entry of entries) {
-      if (entry.divider) {
-        const divider = document.createElement('span');
-        divider.className = 'rail-divider';
-        divider.setAttribute('aria-hidden', 'true');
-        toolRail.append(divider);
-        continue;
-      }
+    const search = document.createElement('button');
+    search.type = 'button';
+    search.className = 'rail-desktop';
+    search.title = 'Search commands (Ctrl+K)';
+    search.setAttribute('aria-label', search.title);
+    search.innerHTML = toolIcon('search');
+    search.onclick = openCommandPalette;
+    toolRail.append(search);
+    const clipTools = $('clip-tools');
+    clipTools.replaceChildren();
+    const shortcuts: [string, string, () => void][] = [
+      ['edit', 'Edit selected clip', () => {
+        ensureInspectorOpen();
+        selectSideTab('clip');
+        if (selectedVideoClip()) {
+          selectSideTab('video');
+          revealInspectorSection('transform');
+        }
+      }],
+      ['keys', 'Keyframe editor', () => focusVideoInspectorSection('keys')],
+      ['multicam', 'Multi-camera', () => focusVideoInspectorSection('multicam')],
+      ['transcript', 'Transcript editing', () => focusVideoInspectorSection('transcript')],
+    ];
+    for (const [id, label, action] of shortcuts) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.rail = id;
+      button.innerHTML = toolIcon(id);
+      button.append(label);
+      button.onclick = () => {
+        $('edit-options').hidePopover();
+        action();
+      };
+      clipTools.append(button);
+    }
+    for (const [id, title] of entries) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'rail-tool';
-      button.dataset.rail = entry.id;
-      button.title = entry.title;
-      button.setAttribute('aria-label', entry.title);
-      button.innerHTML = toolIcon(entry.id);
+      button.dataset.rail = id;
+      button.innerHTML = toolIcon(id);
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.append(title);
       button.addEventListener('click', () => {
-        actions[entry.id]?.();
-        updateToolRail();
+        if (activeLibrary === id && !libraryCollapsed && window.innerWidth >= 1000) setLibraryCollapsed(true);
+        else openLibraryPanel(id);
       });
-      railButtons.set(entry.id, button);
+      railButtons.set(id, button);
+      toolRail.append(button);
+    }
+    const divider = document.createElement('span');
+    divider.className = 'rail-desktop rail-divider';
+    toolRail.append(divider);
+    for (const [id, title, action] of shortcuts) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rail-desktop';
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.innerHTML = toolIcon(id);
+      button.onclick = action;
       toolRail.append(button);
     }
     updateToolRail();
@@ -11276,21 +11292,27 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function updateToolRail(): void {
     if (!railButtons.size) return;
-    const kind = inspectorSelectionKind();
-    let inspectorActive = '';
-    if (inspectorTab === 'effects' && kind === 'video') inspectorActive = 'effects';
-    else if (animationPanel?.isOpen()) inspectorActive = 'keys';
-    else if (inspectorTab === 'video' && kind === 'video' && openVideoSections.has('multicam')) inspectorActive = 'multicam';
-    else if (inspectorTab === 'video' && kind === 'video' && openVideoSections.has('transcript')) inspectorActive = 'transcript';
-    else if (inspectorTab === 'video' && kind !== null) inspectorActive = 'edit';
     const libraryActive = libraryCollapsed ? '' : activeLibrary;
     for (const [id, button] of railButtons) {
-      const isActive = id === libraryActive || id === inspectorActive;
+      const isActive = id === libraryActive;
       button.classList.toggle('active', isActive);
       button.setAttribute('aria-pressed', String(isActive));
     }
   }
 
+  for (const trigger of root.querySelectorAll<HTMLButtonElement>('.edit-menu-toggle[popovertarget]')) {
+    const menu = trigger.popoverTargetElement as HTMLElement;
+    const position = () => {
+      if (!menu.matches(':popover-open')) return;
+      const rect = trigger.getBoundingClientRect();
+      const left = Math.min(rect.left, innerWidth - menu.offsetWidth - 8);
+      const top = rect.top > menu.offsetHeight + 8 ? rect.top - menu.offsetHeight - 6 : rect.bottom + 6;
+      menu.style.left = Math.max(8, left) + 'px';
+      menu.style.top = Math.max(8, Math.min(top, innerHeight - menu.offsetHeight - 8)) + 'px';
+    };
+    menu.addEventListener('toggle', position);
+    window.addEventListener('resize', position);
+  }
   renderToolRail();
   renderTimelineTools();
 
@@ -11596,7 +11618,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function inspectorSection(key: string, label: string, defaultOpen = false): HTMLElement {
-    if (defaultOpen) openVideoSections.add(key);
+    if (defaultOpen && !closedVideoSections.has(key)) openVideoSections.add(key);
     const details = document.createElement('details');
     details.className = 'video-inspector-section';
     details.dataset.inspectorSection = key;
@@ -11607,9 +11629,14 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     body.className = 'video-inspector-section-body';
     details.append(summary, body);
     details.addEventListener('toggle', () => {
-      if (details.open) openVideoSections.add(key);
-      else openVideoSections.delete(key);
-      updateToolRail();
+      if (!details.isConnected) return;
+      if (details.open) {
+        openVideoSections.add(key);
+        closedVideoSections.delete(key);
+      } else {
+        openVideoSections.delete(key);
+        closedVideoSections.add(key);
+      }
     });
     inspector.append(details);
     return body;
@@ -11815,7 +11842,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     );
     const note = document.createElement('p');
     note.className = 'col-span-2 text-[10px] leading-relaxed text-slate-500';
-    note.textContent = 'Drag the picture to move, corners to resize, and the round handle to rotate. Hold Ctrl while dragging a corner to keep the opposite corner fixed; Ctrl-drag an edge to stretch with the opposite edge fixed. A diamond adds a keyframe; double-click to reset.';
+    note.textContent = 'Drag to move or resize. Use ◆ for keyframes. Double-click to reset.';
     grid.append(note);
     container.append(grid);
     const actions = inspectorActions();
@@ -12042,11 +12069,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function renderVideoInspector(clip: VideoClip): void {
     appendInspectorSummary(`${clip.image ? 'Image' : 'Video'} · V${clip.track + 1}`, clip.name, videoMeta(clip));
-    const timing = inspectorSection('timing', 'Timing', true);
+    const timing = inspectorSection('timing', 'Timing');
     renderVideoTimingFields(clip, timing);
     const transition = inspectorSection('transition', 'Transition', Boolean(clip.transition));
     renderVideoTransitionFields(clip, transition);
-    const transform = inspectorSection('transform', 'Transform', true);
+    const transform = inspectorSection('transform', 'Transform');
     renderVideoTransformFields(clip, transform);
     renderDynamicZoom(clip);
     const actions = inspectorSection('actions', 'Actions');
@@ -12113,7 +12140,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       inspector.append(note);
       return;
     }
-    const sound = inspectorSection('video-sound', 'Sound', true);
+    const sound = inspectorSection('video-sound', 'Sound');
     renderVideoSoundFields(clip, sound);
     const actions = inspectorSection('video-audio-actions', 'Actions');
     const row = inspectorActions();
@@ -12241,9 +12268,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       clip.name,
       `Plays ${formatClock(clip.offset, true)} → ${formatClock(clip.offset + length, true)} · source ${formatClock(clip.duration)}`,
     );
-    const timing = inspectorSection('audio-timing', 'Timing', true);
+    const timing = inspectorSection('audio-timing', 'Timing');
     renderAudioTimingFields(clip, timing);
-    const sound = inspectorSection('audio-sound', 'Sound', true);
+    const sound = inspectorSection('audio-sound', 'Sound');
     renderAudioSoundFields(clip, sound);
     const actions = inspectorSection('audio-actions', 'Actions');
     renderAudioActions(clip, actions);
@@ -12318,8 +12345,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     blendWrap.append(blendLabel, blend);
     sliders.append(blendWrap);
 
-    inspector.append(sliders);
-    inspector.append(button('Open clip animation', () => showClipAnimation(true)));
+    inspectorSection('colour', 'Color and opacity').append(sliders, button('Open clip animation', () => showClipAnimation(true)));
 
     const maskBox = document.createElement('details');
     maskBox.className = 'video-effect-group';
@@ -12444,19 +12470,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     inspector.append(maskBox, chromaBox, toneBox, lutBox);
     const note = document.createElement('p');
     note.className = 'text-[10px] leading-relaxed text-slate-500';
-    note.textContent = 'With GPU preview enabled, colour, blur, chroma key, tone curve, LUTs, masks, transitions, and blend modes render live. The standard preview keeps colour and blur on the CSS path and leaves pixel effects to export. This build composites one video layer over black, so blend and chroma are single-layer; multi-layer video compositing is not implemented.';
+    note.textContent = 'Enable GPU preview to see masks, chroma key and LUTs. Blending uses one video layer over black.';
     inspector.append(note);
-    const compositing = document.createElement('div');
-    compositing.className = 'video-compositing';
-    compositing.innerHTML =
-      '<p class="field-label">Need node-grade compositing?</p>' +
-      '<p class="video-compositing-copy">For 3D scenes, tracking, particles, rotoscoping, and node effects, use a dedicated local compositor. Your files still stay on this device.</p>' +
-      '<div class="video-compositing-links">' +
-      '<a href="https://wide.video" target="_blank" rel="noopener noreferrer">wide.video</a>' +
-      '<a href="https://pikimov.com" target="_blank" rel="noopener noreferrer">Pikimov</a>' +
-      '<a href="https://openreel.video" target="_blank" rel="noopener noreferrer">OpenReel</a>' +
-      '</div>';
-    inspector.append(compositing);
+
   }
 
   function fileTypeLabel(file: File): string {
@@ -12538,7 +12554,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function renderEmbeddedSubtitleControls(clip: VideoClip): void {
-    const panel = inspectorSection('embedded-subtitles', 'Embedded subtitles', true);
+    const panel = inspectorSection('embedded-subtitles', 'Embedded subtitles');
     panel.classList.add('video-subtitle-import');
     const file = clip.file;
     scanMatroskaSubtitles(file);
@@ -12754,22 +12770,19 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   function renderNoSelectionInspector(): void {
-    appendInspectorSummary('Inspector', 'Nothing selected', 'Select a clip, title, or shape on the timeline to see its properties.');
+    const settings = document.createElement('div');
+    settings.className = 'edit-project-links';
+    for (const tab of projectSettingsNav) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = tab.textContent;
+      button.addEventListener('click', () => openProjectSettingsModal(tab.dataset.projectSettingsTab));
+      settings.append(button);
+    }
     const note = document.createElement('p');
-    note.className = 'text-[11px] leading-relaxed text-slate-400';
-    note.textContent = 'The tabs enable themselves from the selection. Video clips expose Video, Audio when they have sound, Effects, and File; text and shapes expose Video; audio clips expose Audio and File.';
-    inspector.append(note);
-    const compositing = document.createElement('div');
-    compositing.className = 'video-compositing';
-    compositing.innerHTML =
-      '<p class="field-label">Professional compositing</p>' +
-      '<p class="video-compositing-copy">When a cut needs 3D, tracking, particles, rotoscoping, or node graphs, hand it to one of these local-first studios. Your media is not uploaded.</p>' +
-      '<div class="video-compositing-links">' +
-      '<a href="https://wide.video" target="_blank" rel="noopener noreferrer">wide.video</a>' +
-      '<a href="https://pikimov.com" target="_blank" rel="noopener noreferrer">Pikimov</a>' +
-      '<a href="https://openreel.video" target="_blank" rel="noopener noreferrer">OpenReel</a>' +
-      '</div>';
-    inspector.append(compositing);
+    note.className = 'edit-selection-hint';
+    note.textContent = 'Select a clip, title, or shape on the timeline to see its properties.';
+    inspector.append(settings, note);
   }
 
   function renderClipInspector(): void {
