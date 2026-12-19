@@ -10,7 +10,7 @@ audio to a server.
 
 There is no backend, no account, and no analytics. The audio file never leaves the tab.
 
-- **Selectable speech models**  -  Fluid Speech, Moonshine, timestamped Whisper, Parakeet Redux, Parakeet Ultra, Phonon-2.5, Rumble-2-Flash, Qwen3-ASR 0.6B and 1.7B Preview, Omnilingual ASR, Granite Speech, and Whistle.
+- **Selectable speech models**  -  Fluid Speech, Moonshine, timestamped Whisper, Parakeet Redux, Parakeet Ultra, Phonon-2.5, Rumble-2-Flash, Cohere Transcribe 2.0 Nano, Qwen3-ASR 0.6B and 1.7B Preview, Omnilingual ASR, Granite Speech, and Whistle.
 - **A local text-to-speech tab**  -  six voice engines: tiny-voca (21 MB, two voices, bundled), Kokoro-82M (28 US/UK voices, FP32 or Q8), Underdog Woof (41 MB, two voices, no ONNX), Reverb-TTS (297M, zero-shot voice cloning in seven languages, WebGPU), Phonon 31M (streaming English), and Supertonic 3 (31 languages). Output can be MP3 (default), WAV, OGG, FLAC, M4A, WebM, or Opus.
 - **Vision studio**  -  background removal, depth estimation, object detection, image segmentation, ImageNet classification, and image captioning through Transformers.js.
 - **A proper Model Setup card**  -  pick a model, choose WebGPU or WASM, load or reload, and watch inline progress with a cancel button. The status dot shows ready, busy, cached, or partial at a glance.
@@ -25,7 +25,7 @@ There is no backend, no account, and no analytics. The audio file never leaves t
 - **Downloaded-models list**  -  clear one model or all cached models; each row shows Cached/Partial/Ready now.
 - **Streaming transcript**  -  text appears segment by segment while decoding; the final text stays editable.
 - **Audio ↔ transcript segments**  -  every silence-split segment is listed with its timestamp. Click a segment to seek the audio, and the active segment is highlighted during playback.
-- **Language override**  -  Rumble-2-Flash and Qwen3-ASR can auto-detect or force one of their supported languages.
+- **Language override**  -  Rumble-2-Flash, Cohere Transcribe 2.0 Nano and Qwen3-ASR can auto-detect or force one of their supported languages.
 - **Clean mode**  -  optional filler/repetition removal for Fluid Speech Pro.
 - **Long recordings**  -  silence-aware segmentation keeps memory bounded.
 - **No third-party runtime CDN**  -  ONNX Runtime Web, Transformers.js, and their WASM binaries are bundled with the site. Only model weights are fetched from Hugging Face.

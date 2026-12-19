@@ -42,6 +42,11 @@ try {
   for (const [id, score] of [['cohere-transcribe-2', '4.39%'], ['cohere-transcribe-2-nano', '5.22%']]) {
     expect(await page.locator('[data-point="' + id + '"] b').innerText()).toBe(score);
   }
+  await page.click('.map-release [data-use="cohere-transcribe-2-nano"]');
+  expect(await page.inputValue('#model-select')).toBe('cohere-transcribe-2-nano');
+  expect(await page.locator('#language-select option').count()).toBe(15);
+  expect(await page.isVisible('#clean-mode-field')).toBe(true);
+  await panel('att-extra');
   await page.click('[data-dataset="agents"]');
   expect(await page.locator('[data-point="fish-realtime1-mini"] summary').innerText()).toContain('#3');
   expect(await page.isVisible('[data-scope]')).toBe(false);

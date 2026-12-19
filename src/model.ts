@@ -2225,6 +2225,7 @@ export class AsrEngine {
   private encoder: OrtSession | null = null;
   private decoder: OrtSession | null = null;
   private embedding: OrtSession | null = null;
+  private nano: import('./cohere-nano').CohereNano | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
   private joint: OrtSession | null = null;
@@ -2285,6 +2286,7 @@ export class AsrEngine {
     }
 
     if (this.model.pipeline === 'cactus') return Boolean(this.cactus);
+    if (this.model.pipeline === 'cohere-nano') return Boolean(this.nano);
     if (this.model.pipeline === 'qwen3-asr-webgpu') return Boolean(this.qwenWebGpu);
 
     if (!this.ort) return false;
@@ -2408,6 +2410,7 @@ export class AsrEngine {
       return this.transcribeQwen(samples, options);
     }
 
+    if (this.nano) return this.nano.transcribe(samples, options);
     if (this.qwenWebGpu) return this.qwenWebGpu.transcribe(samples, options);
 
     if (this.model.pipeline === 'fluid-mini-tdt') {
@@ -3745,8 +3748,8 @@ export class AsrEngine {
         return;
       }
 
-      if (this.model.pipeline === 'qwen3-asr-webgpu') {
-        await this.loadQwenWebGpuSessions(ort, blobs, specs, signal);
+      if (this.model.pipeline === 'qwen3-asr-webgpu' || this.model.pipeline === 'cohere-nano') {
+        await this.loadExternalAsrSessions(ort, blobs, specs, signal);
         this.emit({ phase: 'ready', message: 'Model ready.' });
         return;
       }
@@ -4132,13 +4135,13 @@ export class AsrEngine {
     });
   }
 
-  private async loadQwenWebGpuSessions(
+  private async loadExternalAsrSessions(
     ort: OrtModule,
     blobs: Map<ModelFileRole, ModelData>,
     specs: ResolvedModelFile[],
     signal?: AbortSignal,
   ): Promise<void> {
-    const { QwenWebGpu, qwenWebGpuOutputLocations } = await import('./qwen-webgpu');
+    const nano = this.model.pipeline === 'cohere-nano';
     const requireFile = (role: ModelFileRole): ModelData => {
       const data = blobs.get(role);
       if (data) return data;
@@ -4159,22 +4162,36 @@ export class AsrEngine {
       assertActive();
       const spec = specs.find((file) => file.role === dataRole);
       this.emit({ phase: 'session', message: `Loading ${spec?.name ?? graphRole}…` });
-      const { session } = await createSession({
+      const { session, backend } = await createSession({
         ort,
         graph: await modelDataToArrayBuffer(requireFile(graphRole)),
         data: requireFile(dataRole),
         dataName: spec?.name.split('/').at(-1),
         label: this.model.name,
-        preferWebGPU: true,
-        webgpuOnly: true,
+        preferWebGPU: this.useWebGPU,
+        webgpuOnly: !nano,
         preferredOutputLocation,
         onWarning: (message) => this.recordWarning(message),
       });
+      if (graphRole === 'encoderGraph' || backend === 'wasm') this.backend = backend;
       blobs.delete(graphRole);
       blobs.delete(dataRole);
       return session;
     };
 
+    if (nano) {
+      const { CohereNano } = await import('./cohere-nano');
+      this.encoder = await open('encoderGraph', 'encoderData');
+      this.decoder = await open('decoderGraph', 'decoderData');
+      const features = await modelDataToText(requireFile('preprocessor'));
+      const tokenizer = await modelDataToText(requireFile('tokenizer'));
+      const config = await modelDataToText(requireFile('tokenizerConfig'));
+      assertActive();
+      this.nano = new CohereNano(ort, this.encoder, this.decoder, features, tokenizer, config, this.language, this.clean);
+      return;
+    }
+
+    const { QwenWebGpu, qwenWebGpuOutputLocations } = await import('./qwen-webgpu');
     const vocab = await modelDataToText(requireFile('tokenizerVocab'));
     const merges = await modelDataToText(requireFile('tokenizerMerges'));
     const config = await modelDataToText(requireFile('tokenizerConfig'));
@@ -4571,6 +4588,7 @@ export class AsrEngine {
     this.encoder = null;
     this.decoder = null;
     this.embedding = null;
+    this.nano = null;
     this.qwenWebGpu = null;
     this.frontend = null;
     this.joint = null;

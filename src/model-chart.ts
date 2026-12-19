@@ -33,10 +33,14 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
   const data = RELEASE_BENCHMARKS[key];
   const rows = data.rows.map(row => {
     const model = RESEARCH_MODELS.find(entry => entry.id === row.id);
-    if (row.id && row.id !== 'ocr-vl' && !model) throw new Error('Missing research model: ' + row.id);
+    const local = SUPPORTED_MODELS.find(entry => entry.id === row.id);
+    if (row.id && row.id !== 'ocr-vl' && !model && !local) throw new Error('Missing research model: ' + row.id);
     const heading = `<span>#${row.rank}</span><strong>${row.name}</strong><b>${row.score}</b>`;
     if (!row.id) return `<div class="map-ranking">${heading}</div>`;
-    const details = model ? `
+    const details = local ? `
+      <div><p>${local.description}</p><p>${local.family} · ${local.languages} · ${local.license}</p>
+      <p>Publisher score for the original model. The browser runs Q4.</p></div>
+      <button type="button" class="btn-secondary" data-use="${local.id}">Select model →</button>` : model ? `
       <div><p>${model.reason}</p><p>${model.tags.join(' · ')} · ${model.license}</p>
       <a href="${model.url}" target="_blank" rel="noreferrer">Model details ↗</a></div>
       <span>External model</span>` : `
@@ -150,7 +154,12 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
 
     function group(publisher: boolean) {
-      const rows = points.filter(point => (point.source === 'publisher') === publisher);
+      const rows = points.filter(point => {
+        if (speech && includeExternal && RELEASE_BENCHMARKS.asr.rows.some(row => row.id && row.id === appId(point))) {
+          return false;
+        }
+        return (point.source === 'publisher') === publisher;
+      });
       if (!rows.length) return '';
       if (!publisher || order !== 'error') rows.sort((a, b) => value(a) - value(b));
       return `<section class="map-group">

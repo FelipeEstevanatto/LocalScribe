@@ -69,6 +69,8 @@ bun run typecheck
 - [Performance runbook](bench/PERF-RUNBOOK.md)
 - [Media engine plan](docs/media-engine-plan.md)
 - [Model radar](docs/model-radar-2026-11.md)
+- [Cohere Nano browser results and model candidates](docs/model-radar-2026-12.md)
+- [Similar software and transcript review ideas](docs/similar-software.md)
 - [Browser video editors](docs/browser-video-editors-2026-11.md)
 - [Quick tools verification](docs/quick-tools-verification.md)
 - [Third-party notices](NOTICE)

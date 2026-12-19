@@ -18,6 +18,7 @@ import {
 } from './cactus';
 
 export type ModelId =
+  | 'cohere-transcribe-2-nano'
   | 'fluid-mini'
   | 'moonshine-tiny'
   | 'moonshine-base'
@@ -37,6 +38,7 @@ export type ModelId =
   | 'whistle';
 
 export type ModelPipeline =
+  | 'cohere-nano'
   | 'fused-tdt'
   | 'projected-tdt'
   | 'fluid-mini-tdt'
@@ -615,6 +617,22 @@ const tinyEnglishHybridFiles = tinyEnglishFull.files(false).map((file) =>
     : file,
 );
 
+export const NANO_LANGUAGES: Record<string, string> = {
+  Arabic: 'ar', German: 'de', Greek: 'el', English: 'en', Spanish: 'es', French: 'fr',
+  Italian: 'it', Japanese: 'ja', Korean: 'ko', Dutch: 'nl', Polish: 'pl', Portuguese: 'pt',
+  Vietnamese: 'vi', Chinese: 'zh',
+};
+
+const NANO_FILES: ModelFileSeed[] = [
+  { role: 'encoderGraph', name: 'onnx/encoder_model_q4.onnx', size: 963_817 },
+  { role: 'encoderData', name: 'onnx/encoder_model_q4.onnx_data', size: 423_022_036 },
+  { role: 'decoderGraph', name: 'onnx/decoder_model_merged_q4.onnx', size: 231_730 },
+  { role: 'decoderData', name: 'onnx/decoder_model_merged_q4.onnx_data', size: 119_590_912 },
+  { role: 'tokenizer', name: 'tokenizer.json', size: 1_816_684 },
+  { role: 'tokenizerConfig', name: 'tokenizer_config.json', size: 4_238 },
+  { role: 'preprocessor', name: 'preprocessor_config.json', size: 393 },
+];
+
 export const SUPPORTED_MODELS: SupportedModel[] = [
   {
     id: 'fluid-mini',
@@ -946,6 +964,35 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     ],
   },
   {
+    id: 'cohere-transcribe-2-nano',
+    name: 'Cohere Transcribe 2.0 Nano',
+    family: 'Cohere Transcribe 2 · 450M',
+    pipeline: 'cohere-nano',
+    repo: 'onnx-community/cohere-transcribe-2.0-nano-ONNX',
+    revision: '772ddbc4c50b683b944afd58dc48e1bbc9040797',
+    description: 'Detects the language or follows your selection. Keep hesitations for interviews or enable Clean mode for dictation. Segment timestamps only.',
+    languages: '14 languages',
+    languagesDetail: Object.keys(NANO_LANGUAGES),
+    languageOptions: Object.keys(NANO_LANGUAGES),
+    languageCount: 14,
+    wer: '5.22% English WER across 7 datasets (Cohere, original model)',
+    release: '2026-12-07',
+    license: 'Apache 2.0',
+    licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+    cleanMode: true,
+    timestamps: 'segment',
+    bestFor: 'Multilingual dictation and interviews',
+    chunkSeconds: 30,
+    defaultVariant: 'q4',
+    variants: [{
+      id: 'q4',
+      label: '4-bit · 546 MB',
+      approxBytes: NANO_FILES.reduce((sum, file) => sum + file.size, 0),
+      note: 'Experimental browser support. Runs on WebGPU or CPU.',
+      files: () => NANO_FILES,
+    }],
+  },
+  {
     id: 'qwen3-asr-0.6b',
     name: 'Qwen3-ASR 0.6B',
     family: 'Qwen3-ASR · 0.6B · KV-cache decoder',
@@ -1103,15 +1150,6 @@ export const RESEARCH_MODELS: ResearchModel[] = [
     url: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0',
     license: 'Apache 2.0',
     tags: ['2B', '14 languages', 'Word timestamps'],
-  },
-  {
-    id: 'cohere-transcribe-2-nano',
-    name: 'Cohere Transcribe 2.0 Nano',
-    status: 'research',
-    reason: 'A smaller option for limited memory. Keeps language detection, word timestamps and both transcript styles. The ONNX export has not been validated in this browser runtime.',
-    url: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano',
-    license: 'Apache 2.0',
-    tags: ['450M', '14 languages', 'Word timestamps'],
   },
   {
     id: 'fish-realtime1-mini',
