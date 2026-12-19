@@ -2483,24 +2483,38 @@
 
       <!-- ───────────────────────── Documents & privacy ───────────────────────── -->
       <div id="view-documents" class="hidden doc-studio">
-        <div class="doc-tabs" role="tablist" aria-label="Document tools">
-          <button id="doc-tab-metadata" type="button" class="doc-tab" data-doc-tab="metadata" role="tab" aria-selected="true" aria-controls="doc-panel-metadata">Inspect metadata</button>
-          <button id="doc-tab-ocr" type="button" class="doc-tab" data-doc-tab="ocr" role="tab" aria-selected="false" aria-controls="doc-panel-ocr" tabindex="-1">OCR &amp; redaction</button>
-          <button id="doc-tab-privacy" type="button" class="doc-tab" data-doc-tab="privacy" role="tab" aria-selected="false" aria-controls="doc-panel-privacy" tabindex="-1">Batch privacy</button>
+        <div class="doc-nav">
+          <div class="doc-tabs" role="tablist" aria-label="Document tools">
+            <button id="doc-tab-metadata" type="button" class="doc-tab" data-doc-tab="metadata" role="tab" aria-selected="true" aria-controls="doc-panel-metadata"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4a6 6 0 1 0 0 12 6 6 0 1 0 0-12m5 11 6 6"/></svg>Inspect metadata</button>
+            <button id="doc-tab-ocr" type="button" class="doc-tab" data-doc-tab="ocr" role="tab" aria-selected="false" aria-controls="doc-panel-ocr" tabindex="-1"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9h8m-4 0v7"/></svg>OCR &amp; redaction</button>
+            <button id="doc-tab-privacy" type="button" class="doc-tab" data-doc-tab="privacy" role="tab" aria-selected="false" aria-controls="doc-panel-privacy" tabindex="-1"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6ZM9 12l2 2 4-4"/></svg>Batch privacy</button>
+          </div>
+          <button type="button" id="doc-browse" aria-expanded="true" aria-controls="doc-directory">
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><path d="M1 1h5v5H1zM10 1h5v5h-5zM1 10h5v5H1zM10 10h5v5h-5z"/></svg>
+            All tools
+          </button>
         </div>
+        <section id="doc-directory" class="card">
+          <input type="search" id="doc-find" class="select" aria-label="Search tools" placeholder="Search tools…" autocomplete="off" />
+          <div class="doc-catalog">
+            <div data-group="pdf"><h3>PDF</h3></div>
+            <div data-group="image"><h3>Images</h3></div>
+            <div data-group="documents"><h3>Documents</h3></div>
+            <div data-group="privacy"><h3>Batch privacy</h3></div>
+          </div>
+          <p id="doc-no-match" role="status" class="hidden">No matching tools</p>
+        </section>
 
         <section id="doc-panel-metadata" data-doc-panel="metadata" class="doc-panel" role="tabpanel" aria-labelledby="doc-tab-metadata">
           <div class="card doc-workbar" data-doc-drop="doc-metadata-input">
             <div class="doc-workbar-copy">
-              <p id="doc-metadata-name" class="doc-file-name">Inspect tags, file details, and embedded metadata.</p>
+              <p id="doc-task" class="hidden"></p>
+              <p id="doc-file-error" class="doc-status" data-tone="error" role="alert"></p>
+              <p id="doc-metadata-name" class="doc-file-name">Drop a file here</p>
               <p id="doc-metadata-status" class="doc-status" role="status"></p>
             </div>
             <input id="doc-metadata-input" type="file" hidden />
-            <button type="button" class="btn-primary" data-doc-pick="doc-metadata-input">Choose any file</button>
-          </div>
-          <div id="doc-metadata-empty" class="card doc-empty-state" data-doc-drop="doc-metadata-input">
-            <p class="doc-section-title">No file open</p>
-            <p class="doc-meta">Drop a file here to inspect its metadata.</p>
+            <button type="button" class="btn-primary" data-doc-pick="doc-metadata-input">Choose a file</button>
           </div>
           <section id="doc-metadata-workspace" class="card doc-metadata-results hidden" aria-label="Metadata results">
             <div class="doc-result-toolbar">
@@ -2519,7 +2533,7 @@
               <span class="sr-only">Search metadata</span>
               <input id="doc-metadata-filter" type="search" class="select" placeholder="Search metadata" autocomplete="off" />
             </label>
-            <details class="doc-file-tools">
+            <details id="doc-file-actions" class="doc-file-tools">
               <summary>File tools</summary>
               <button id="doc-metadata-recover" type="button" class="btn-ghost hidden">Recover thumbnail</button>
               <div id="doc-word-tools" class="doc-actions hidden">
@@ -2572,7 +2586,7 @@
             <input id="doc-input" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden />
             <button type="button" class="btn-primary" data-doc-pick="doc-input">Choose image or PDF</button>
           </div>
-          <div class="doc-layout">
+          <div id="doc-layout" class="doc-layout hidden">
             <div class="card doc-canvas-card">
               <div id="doc-preview-tools" class="doc-result-toolbar doc-preview-toolbar hidden">
                 <div class="doc-actions">
@@ -2592,10 +2606,6 @@
                   <button id="doc-download-pdf" type="button" class="btn-primary" disabled>Redacted PDF</button>
                   <button id="doc-download-png" type="button" class="btn-secondary" disabled>Page PNG</button>
                 </div>
-              </div>
-              <div id="doc-empty" class="doc-empty-state" data-doc-drop="doc-input">
-                <p class="doc-section-title">No document open</p>
-                <p class="doc-meta">Drop an image or PDF here.</p>
               </div>
               <div id="doc-preview-viewport" class="doc-preview-viewport hidden" data-doc-drop="doc-input">
                 <div class="doc-preview-surface"><canvas id="doc-canvas" width="900" height="640" aria-label="Document preview"></canvas></div>

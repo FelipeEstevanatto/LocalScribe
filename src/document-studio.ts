@@ -322,7 +322,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const openDocument = root.querySelector<HTMLButtonElement>('[data-doc-pick="doc-input"]')!;
   const meta = $('doc-meta');
   const status = $('doc-status');
-  const empty = $('doc-empty');
+  const layout = $('doc-layout');
   const pagesNav = $('doc-pages');
   const pageLabel = $('doc-page-label');
   const linesBox = $('doc-lines');
@@ -349,7 +349,13 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const metadataGroups = $('doc-metadata-groups');
   const metadataStatus = $('doc-metadata-status');
   const metadataWorkspace = $('doc-metadata-workspace');
-  const metadataEmpty = $('doc-metadata-empty');
+  const directory = $('doc-directory');
+  const browse = $('doc-browse');
+  const find = $<HTMLInputElement>('doc-find');
+  const task = $('doc-task');
+  const fileActions = $<HTMLDetailsElement>('doc-file-actions');
+  const pick = root.querySelector<HTMLButtonElement>('[data-doc-pick="doc-metadata-input"]')!;
+  let target: HTMLButtonElement | undefined;
   const metadataName = $('doc-metadata-name');
   const metadataFilterField = $('doc-metadata-filter-field');
   const metadataFilter = $<HTMLInputElement>('doc-metadata-filter');
@@ -383,6 +389,9 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   function selectTab(id: string | undefined): void {
     if (!tabs.some(tab => tab.dataset.docTab === id) || !id) return;
+    showDirectory(false);
+    target = undefined;
+    syncTask();
     options.onTool?.(id);
     for (const item of tabs) {
       const selected = item.dataset.docTab === id;
@@ -438,7 +447,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     textButton.disabled = !ready || !hasText;
     pagesNav.classList.toggle('hidden', pages.length < 2);
     pageLabel.textContent = `${index + 1} / ${Math.max(1, pages.length)}`;
-    empty.classList.toggle('hidden', hasPage);
+    layout.classList.toggle('hidden', !hasPage);
     viewport.classList.toggle('hidden', !hasPage);
     previewTools.classList.toggle('hidden', !hasPage);
     redactionTools.classList.toggle('hidden', !hasPage);
@@ -932,8 +941,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   function renderMetadata(): void {
     metadataGroups.replaceChildren();
     metadataPreview.replaceChildren();
-    metadataWorkspace.classList.toggle('hidden', !metadata);
-    metadataEmpty.classList.toggle('hidden', Boolean(metadata));
+    syncTask();
     if (!metadata) {
       metadataPreview.classList.add('hidden');
       metadataCopy.disabled = true;
@@ -1074,6 +1082,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   async function readMetadata(file: File): Promise<void> {
+    showDirectory(false);
     const request = ++metadataRequest;
     metadataSetStatus('Reading metadata locally…');
     if (metadata?.previewUrl) URL.revokeObjectURL(metadata.previewUrl);
@@ -1740,6 +1749,108 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     resetPrivacyOutput();
   }
 
+  function showDirectory(open: boolean): void {
+    directory.classList.toggle('hidden', !open);
+    browse.setAttribute('aria-expanded', String(open));
+    if (open) {
+      find.value = '';
+      filterTools();
+      find.focus();
+    }
+  }
+
+  function matchesTask(file: File): boolean {
+    if (!target) return true;
+    if (pdfTools.contains(target)) return isPdfFile(file);
+    if (imageTools.contains(target)) return isImageFile(file);
+    return /\.docx$/i.test(file.name);
+  }
+
+  function syncTask(): void {
+    const incompatible = Boolean(metadata && !matchesTask(metadata.file));
+    metadataWorkspace.classList.toggle('hidden', !metadata || incompatible);
+    metadataName.classList.toggle('hidden', incompatible);
+    metadataStatus.classList.toggle('hidden', incompatible);
+    $('doc-file-error').textContent = '';
+    task.classList.toggle('hidden', !target);
+    if (!target) {
+      metadataInput.accept = '';
+      return;
+    }
+    const image = imageTools.contains(target);
+    const pdf = pdfTools.contains(target);
+    const type = pdf ? 'PDF' : image ? 'Image' : 'DOCX';
+    metadataInput.accept = pdf ? 'application/pdf' : image ? 'image/*' : '.docx';
+    task.textContent = type + ' · ' + target.textContent;
+    if (metadata && !incompatible) {
+      fileActions.open = true;
+      target.classList.add('doc-target');
+    }
+  }
+
+  const groups = Array.from(directory.querySelectorAll<HTMLElement>('[data-group]'));
+  function addShortcut(group: string, label: HTMLElement, keywords: string, run: () => void): void {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label.textContent;
+    button.dataset.keywords = keywords + ' ' + label.textContent;
+    button.addEventListener('click', run);
+    groups.find(section => section.dataset.group === group)!.append(button);
+  }
+  for (const action of [pdfView, pdfPages, pdfLinks, pdfFlatten, pdfLock, pdfUnlock,
+    imageOptimize, imageRotate, imageFlip, imageInvert, wordView]) {
+    const group = pdfTools.contains(action) ? 'pdf' : imageTools.contains(action) ? 'image' : 'documents';
+    const keywords = action === pdfLock || action === pdfUnlock ? 'password' : action === wordView ? 'docx' : '';
+    addShortcut(group, action, group + ' ' + keywords, () => {
+      selectTab('metadata');
+      target = action;
+      syncTask();
+      (action.classList.contains('doc-target') ? action : pick).focus();
+    });
+  }
+  for (const link of imageTools.querySelectorAll('a')) {
+    addShortcut('image', link, 'image ' + link.dataset.routeTool, () => link.click());
+  }
+  for (const id of ['metadata', 'ocr']) {
+    addShortcut('documents', $('doc-tab-' + id), id === 'ocr' ? 'detect text redact draw box pdf scan image' : 'exif tags json', () => {
+      selectTab(id);
+      root.querySelector<HTMLButtonElement>('#doc-panel-' + id + ' [data-doc-pick]')?.focus();
+    });
+  }
+  for (const option of privacyAction.options) {
+    addShortcut('privacy', option, 'batch ' + (option.value === 'strip' ? 'remove exif' : ''), () => {
+      selectTab('privacy');
+      if (privacyBusy) return;
+      if (privacyAction.value !== option.value) {
+        privacyAction.value = option.value;
+        resetPrivacyOutput(false);
+      }
+      privacyAction.focus();
+    });
+  }
+  function filterTools(): void {
+    const words = find.value.trim().toLowerCase().split(/\s+/);
+    for (const group of groups) {
+      const heading = group.querySelector('h3')!.textContent;
+      for (const button of group.querySelectorAll('button')) {
+        const text = [heading, button.textContent, button.dataset.keywords].join(' ').toLowerCase();
+        button.hidden = !words.every(word => text.includes(word));
+      }
+      group.hidden = !group.querySelector('button:not([hidden])');
+    }
+    $('doc-no-match').classList.toggle('hidden', groups.some(group => !group.hidden));
+  }
+  browse.addEventListener('click', () => showDirectory(directory.classList.contains('hidden')));
+  find.addEventListener('input', filterTools);
+  directory.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      showDirectory(false);
+      browse.focus();
+    } else if (event.target === find && event.key === 'Enter') {
+      directory.querySelector<HTMLButtonElement>('button:not([hidden])')?.click();
+    }
+  });
+
   const fileInputs = new Map<string, HTMLInputElement>([input, metadataInput, privacyInput].map((fileInput) => [fileInput.id, fileInput]));
   function openPickedFiles(fileInput: HTMLInputElement, files: File[]): void {
     if (!files.length || fileInput.disabled) return;
@@ -1748,6 +1859,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     } else if (fileInput === metadataInput) {
       if (files.length > 1) {
         metadataSetStatus('Choose one file to inspect.', 'error');
+        return;
+      }
+      if (!matchesTask(files[0])) {
+        $('doc-file-error').textContent = pick.textContent + ' · ' + task.textContent;
         return;
       }
       void readMetadata(files[0]);
