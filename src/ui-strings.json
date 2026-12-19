@@ -1191,5 +1191,10 @@
   "Subtitles and Transcript",
   "Playback",
   "Split",
-  "Select a clip, title, or shape on the timeline to see its properties."
+  "Select a clip, title, or shape on the timeline to see its properties.",
+  "Encoding",
+  "Camera only",
+  "Your browser may ask for camera access.",
+  "Select what to share when you start recording",
+  "Enable audio in the share dialog if available."
 ]

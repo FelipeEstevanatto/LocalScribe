@@ -1191,5 +1191,10 @@
   "Sous-titres et transcription",
   "Lecture",
   "Scinder",
-  "Sélectionnez un clip, un titre ou une forme dans la timeline pour afficher ses propriétés."
+  "Sélectionnez un clip, un titre ou une forme dans la timeline pour afficher ses propriétés.",
+  "Encodage",
+  "Caméra seule",
+  "Le navigateur peut demander accès à la caméra.",
+  "Choisissez quoi partager au début de l’enregistrement",
+  "Activez le son dans la fenêtre de partage si possible."
 ]

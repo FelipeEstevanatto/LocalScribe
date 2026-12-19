@@ -165,7 +165,8 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     return element;
   };
 
-  const source = $<HTMLSelectElement>('rec-source');
+  const source = $<HTMLFieldSetElement>('rec-source');
+  const sourceMode = () => source.querySelector<HTMLInputElement>('input:checked')!.value;
   const quality = $<HTMLSelectElement>('rec-quality');
   const fps = $<HTMLSelectElement>('rec-fps');
   const formatField = $('rec-format-field');
@@ -422,12 +423,27 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     syncPreviewToggle();
   }
 
+  function updateSetup(): void {
+    const camera = sourceMode() === 'camera';
+    const overlay = $('rec-overlay');
+    overlay.classList.toggle('hidden', sourceMode() === 'screen');
+    $('rec-window').classList.toggle('hidden', camera);
+    const rect = camera ? { x: 0, y: 0, width: 640, height: 360 } : webcamRect(640, 360);
+    for (const [key, value] of Object.entries(rect)) overlay.setAttribute(key, String(value));
+    $('rec-instruction').textContent = camera ? 'Camera only' : 'Select what to share when you start recording';
+    hint.textContent = camera
+      ? 'Your browser may ask for camera access.'
+      : system.checked ? 'Enable audio in the share dialog if available.' : '';
+    $('rec-codec').textContent = [formatSelect.selectedOptions[0]?.textContent,
+      formatBitrate(selectedVideoBitrate())].filter(Boolean).join(' · ');
+  }
+
   function updateButtons(): void {
     const state = recorder?.state;
     const active = state === 'recording' || state === 'paused';
     const locked = busy || active;
-    const camera = source.value === 'camera';
-    const webcamOverlay = source.value === 'screen-webcam';
+    const camera = sourceMode() === 'camera';
+    const webcamOverlay = sourceMode() === 'screen-webcam';
 
     start.disabled = locked || !recordingSupported;
     start.classList.toggle('hidden', active);
@@ -445,9 +461,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     systemRow.classList.toggle('hidden', camera);
     camOptions.classList.toggle('hidden', !webcamOverlay);
 
-    hint.textContent = camera
-      ? 'The camera may lower resolution or frame rate.'
-      : 'System audio and recording quality depend on your browser and device.';
+    updateSetup();
     const sourceSize = quality.querySelector<HTMLOptionElement>('option[value="0"]');
     if (sourceSize) sourceSize.textContent = camera ? 'Camera default' : 'Source size';
 
@@ -682,7 +696,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
       if (!format) throw new Error('This browser cannot record video with MediaRecorder.');
       const mime = format.mime;
       const targetFps = recorderFps(fps.value);
-      const mode = source.value as 'screen' | 'screen-webcam' | 'camera';
+      const mode = sourceMode() as 'screen' | 'screen-webcam' | 'camera';
       const targetResolution = recorderResolution(quality.value);
       // For a screen share, cap the capture size so selecting 4K cannot
       // upscale a smaller display. Cameras use `ideal` and pick a supported
@@ -954,6 +968,9 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
   }
 
   source.addEventListener('change', updateButtons);
+  for (const field of [camPosition, camSize, system, quality, fps, bitrate, formatSelect]) {
+    field.addEventListener('change', updateSetup);
+  }
   start.addEventListener('click', () => void begin());
   pause.addEventListener('click', () => {
     if (!recorder) return;

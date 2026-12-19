@@ -57,7 +57,7 @@ for (const testCase of CASES) {
   try {
     await page.goto(`${BASE}/?ui=en#/record`, { waitUntil: 'load' });
     await page.waitForSelector('#rec-start');
-    await page.selectOption('#rec-source', testCase.source);
+    await page.locator(`#rec-source input[value="${testCase.source}"]`).check();
     await page.selectOption('#rec-quality', testCase.quality);
     await page.selectOption('#rec-fps', testCase.fps);
     if (await page.locator('#rec-countdown').isChecked().catch(() => false)) await page.uncheck('#rec-countdown');
