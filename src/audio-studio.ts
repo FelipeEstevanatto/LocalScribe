@@ -1,3 +1,4 @@
+import './audio-studio.css';
 /**
  * Audio studio: a single-track editor with focused tools (vocal remover,
  * pitch and tempo, cutter, effects, joiner, key and BPM finder, recorder and
@@ -69,7 +70,6 @@ interface StudioOptions {
   onTool?(id: string): void;
   trackJob?: (label: string) => JobHandle;
   transcribe?: (file: File, signal: AbortSignal, onProgress: (fraction: number, message: string) => void) => Promise<LyricLine[]>;
-  modelName?: () => string;
   getSample: () => Promise<File>;
   getTranscribeFile: () => File | null;
   sendToTranscribe: (file: File) => Promise<void>;
@@ -549,8 +549,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     name = sourceName;
     clearStems();
     clearMarkersAndLyrics();
-    resetPitch();
-    resetEffects();
+    if (current()) {
+      resetPitch();
+      resetEffects();
+    }
     pushVersion({ blob, audio, label }, true);
   }
 
@@ -584,15 +586,16 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   function update(): void {
     const busy = operation !== null || recording !== null;
     const version = current();
-    const needsTrack = TABS[tab].needsTrack;
+    const needsTrack = TABS[tab].needsTrack || tab === 'record' || tab === 'keybpm';
     drop.classList.toggle('hidden', !needsTrack || !!version);
     dropTitle.textContent = TABS[tab].title;
     dropDesc.textContent = TABS[tab].description;
     trackBox.classList.toggle('hidden', !version);
-    exportBox.classList.toggle('hidden', !version);
+    exportBox.classList.toggle('hidden', !version || tab === 'batch');
+    if (tab === 'lyrics') describeLyricSource();
     for (const panel of panels) {
       const panelTab = panel.dataset.studioPanel as Tab;
-      panel.classList.toggle('hidden', panelTab !== tab || (TABS[panelTab].needsTrack && !version));
+      panel.classList.toggle('hidden', panelTab !== tab);
     }
     useTranscribe.classList.toggle('hidden', !options.getTranscribeFile());
     for (const element of [input, sample, useTranscribe, joinInput, analyzeFiles]) element.disabled = busy;
@@ -609,6 +612,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     for (const button of [downloadButton, toTranscribe, toTts]) button.disabled = busy || !version;
 
     separate.disabled = busy || !version;
+    for (const control of [...stemModeButtons, modelVariant, passes, batchOp, format, batchInput]) control.disabled = busy;
+    selStart.disabled = selEnd.disabled = selAll.disabled = !version;
+    const detectButton = keyLine.querySelector<HTMLButtonElement>('[data-studio-detect]');
+    if (detectButton) detectButton.disabled = busy || !version;
     mixDownload.disabled = mixOpen.disabled = stemsZip.disabled = busy || !mixer.stems.length;
     effectsPreview.disabled = busy || !version;
     lyricsRun.disabled = busy || !version;
@@ -650,7 +657,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     wave.setSelectable(next === 'cutter');
     if (next !== 'cutter') player.range = null;
     if (next !== 'remover' && next !== 'lyrics' && mixer.playing) mixer.pause();
-    if (next === 'lyrics') describeLyricSource();
+    showToolSettings();
     try { localStorage.setItem(TAB_KEY, next); } catch { /* storage unavailable */ }
     update();
   }
@@ -750,7 +757,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     root.classList.remove('studio-dragging');
     if (operation || recording) return;
     const files = Array.from(event.dataTransfer.files);
-    if (tab === 'joiner') void addJoinFiles(files);
+    if (tab === 'batch') addBatchFiles(files);
+    else if (tab === 'joiner') void addJoinFiles(files);
     else if (tab === 'keybpm' && files.length > 1) void analyzeMany(files);
     else void open(async () => files[0]);
   });
@@ -841,11 +849,40 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     return ((stemMode === 'stems6' ? '6s-' : '') + modelVariant.value) as MusicModelVariant;
   }
 
+  function showToolSettings(): void {
+    const batch = tab === 'batch';
+    const batchSettings = $('batch-settings');
+    const separation = batch && ['vocals', 'instrumental'].includes(batchOp.value);
+    if (batch) $('batch-format').append($('format-field'));
+    else exportBox.prepend($('format-field'));
+    $('separation-slot').append($('separation-settings'));
+    batchSettings.replaceChildren();
+    if (separation) batchSettings.append($('separation-settings'));
+    if (batch && (batchOp.value === 'pitch' || batchOp.value === 'effects')) {
+      const target = batchOp.value;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-ghost';
+      button.textContent = TABS[target].title + ' →';
+      button.onclick = () => selectTab(target, true);
+      batchSettings.append(button);
+    }
+    describeSeparation();
+  }
+  batchOp.addEventListener('change', showToolSettings);
+
   function describeSeparation(): void {
-    const spec = MUSIC_MODEL_VARIANTS[separationVariant()];
-    const megabytes = Math.round(spec.bytes / 1_000_000);
-    const runs = Number(passes.value);
-    separateSize.textContent = `${megabytes} MB download on first use.${runs > 1 ? ` ${runs} passes take ${runs}× longer.` : ''}`;
+    const six = tab !== 'batch' && stemMode === 'stems6';
+    const spec = MUSIC_MODEL_VARIANTS[tab === 'batch' ? modelVariant.value as MusicModelVariant : separationVariant()];
+    $('model-name').textContent = six ? 'HTDemucs 6s' : 'HTDemucs';
+    separateSize.textContent = Math.round(spec.bytes / 1_000_000) + ' MB';
+    const names = stemMode === 'vocals' ? ['Vocals', 'Instrumental'] : spec.stems;
+    $('outputs').replaceChildren(...names.map(name => {
+      const chip = document.createElement('span');
+      chip.style.setProperty('--stem-color', STEM_COLORS[name]);
+      chip.textContent = name;
+      return chip;
+    }));
   }
   modelVariant.addEventListener('change', describeSeparation);
   passes.addEventListener('change', describeSeparation);
@@ -1781,8 +1818,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
 
   function describeLyricSource(): void {
     const source = lyricSource();
-    const model = options.modelName?.();
-    lyricsSource.textContent = source ? `${source.label}${model ? ` Model: ${model}.` : ''}` : '';
+    lyricsSource.textContent = source?.label ?? '';
   }
 
   function renderLyrics(): void {
@@ -1971,7 +2007,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const audio = await inspectEditorAudio(wav, signal);
     let rendered: Blob;
     if (separation) {
-      const result = await runMusicTool({ task: 'vocals', variant: modelVariant.value as MusicModelVariant, blob: wav, audio, passes: 1 }, signal, (update) => {
+      const result = await runMusicTool({ task: 'vocals', variant: modelVariant.value as MusicModelVariant, blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
         if (update.stage === 'separate' && update.fraction !== undefined) report(0.15 + 0.7 * update.fraction);
         else if (update.stage === 'download' && update.total) progress.bytes('Downloading the separation model', update.loaded ?? 0, update.total, 'First use only');
       });
@@ -1989,11 +2025,13 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     return sharedMedia().encode(rendered, selected, step(0.85, 0.15));
   }
 
-  batchInput.addEventListener('change', () => {
-    const files = Array.from(batchInput.files ?? []);
-    batchInput.value = '';
+  function addBatchFiles(files: File[]): void {
     for (const file of files) batchItems.push({ file, status: 'Waiting', fraction: 0, result: null, name: file.name });
     renderBatch();
+  }
+  batchInput.addEventListener('change', () => {
+    addBatchFiles(Array.from(batchInput.files ?? []));
+    batchInput.value = '';
   });
   batchClear.addEventListener('click', () => {
     batchItems = [];
@@ -2056,7 +2094,6 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   tabsReady = true;
   updateEffects();
   updatePitchLabels();
-  describeSeparation();
   renderMarkers();
 
   return {
@@ -2081,8 +2118,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     },
     batchFiles(files: File[]): void {
       selectTab('batch');
-      for (const file of files) batchItems.push({ file, status: 'Waiting', fraction: 0, result: null, name: file.name });
-      renderBatch();
+      addBatchFiles(files);
     },
     selectTool(tool: string): void {
       if (tool in TABS) selectTab(tool as Tab);

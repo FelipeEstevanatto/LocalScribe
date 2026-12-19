@@ -167,6 +167,7 @@ const els = {
   sessionStatusDot: byId<HTMLSpanElement>('session-status-dot'),
   sessionStatus: byId<HTMLSpanElement>('session-status'),
   sessionModelSelect: byId<HTMLSelectElement>('session-model-select'),
+  lyricsModelSelect: byId<HTMLSelectElement>('studio-lyrics-model'),
   sessionVariantSelect: byId<HTMLSelectElement>('session-variant-select'),
   sessionProgress: byId<HTMLDivElement>('session-progress'),
   sessionProgressLabel: byId<HTMLSpanElement>('session-progress-label'),
@@ -638,7 +639,6 @@ function loadAudioEditor(): Promise<AudioStudio> {
       onTool: id => setPage('audio', id),
       trackJob: (label) => startJob(label, 'audio'),
       transcribe: transcribeLyrics,
-      modelName: () => currentModel().name,
       getSample: getSampleFile,
       getTranscribeFile: () => state.file,
       download: saveBlob,
@@ -1985,16 +1985,18 @@ function bindEvents(): void {
     handleModelSettingsChange();
   });
 
-  els.sessionModelSelect.addEventListener('change', () => {
-    if (state.busy !== 'idle') {
-      els.sessionModelSelect.value = state.modelId;
-      return;
-    }
-    state.modelId = els.sessionModelSelect.value as ModelId;
-    state.variantId = getModel(state.modelId).defaultVariant;
-    renderModelPicker();
-    handleModelSettingsChange();
-  });
+  for (const select of [els.sessionModelSelect, els.lyricsModelSelect]) {
+    select.addEventListener('change', () => {
+      if (state.busy !== 'idle') {
+        select.value = state.modelId;
+        return;
+      }
+      state.modelId = select.value as ModelId;
+      state.variantId = getModel(state.modelId).defaultVariant;
+      renderModelPicker();
+      handleModelSettingsChange();
+    });
+  }
 
   for (const select of [els.variantSelect, els.sessionVariantSelect]) {
     select.addEventListener('change', () => {
@@ -3171,6 +3173,7 @@ function renderSession(): void {
 
   els.sessionModel.textContent = model.name;
   els.sessionModelSelect.value = model.id;
+  els.lyricsModelSelect.value = model.id;
   els.sessionDetail.textContent = `${variant.label} · ${model.bestFor}`;
   setBadge(els.sessionFit, fit.label, fit.tone);
   els.sessionFit.title = fit.detail;
@@ -5721,6 +5724,7 @@ function populateModelOptions(): void {
   }
 
   els.modelSelect.value = state.modelId;
+  els.lyricsModelSelect.replaceChildren(...Array.from(els.modelSelect.options, option => option.cloneNode(true)));
   els.sessionModelSelect.value = state.modelId;
 }
 
@@ -6499,7 +6503,7 @@ function setBusy(next: BusyState): void {
   els.sessionPreload.disabled =
     !idle ||
     modelNeedsWebGpu(currentModel(), state.webgpu);
-  els.sessionModelSelect.disabled = !idle;
+  els.sessionModelSelect.disabled = els.lyricsModelSelect.disabled = !idle;
   els.sessionCancel.classList.toggle('hidden', next !== 'loading');
   if (next !== 'loading') {
     els.sessionCancel.disabled = false;
