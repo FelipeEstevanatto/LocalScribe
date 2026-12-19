@@ -84,6 +84,7 @@ export function pagePath(entry: AppPage, root: string, search: string, keepSpeec
   if (entry.view !== 'transcribe' || !keepSpeechLink) {
     for (const key of ['model', 'variant', 'lang', 'clean', 'cpu', 'preset']) params.delete(key);
   }
+  if (params.get('ui') === 'en') params.delete('ui');
   params.delete('tab');
   params.delete('sample');
   return root + (entry.slug ? entry.slug + '/' : '') + (params.size ? '?' + params : '');

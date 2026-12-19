@@ -24,7 +24,8 @@ export function preferredQuickLanguage(): QuickLanguage {
 
 function localizedUrl(language: QuickLanguage): URL {
   const url = new URL(location.href);
-  url.searchParams.set('ui', language);
+  if (language === 'en') url.searchParams.delete('ui');
+  else url.searchParams.set('ui', language);
   return url;
 }
 
@@ -96,7 +97,8 @@ export function setupAppLocale(): void {
       } else {
         // Keep the current view and remember the choice in its URL.
         const target = new URL(location.href);
-        target.searchParams.set('ui', language);
+        if (language === 'en') target.searchParams.delete('ui');
+        else target.searchParams.set('ui', language);
         history.replaceState(history.state, '', target);
       }
       void setAppLanguage(language).then(() => {

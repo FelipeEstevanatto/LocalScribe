@@ -1485,11 +1485,10 @@ function navigate(
   }
   if (view === 'history') void refreshHistory();
   if (view === 'models') {
-    renderModelComparison();
-    renderResearchModels();
+    showModelPanel('models');
     renderModelCards();
     void refreshCacheStatus();
-    renderModelsStorage();
+    scrollToSelectedModel();
   }
   if (view === 'settings') {
     void refreshStorageStatus();
@@ -1892,6 +1891,7 @@ function bindEvents(): void {
   });
 
   els.modelComparison.addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).closest('details')) return;
     if (state.busy !== 'idle') return;
     const row = (event.target as HTMLElement).closest<HTMLElement>(
       '[data-model-id]',
@@ -1908,9 +1908,13 @@ function bindEvents(): void {
   });
 
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-model-section]')) {
-    button.addEventListener('click', () => revealModelSection(button.dataset.modelSection ?? ''));
+    button.addEventListener('click', () => showModelPanel(button.dataset.modelSection!));
   }
 
+  byId<HTMLSelectElement>('model-sort').addEventListener('change', () => {
+    renderModelCards();
+    els.modelPicker.scrollTop = 0;
+  });
   els.modelSearch.addEventListener('input', renderModelCards);
   els.modelSearch.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
@@ -5598,14 +5602,38 @@ function currentModel(): SupportedModel {
   return getModel(state.modelId);
 }
 
+function scrollToSelectedModel(): void {
+  const selected = els.modelPicker.querySelector<HTMLElement>('[aria-checked="true"]');
+  if (!selected) return;
+  const top = selected.getBoundingClientRect().top - els.modelPicker.getBoundingClientRect().top;
+  if (top < 0 || top + selected.offsetHeight > els.modelPicker.clientHeight) {
+    els.modelPicker.scrollTop += top - (els.modelPicker.clientHeight - selected.offsetHeight) / 2;
+  }
+}
+
+function showModelPanel(id: string): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-model-section]')) {
+    const active = button.dataset.modelSection === id;
+    button.setAttribute('aria-pressed', String(active));
+    byId<HTMLElement>(button.dataset.modelSection!).hidden = !active;
+  }
+  if (id === 'engine-storage') renderModelsStorage();
+  if (id === 'att-extra') {
+    renderModelComparison();
+    renderResearchModels();
+  }
+}
+
 function revealModelSection(id: string): void {
+  if (id === 'model-inspector') showModelPanel('models');
   const section = document.getElementById(id);
   if (id === 'model-inspector' && els.modelSearch.value) {
     els.modelSearch.value = '';
     renderModelCards();
   }
+  scrollToSelectedModel();
   section?.focus({ preventScroll: true });
-  section?.scrollIntoView({ block: 'start' });
+  section?.scrollIntoView({ block: 'nearest' });
 }
 
 function currentVariant(): ModelVariant {
@@ -5719,7 +5747,7 @@ function renderModelPicker(): void {
   }
 
   renderModelDetails();
-  if (currentView === 'models') renderModelComparison();
+  if (currentView === 'models' && !els.attExtra.hidden) renderModelComparison();
   renderModelCards();
   renderPresets();
   renderSession();
@@ -5736,7 +5764,6 @@ function renderModelDetails(): void {
     <div class="model-details-header">
       <div class="min-w-0">
         <h3 id="selected-model-heading" class="text-xl font-semibold tracking-tight text-white sm:text-2xl">${model.name}</h3>
-        <p class="mt-1 text-xs text-slate-400">${model.family}</p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <span class="text-sm font-medium text-indigo-200">${model.bestFor}</span>
           ${model.recommended ? '<span class="badge badge-good">Recommended</span>' : ''}
@@ -5749,11 +5776,14 @@ function renderModelDetails(): void {
         rel="noreferrer"
       >Model card ↗</a>
     </div>
-    <p class="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">${model.description}</p>
     <div class="mt-3 flex flex-wrap items-center gap-2" role="status">
       <span id="model-status-badge" class="badge badge-muted">Checking…</span>
       <span id="model-status-detail" class="text-xs leading-relaxed text-slate-400">Checking Cache Storage…</span>
     </div>
+  `;
+  byId<HTMLElement>('model-notes').innerHTML = `
+    <p>${model.description}</p>
+    <p>${model.family} · ${formatRelease(model.release)} · <a href="${model.licenseUrl}" target="_blank" rel="noreferrer">${model.license}</a></p>
   `;
   els.modelSpecifications.innerHTML = `
     <dl class="model-facts">
@@ -5766,7 +5796,7 @@ function renderModelDetails(): void {
         <dd>${languageCountLabel(model)}</dd>
       </div>
       <div>
-        <dt class="field-label">Accuracy</dt>
+        <dt class="field-label">Error rate</dt>
         <dd>${model.wer}</dd>
       </div>
       <div>
@@ -5777,10 +5807,6 @@ function renderModelDetails(): void {
         </dd>
       </div>
     </dl>
-    <div class="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-xs text-slate-400">
-      <span>Released ${formatRelease(model.release)}</span>
-      <a class="underline decoration-white/20 underline-offset-2 hover:text-white" href="${model.licenseUrl}" target="_blank" rel="noreferrer">${model.license}</a>
-    </div>
     ${model.languageCount > 1 ? `
       <details class="mt-3 text-xs leading-relaxed text-slate-300" ${languagesOpen ? 'open' : ''}>
         <summary class="cursor-pointer font-medium text-indigo-200">Supported languages</summary>
@@ -5799,7 +5825,12 @@ function renderModelCards(): void {
     const languages = [...model.languagesDetail, ...(model.dialects ?? [])];
     const searchable = normalize([model.name, model.family, model.bestFor, ...languages, ...languages.map(translateUi)].join(' '));
     return query.split(/\s+/).every((term) => searchable.includes(term));
-  }) : SUPPORTED_MODELS;
+  }) : [...SUPPORTED_MODELS];
+  const order = byId<HTMLSelectElement>('model-sort').value;
+  if (order === 'size') visible.sort((a, b) => modelCardVariant(a).approxBytes - modelCardVariant(b).approxBytes);
+  if (order === 'name') visible.sort((a, b) => a.name.localeCompare(b.name));
+  if (order === 'languages') visible.sort((a, b) => b.languageCount - a.languageCount);
+  byId<HTMLElement>('model-count').textContent = String(visible.length);
   const focused = document.activeElement instanceof HTMLButtonElement && els.modelPicker.contains(document.activeElement)
     ? document.activeElement.dataset.modelId
     : undefined;
@@ -5819,8 +5850,8 @@ function renderModelCards(): void {
       state.engine?.modelId === model.id &&
       state.engine.variantId === variant.id;
     const blocked = modelNeedsWebGpu(model, state.webgpu);
-    let badge = 'Checking…';
-    let tone = 'badge-muted';
+    let badge = '';
+    let tone = '';
 
     if (loaded) {
       badge = 'Ready now';
@@ -5837,9 +5868,6 @@ function renderModelCards(): void {
     } else if (status && status.filesCached > 0) {
       badge = 'Partial';
       tone = 'badge-warn';
-    } else if (status) {
-      badge = 'Not cached';
-      tone = 'badge-muted';
     }
 
     return `
@@ -5856,7 +5884,7 @@ function renderModelCards(): void {
           <span class="model-option-name">${model.name}</span>
           <span class="model-option-summary">${languageCountLabel(model)} · ${formatBytes(variant.approxBytes)}</span>
         </span>
-        <span class="badge ${tone}">${badge}</span>
+        ${badge ? `<span class="badge ${tone}">${badge}</span>` : selected ? '<span class="model-check" aria-hidden="true">✓</span>' : ''}
       </button>
     `;
   }).join('');
@@ -5930,7 +5958,7 @@ function renderModelComparison(): void {
           <button type="button" class="text-left font-medium text-slate-200 hover:text-white hover:underline" aria-label="Select ${model.name}">${model.name}</button>
           ${model.recommended ? '<span class="ml-1.5 rounded bg-emerald-400/10 px-1 py-0.5 text-[8px] font-semibold uppercase tracking-wide text-emerald-300">Recommended</span>' : ''}
         </td>
-        <td class="max-w-[260px] px-3 py-2 text-slate-400" title="${languages}">${languages}</td>
+        <td class="max-w-[260px] px-3 py-2 text-slate-400"><details><summary>${languageCountLabel(model)}</summary>${languages}</details></td>
         <td class="whitespace-nowrap px-3 py-2 font-mono text-slate-300">${formatBytes(variant.approxBytes)}</td>
         <td class="px-3 py-2 text-slate-400">${model.wer}</td>
         <td class="whitespace-nowrap px-3 py-2 text-slate-400">${formatRelease(model.release)}</td>
@@ -5943,9 +5971,16 @@ function renderModelComparison(): void {
 
 function renderPerformanceChart(): void {
   void import('./model-chart').then(({ renderModelChart }) => {
-    if (currentView !== 'models') return;
+    if (currentView !== 'models' || els.attExtra.hidden) return;
     renderModelChart(els.modelChart, {
       selectedModelId: state.modelId,
+      selectedVoiceId: ttsModelId,
+      onSelectVoice: id => {
+        if (els.ttsModel.disabled) return;
+        navigate('tts');
+        els.ttsModel.value = id;
+        els.ttsModel.dispatchEvent(new Event('change'));
+      },
       onSelectModel: (modelId) => {
         if (state.busy !== 'idle') return;
         const model = getModel(modelId as ModelId);
@@ -6114,7 +6149,7 @@ async function refreshCacheStatus(): Promise<void> {
       setButtonLabel(els.preloadBtn, 'Resume download');
     } else {
       setTone(els.cacheStatus, 'Not cached', 'muted');
-      setButtonLabel(els.preloadBtn, 'Download & prepare model');
+      setButtonLabel(els.preloadBtn, 'Download model');
     }
 
     els.preloadBtn.disabled = state.busy !== 'idle' || blocked;
@@ -6277,7 +6312,7 @@ async function appendOtherCachedModels(speechListEmpty: boolean): Promise<void> 
 
 /** The storage summary, projects, and engines on the Models & storage page. */
 function renderModelsStorage(): void {
-  if (currentView !== 'models') return;
+  if (currentView !== 'models' || byId<HTMLElement>('engine-storage').hidden) return;
   void renderEngineStorage(
     { summary: byId<HTMLDivElement>('engine-storage-summary'), details: byId<HTMLDivElement>('engine-storage-list') },
     () => sharedFfmpeg().multithreaded,

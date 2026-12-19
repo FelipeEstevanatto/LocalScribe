@@ -535,6 +535,14 @@ export function appShell(html: string, entry: AppPage): string {
     .replace(/(<p id="app-summary">)[^<]*/, '$1' + escapeHtml(description));
 }
 
+function guidePath(locale: string, id?: string): string {
+  return 'tools/' + (locale === 'en' ? '' : locale + '/') + (id ? id + '/' : '');
+}
+
+function guideLink(locale: string, id: string): string {
+  return id + '/' + (locale === 'en' ? '' : '?ui=' + locale);
+}
+
 export function appDevPages(): Plugin {
   return {
     name: 'localscribe-app-pages',
@@ -542,6 +550,24 @@ export function appDevPages(): Plugin {
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
         const url = new URL(request.url || '/', 'http://localhost');
+        if (url.pathname.startsWith('/tools/en/')) {
+          const target = url.pathname.slice('/tools/en/'.length);
+          const guide = !target || QUICK_TOOLS.some(([id]) => target === id + '/');
+          _response.writeHead(302, { Location: (guide ? '/tools/' : '/') + target.replace(/^\/+/, '') + url.search });
+          _response.end();
+          return;
+        }
+        const guide = /^\/tools\/(?:(\w{2})\/)?(?:([\w-]+)\/)?$/.exec(url.pathname);
+        if (guide) {
+          const locale = guide[1] ?? 'en';
+          const tool = QUICK_TOOLS.find(([id]) => id === guide[2]);
+          if (QUICK_LANGUAGES.some(([code]) => code === locale) && (!guide[2] || tool)) {
+            useQuickTerms(QUICK_TERMS);
+            _response.setHeader('Content-Type', 'text/html; charset=utf-8');
+            _response.end(tool ? quickToolPage(locale, tool[0], tool[1], tool[2]) : toolsHubPage(locale));
+            return;
+          }
+        }
         if (pageAtPath(url.pathname)) request.url = '/index.html' + url.search;
         next();
       });
@@ -556,16 +582,16 @@ export function appDevPages(): Plugin {
 function toolsHubPage(locale: string): string {
   const t = (value: string) => escapeHtml(quickTranslate(locale, value));
   const copy = quickCopy(locale);
-  const slug = `tools/${locale}`;
+  const slug = guidePath(locale).slice(0, -1);
   const base = relativePrefix(slug);
   const url = `${SITE_URL}/${slug}/`;
   const languageTag = locale === 'zh' ? 'zh-Hans' : locale;
   const title = `${quickTranslate(locale, 'Quick tools')} | LocalScribe`;
   const description = `${quickTranslate(locale, 'Quick tools')}: ${quickTranslate(locale, 'Video tools')} / ${quickTranslate(locale, 'Image tools')}.`;
   const alternates = QUICK_LANGUAGES.map(([code]) =>
-    `<link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/tools/${code}/">`).join('\n');
+    `<link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/${guidePath(code)}">`).join('\n');
   const languages = QUICK_LANGUAGES.map(([code, name]) =>
-    `<a href="../${code}/" lang="${code === 'zh' ? 'zh-Hans' : code}" hreflang="${code === 'zh' ? 'zh-Hans' : code}"${code === locale ? ' aria-current="page"' : ''}>${escapeHtml(name)}</a>`).join('');
+    `<a href="${base}${guidePath(code)}" lang="${code === 'zh' ? 'zh-Hans' : code}" hreflang="${code === 'zh' ? 'zh-Hans' : code}"${code === locale ? ' aria-current="page"' : ''}>${escapeHtml(name)}</a>`).join('');
   const tools = QUICK_TOOLS.map(([id, name, toolDescription]) => `
     <a class="card card-link" href="./${id}/">
       <span class="related-nav">${isImageTool(id) ? t('Image tools') : t('Video tools')}</span>
@@ -586,7 +612,7 @@ function toolsHubPage(locale: string): string {
           '@type': 'ListItem',
           position: index + 1,
           name: quickTranslate(locale, name),
-          url: `${SITE_URL}/tools/${locale}/${id}/`,
+          url: `${SITE_URL}/${guidePath(locale, id)}`,
         })),
       },
     },
@@ -609,7 +635,7 @@ function toolsHubPage(locale: string): string {
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="${url}">
-<link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/en/">
+<link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/">
 ${alternates}
 ${socialMeta({
   title,
@@ -636,7 +662,7 @@ ${structuredData(jsonLd)}
     <p class="kicker">${t('Quick tools')}</p>
     <h1>${t('Quick tools')}</h1>
     <p class="lead">${t('Drop a file or browse')}. ${escapeHtml(copy.formatsBody)}</p>
-    <div class="actions"><a class="button primary" href="${base}video-converter/?ui=${locale}">${t('Open tool')}</a></div>
+    <div class="actions"><a class="button primary" href="${base}${guideLink(locale, 'video-converter')}">${t('Open tool')}</a></div>
   </section>
   <section class="section">
     <div class="section-head"><h2>${t('Video tools')} / ${t('Image tools')}</h2><span>${QUICK_TOOLS.length} ${t('Tool')}</span></div>
@@ -663,15 +689,15 @@ const QUICK_TITLE_OVERRIDES: Record<string, string> = {
 function quickToolPage(locale: string, id: QuickTool, title: string, description: string): string {
   const t = (value: string) => escapeHtml(quickTranslate(locale, value));
   const copy = quickCopy(locale);
-  const base = '../../../';
-  const slug = `tools/${locale}/${id}/`;
+  const slug = guidePath(locale, id);
+  const base = relativePrefix(slug.slice(0, -1));
   const url = `${SITE_URL}/${slug}`;
-  const href = `${base}${id}/?ui=${locale}`;
+  const href = base + guideLink(locale, id);
   const languageTag = locale === 'zh' ? 'zh-Hans' : locale;
   const titleText = QUICK_TITLE_OVERRIDES[`${locale}:${id}`] ?? quickTranslate(locale, title);
   const descriptionText = quickTranslate(locale, description);
   const alternates = QUICK_LANGUAGES.map(([code]) =>
-    `<link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/tools/${code}/${id}/">`).join('\n');
+    `<link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/${guidePath(code, id)}">`).join('\n');
   const localeAlternates = QUICK_LANGUAGES
     .filter(([code]) => code !== locale)
     .map(([code]) => OG_LOCALES[code]);
@@ -680,7 +706,7 @@ function quickToolPage(locale: string, id: QuickTool, title: string, description
     .map(([key, name]) => `<a class="related-card" href="../${key}/"><span class="related-title">${t(name)}</span></a>`)
     .join('');
   const languages = QUICK_LANGUAGES.map(([code, name]) =>
-    `<a href="../../${code}/${id}/" lang="${code === 'zh' ? 'zh-Hans' : code}" hreflang="${code === 'zh' ? 'zh-Hans' : code}"${code === locale ? ' aria-current="page"' : ''}>${escapeHtml(name)}</a>`).join('');
+    `<a href="${base}${guidePath(code, id)}" lang="${code === 'zh' ? 'zh-Hans' : code}" hreflang="${code === 'zh' ? 'zh-Hans' : code}"${code === locale ? ' aria-current="page"' : ''}>${escapeHtml(name)}</a>`).join('');
   const languageName = QUICK_LANGUAGES.find(([code]) => code === locale)?.[1] ?? 'English';
   const steps = copy.steps.map((step, index) => `
     <article class="step">
@@ -734,7 +760,7 @@ function quickToolPage(locale: string, id: QuickTool, title: string, description
 <meta name="description" content="${escapeHtml(descriptionText)}">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="${url}">
-<link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/en/${id}/">
+<link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/${id}/">
 ${alternates}
 ${socialMeta({ title: `${titleText} | LocalScribe`, description: descriptionText, url, locale: OG_LOCALES[locale], alternates: localeAlternates })}
 ${iconLinks(base)}
@@ -792,7 +818,7 @@ ${structuredData(jsonLd)}
     <div class="related">
       <a class="related-card" href="${base}use-cases/"><span class="related-title">${escapeHtml(copy.useCases)}</span></a>
       <a class="related-card" href="${base}languages/"><span class="related-title">${escapeHtml(copy.languages)}</span></a>
-      <a class="related-card" href="${base}tools/${locale}/"><span class="related-title">${escapeHtml(copy.allTools)}</span></a>
+      <a class="related-card" href="${base}${guidePath(locale)}"><span class="related-title">${escapeHtml(copy.allTools)}</span></a>
     </div>
   </section>
 </main>
@@ -830,18 +856,30 @@ export function seoPages(): Plugin {
       const toolPaths: { locale: string; id: string }[] = [];
       const toolHubPaths: string[] = [];
       for (const [locale] of QUICK_LANGUAGES) {
-        const hubSlug = `tools/${locale}`;
+        const hubSlug = guidePath(locale).slice(0, -1);
         const hubDirectory = path.join(outDir, hubSlug);
         await mkdir(hubDirectory, { recursive: true });
         await writeFileIfChanged(path.join(hubDirectory, 'index.html'), toolsHubPage(locale));
         toolHubPaths.push(`/${hubSlug}/`);
         for (const [id, title, description] of QUICK_TOOLS) {
-          const slug = `tools/${locale}/${id}`;
+          const slug = guidePath(locale, id);
           const directory = path.join(outDir, slug);
           await mkdir(directory, { recursive: true });
           await writeFileIfChanged(path.join(directory, 'index.html'), quickToolPage(locale, id, title, description));
           toolPaths.push({ locale, id });
         }
+      }
+
+      // Old English guide links and app links nested under the former guide root.
+      const legacy = new Map(appPages.filter(page => page.slug).map(page => [page.slug, page.slug + '/']));
+      for (const [id] of QUICK_TOOLS) legacy.set(id, guidePath('en', id));
+      legacy.set('', guidePath('en'));
+      for (const [slug, target] of legacy) {
+        const directory = path.join(outDir, 'tools/en', slug);
+        const href = (slug ? '../../../' : '../../') + target;
+        await mkdir(directory, { recursive: true });
+        await writeFileIfChanged(path.join(directory, 'index.html'),
+          `<!doctype html><meta name="robots" content="noindex,follow"><link rel="canonical" href="${SITE_URL}/${target}"><script>location.replace("${href}"+location.search+location.hash)</script><a href="${href}">LocalScribe</a>`);
       }
 
       const today = new Date().toISOString().slice(0, 10);
@@ -862,8 +900,8 @@ export function seoPages(): Plugin {
           `  <url><loc>${SITE_URL}${slug}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`),
         ...toolPaths.map(({ locale, id }) => {
           const alternates = QUICK_LANGUAGES.map(([code]) =>
-            `<xhtml:link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/tools/${code}/${id}/"/>`).join('');
-          return `  <url><loc>${SITE_URL}/tools/${locale}/${id}/</loc><lastmod>${today}</lastmod>${alternates}<xhtml:link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/en/${id}/"/></url>`;
+            `<xhtml:link rel="alternate" hreflang="${code === 'zh' ? 'zh-Hans' : code}" href="${SITE_URL}/${guidePath(code, id)}"/>`).join('');
+          return `  <url><loc>${SITE_URL}/${guidePath(locale, id)}</loc><lastmod>${today}</lastmod>${alternates}<xhtml:link rel="alternate" hreflang="x-default" href="${SITE_URL}/tools/${id}/"/></url>`;
         }),
       ].join('\n');
 

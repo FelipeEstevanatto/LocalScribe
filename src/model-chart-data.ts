@@ -12,7 +12,7 @@
  */
 
 export type ModelChartSource = 'leaderboard' | 'publisher';
-export type ModelChartStatus = 'shipping' | 'candidate' | 'other';
+export type ModelChartStatus = 'shipping' | 'other';
 
 export interface ModelChartPoint {
   id: string;
@@ -32,24 +32,13 @@ export interface ModelChartPoint {
   utmos?: number;
   note?: string;
   url?: string;
-  /** Optional vertical label offset in SVG units, to separate points at the same x. */
-  labelOffsetY?: number;
 }
 
 export interface ModelChartDataset {
   id: 'asr' | 'tts';
   label: string;
-  title: string;
-  subtitle: string;
-  scoreLabel: string;
-  scoreUnit: string;
-  yAxisLabel: string;
-  xAxisLabel: string;
   sourceLabel: string;
   sourceUrl: string;
-  yDomain: [number, number];
-  yTicks: number[];
-  xTicks: number[];
   points: ModelChartPoint[];
 }
 
@@ -57,18 +46,8 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
   {
     id: 'asr',
     label: 'Speech to text',
-    title: 'Accuracy vs. size',
-    subtitle:
-      'Average word error rate on the Open ASR Leaderboard, 20 November 2026. Lower is better; smaller is left.',
-    scoreLabel: 'Average WER',
-    scoreUnit: '%',
-    yAxisLabel: 'Average WER % · lower is better',
-    xAxisLabel: 'Model size · parameters, log scale · ← smaller',
     sourceLabel: 'Open ASR Leaderboard',
     sourceUrl: 'https://huggingface.co/spaces/hf-audio/open_asr_leaderboard',
-    yDomain: [4, 14],
-    yTicks: [4, 6, 8, 10, 12, 14],
-    xTicks: [0.02, 0.05, 0.1, 0.3, 1, 3, 10, 30],
     points: [
     { id: "fluid-pro", name: "Fluid Speech Pro", short: "Fluid Pro", paramsB: 0.63, score: 6.06, source: "leaderboard", status: "shipping", catalogModelId: "fluid-pro", downloadMB: 801, languages: 25, license: "cc-by-4.0", rtfx: 3690.47, note: "The 0.63B multilingual model in this app. Compact variant is 801 MB; Full is 2.67 GB.", url: "https://huggingface.co/FluidVoice-Labs/fluid-speech-pro" },
     { id: "parakeet-v3", name: "Parakeet TDT 0.6B v3", short: "Parakeet v3", paramsB: 0.6, score: 7.04, source: "leaderboard", status: "other", languages: 26, license: "cc-by-4.0", rtfx: 6321.9, note: "The base model behind Parakeet Redux and Ultra.", url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" },
@@ -107,8 +86,8 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
     { id: "granite-41", name: "Granite Speech 4.1 2B", short: "Granite 4.1", paramsB: 2, score: 7.03, source: "leaderboard", status: "other", languages: 6, license: "apache-2.0", rtfx: 546.84, note: "Previous Granite generation.", url: "https://huggingface.co/ibm-granite/granite-speech-4.1-2b" },
     { id: "omniasr-7b", name: "OmniASR 7B LLM", short: "OmniASR 7B", paramsB: 7.81, score: 9.51, source: "leaderboard", status: "other", languages: 1676, license: "apache-2.0", rtfx: 145.14, note: "The 7B LLM member of the OmniASR family. The app ships the 300M CTC model.", url: "https://huggingface.co/hf-audio/omniasr-llm-7b-v2" },
     { id: "fluid-mini", name: "Fluid Speech Mini", short: "Fluid Mini", paramsB: 0.6, score: 4.53, source: "publisher", status: "shipping", catalogModelId: "fluid-mini", downloadMB: 300, languages: 1, license: "CC BY 4.0", note: "FluidVoice, average on 8 English sets. Not the leaderboard mix." },
-    { id: "parakeet-redux", name: "Parakeet Redux", short: "Redux", paramsB: 0.6, score: 5.69, source: "publisher", status: "shipping", catalogModelId: "parakeet-redux", downloadMB: 263, languages: 25, license: "CC BY 4.0", note: "Moondream, average on 7 English sets. Ternary encoder.", labelOffsetY: 16 },
-    { id: "parakeet-ultra", name: "Parakeet Ultra", short: "Ultra", paramsB: 0.6, score: 5.8, source: "publisher", status: "candidate", downloadMB: 497, languages: 25, license: "CC BY 4.0", note: "Moondream, average on 7 English sets. int4 WebGPU ONNX export." },
+    { id: "parakeet-redux", name: "Parakeet Redux", short: "Redux", paramsB: 0.6, score: 5.69, source: "publisher", status: "shipping", catalogModelId: "parakeet-redux", downloadMB: 263, languages: 25, license: "CC BY 4.0", note: "Moondream, average on 7 English sets. Ternary encoder." },
+    { id: "parakeet-ultra", catalogModelId: "parakeet-ultra", name: "Parakeet Ultra", short: "Ultra", paramsB: 0.6, score: 5.8, source: "publisher", status: "shipping", downloadMB: 497, languages: 25, license: "CC BY 4.0", note: "Moondream, average on 7 English sets. int4 WebGPU ONNX export." },
     { id: "phonon-2", name: "Phonon-2", short: "Phonon-2", paramsB: 0.6, score: 5.21, source: "publisher", status: "other", languages: 1, license: "CC BY 4.0", note: "Fermion, average on 7 English sets. English-only predecessor to Phonon-2.5." },
     { id: "moonshine-tiny", name: "Moonshine Tiny", short: "Moonshine Tiny", paramsB: 0.027, score: 12.66, source: "publisher", status: "shipping", catalogModelId: "moonshine-tiny", downloadMB: 113, languages: 1, license: "MIT", note: "Moonshine, average on 8 English sets." },
     { id: "moonshine-base", name: "Moonshine Base", short: "Moonshine Base", paramsB: 0.061, score: 10.07, source: "publisher", status: "shipping", catalogModelId: "moonshine-base", downloadMB: 251, languages: 1, license: "MIT", note: "Moonshine, average on 8 English sets." },
@@ -117,29 +96,19 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
   {
     id: 'tts',
     label: 'Text to speech',
-    title: 'Quality vs. size',
-    subtitle:
-      'Average error rate on the Open TTS Leaderboard (Seed-TTS, English), 20 November 2026. Lower is better; smaller is left.',
-    scoreLabel: 'Average ER',
-    scoreUnit: '%',
-    yAxisLabel: 'Average ER % · lower is better',
-    xAxisLabel: 'Model size · parameters, log scale · ← smaller',
     sourceLabel: 'Open TTS Leaderboard',
     sourceUrl: 'https://huggingface.co/spaces/hf-audio/open_tts_leaderboard',
-    yDomain: [0.68, 1.05],
-    yTicks: [0.7, 0.8, 0.9, 1.0],
-    xTicks: [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1],
     points: [
     { id: "ming", name: "Ming 3.0 TTS", short: "Ming 3.0", paramsB: 1.48, score: 0.72, source: "leaderboard", status: "other", languages: 7, license: "mit", rtfx: 1.14, utmos: 4.34, note: "0.5B core; 1.48B on the leaderboard including the codec. 7 languages, voice cloning.", url: "https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B" },
     { id: "omnivoice", name: "OmniVoice", short: "OmniVoice", paramsB: 0.81, score: 0.75, source: "leaderboard", status: "other", languages: 646, license: "cc-by-nc", rtfx: 40.6, utmos: 4.38, note: "0.81B, 646 languages, voice cloning. Non-commercial.", url: "https://huggingface.co/k2-fsa/OmniVoice" },
-    { id: "supertonic-3", name: "Supertonic 3", short: "Supertonic 3", paramsB: 0.1, score: 0.75, source: "leaderboard", status: "candidate", downloadMB: 398, languages: 31, license: "Open RAIL-M", rtfx: 45.73, utmos: 4.45, note: "31 languages, ~99M params, 44.1 kHz, OpenRAIL-M.", url: "https://huggingface.co/Supertone/supertonic-3" },
+    { id: "supertonic-3", name: "Supertonic 3", short: "Supertonic 3", paramsB: 0.1, score: 0.75, source: "leaderboard", status: "shipping", downloadMB: 398, languages: 31, license: "Open RAIL-M", rtfx: 45.73, utmos: 4.45, note: "31 languages, ~99M params, 44.1 kHz, OpenRAIL-M.", url: "https://huggingface.co/Supertone/supertonic-3" },
     { id: "kokoro", name: "Kokoro-82M", short: "Kokoro", paramsB: 0.08, score: 0.76, source: "leaderboard", status: "shipping", downloadMB: 88, languages: 8, license: "Apache 2.0", rtfx: 74.27, utmos: 4.5, note: "The app's Kokoro engine. 325 MB FP32, 88 MB Q8.", url: "https://huggingface.co/hexgrad/Kokoro-82M" },
     { id: "inflect-mini", name: "Inflect Mini v3", short: "Inflect Mini", paramsB: 0.0343, score: 0.76, source: "leaderboard", status: "other", languages: 1, license: "apache-2.0", rtfx: 52.36, utmos: 4.48, note: "34.3M, English, Apache 2.0.", url: "https://huggingface.co/owensong/Inflect-Mini-v3" },
     { id: "inflect-micro", name: "Inflect Micro v3", short: "Inflect Micro", paramsB: 0.0118, score: 0.79, source: "leaderboard", status: "other", languages: 1, license: "apache-2.0", rtfx: 66.5, utmos: 4.35, note: "11.8M, English, Apache 2.0.", url: "https://huggingface.co/owensong/Inflect-Micro-v3" },
     { id: "magpie", name: "Magpie TTS 357M", short: "Magpie", paramsB: 0.31, score: 0.79, source: "leaderboard", status: "other", languages: 9, license: "custom", rtfx: 14.98, utmos: 4.46, note: "0.31B, 9 languages.", url: "https://huggingface.co/nvidia/magpie_tts_multilingual_357m" },
     { id: "fish-s2", name: "Fish S2 Pro", short: "Fish S2", paramsB: 4.95, score: 0.78, source: "leaderboard", status: "other", languages: 83, license: "custom", rtfx: 0.4, utmos: 4.44, note: "4.95B, 83 languages, voice cloning.", url: "https://huggingface.co/fishaudio/s2-pro" },
     { id: "audio8-tts", name: "Audio8 TTS 0.6B", short: "Audio8 TTS", paramsB: 0.94, score: 0.81, source: "leaderboard", status: "other", languages: 23, license: "apache-2.0", rtfx: 11.63, utmos: 4.43, note: "0.94B, 23 languages, voice cloning.", url: "https://huggingface.co/Edge0/Audio8-TTS-Realistic-0.6b" },
-    { id: "phonon-31m", name: "Phonon 31M", short: "Phonon 31M", paramsB: 0.0411, score: 0.82, source: "leaderboard", status: "candidate", downloadMB: 65, languages: 1, license: "Apache 2.0", rtfx: 3.87, utmos: 4.45, note: "31M core plus the Mimi codec; 41.1M on the leaderboard. English, 24 kHz streaming.", url: "https://huggingface.co/gradium/phonon-31m-en" },
+    { id: "phonon-31m", name: "Phonon 31M", short: "Phonon 31M", paramsB: 0.0411, score: 0.82, source: "leaderboard", status: "shipping", downloadMB: 65, languages: 1, license: "Apache 2.0", rtfx: 3.87, utmos: 4.45, note: "31M core plus the Mimi codec; 41.1M on the leaderboard. English, 24 kHz streaming.", url: "https://huggingface.co/gradium/phonon-31m-en" },
     { id: "tiny-voca", name: "tiny-voca (F2)", short: "tiny-voca", paramsB: 0.0045, score: 0.83, source: "leaderboard", status: "shipping", downloadMB: 21, languages: 1, license: "apache-2.0", rtfx: 54.93, utmos: 4.42, note: "The app's bundled 4.5M English voice. 21 MB, Apache 2.0.", url: "https://huggingface.co/n4ze3m/tiny-voca" },
     { id: "paradee", name: "Paradee 8M", short: "Paradee", paramsB: 0.008, score: 0.83, source: "leaderboard", status: "other", languages: 4, license: "apache-2.0", rtfx: 41.77, utmos: 4.37, note: "8M, 4 languages, Apache 2.0.", url: "https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3" },
     { id: "pivo", name: "PiVo 1.4M", short: "PiVo", paramsB: 0.0014, score: 0.83, source: "leaderboard", status: "other", languages: 1, license: "apache-2.0", rtfx: 12.04, utmos: 4.33, note: "1.4M, English, Apache 2.0.", url: "https://huggingface.co/empero-ai/PiVo-1.4M" },

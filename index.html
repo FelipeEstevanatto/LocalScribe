@@ -570,20 +570,24 @@
       </section>
 
       <!-- ───────────────────────────── Model ───────────────────────────── -->
-      <section id="models" class="card mt-5 scroll-mt-6 p-5 sm:p-6" aria-labelledby="model-heading">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h2 id="model-heading" class="text-lg font-semibold tracking-tight text-white">Transcription models</h2>
-            <p class="mt-1 text-xs leading-relaxed text-slate-400">Choose the model used for transcription and batch jobs.</p>
-          </div>
-          <div class="models-jump-links" role="group" aria-label="On this page">
-            <button type="button" data-model-section="engine-storage" class="btn-ghost">Storage ↓</button>
-            <button type="button" data-model-section="att-extra" class="btn-ghost">Compare models ↓</button>
-          </div>
-        </div>
+      <nav id="model-nav" aria-label="Models &amp; storage">
+        <button type="button" data-model-section="models" aria-controls="models" aria-pressed="true">Transcription models</button>
+        <button type="button" data-model-section="att-extra" aria-controls="att-extra" aria-pressed="false">Model map</button>
+        <button type="button" data-model-section="engine-storage" aria-controls="engine-storage" aria-pressed="false">Storage</button>
+      </nav>
 
+      <section id="models" aria-label="Transcription models">
         <div class="models-layout">
-          <div class="models-catalog">
+          <div class="models-catalog card">
+            <div class="catalog-heading">
+              <h2 id="model-heading">Models <span id="model-count"></span></h2>
+              <select id="model-sort" class="select" aria-label="Sort models">
+                <option value="default">Default order</option>
+                <option value="size">Smallest first</option>
+                <option value="languages">Most languages</option>
+                <option value="name">Name</option>
+              </select>
+            </div>
             <label class="models-search" for="model-search">
               <span class="sr-only">Search transcription models</span>
               <input id="model-search" type="search" class="select" placeholder="Search models or languages" autocomplete="off" />
@@ -596,8 +600,9 @@
             </label>
           </div>
 
-          <section id="model-inspector" class="model-inspector" aria-labelledby="selected-model-heading" tabindex="-1">
+          <section id="model-inspector" class="model-inspector card" aria-labelledby="selected-model-heading" tabindex="-1">
             <div id="model-details"></div>
+            <div id="model-specifications"></div>
 
             <div class="model-settings">
               <label id="variant-field" class="field hidden" for="variant-select">
@@ -625,18 +630,21 @@
                 </svg>
                 <span data-label>Download &amp; prepare model</span>
               </button>
+              <button class="btn-secondary" type="button" data-view-link="transcribe">Audio to text →</button>
               <button id="clear-cache-btn" type="button" class="btn-ghost">Clear selected model</button>
               <span id="backend-badge" class="badge badge-muted">Not loaded</span>
             </div>
             <div id="model-operation"></div>
-            <div id="model-specifications"></div>
-            <p id="preset-note" class="model-preset-note"></p>
+            <details class="model-more">
+              <summary>Model details</summary>
+              <div id="model-notes"></div>
+              <p id="preset-note" class="model-preset-note"></p>
+            </details>
           </section>
         </div>
       </section>
 
-      <section id="engine-storage" class="card mt-5 p-5 sm:p-6" aria-labelledby="engine-heading" tabindex="-1">
-        <p class="eyebrow">Storage</p>
+      <section id="engine-storage" hidden class="card mt-5 p-5 sm:p-6" aria-labelledby="engine-heading" tabindex="-1">
         <h2 id="engine-heading" class="mt-1 text-lg font-semibold tracking-tight">Space on this device</h2>
         <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">Video editor projects, downloaded models, and the runtimes that stay on this browser.</p>
         <div id="engine-storage-summary" class="mt-4"></div>
@@ -658,26 +666,12 @@
         </div>
       </section>
 
-      <div id="att-extra" class="card mt-5 p-5 sm:p-6" tabindex="-1">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p class="eyebrow">Model map</p>
-            <p class="mt-1 max-w-2xl text-[11px] leading-relaxed text-slate-400">
-              Compare every speech and voice model on one map. Hover or tap a point for details.
-            </p>
-          </div>
-          <span class="badge badge-muted">Offline snapshot</span>
-        </div>
+      <div id="att-extra" class="card" hidden tabindex="-1">
         <div id="model-chart"></div>
-
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
-          <p class="text-[11px] leading-relaxed text-slate-400">Device, storage, benchmark, and the privacy receipt live in Settings.</p>
-          <button type="button" data-view-link="settings" class="btn-ghost">Open settings →</button>
-        </div>
 
         <details class="mt-5 rounded-xl border border-white/10">
           <summary class="cursor-pointer px-3 py-2 text-[11px] font-medium text-slate-400 transition hover:text-white">
-            Compare all models
+            Transcription models
           </summary>
           <div class="overflow-x-auto border-t border-white/10">
             <table class="w-full min-w-[620px] border-collapse text-left text-[11px]">
@@ -697,12 +691,8 @@
 
         <details class="mt-5 border-t border-white/5 pt-4">
           <summary class="cursor-pointer text-xs font-medium text-slate-400 transition hover:text-white">
-            More small/recent models we researched
+            Research models
           </summary>
-          <p class="mt-2 max-w-2xl text-[11px] leading-relaxed text-slate-400">
-            These are documented here because they are relevant, but they are not wired into the
-            download/inference flow. The reason is listed on each card.
-          </p>
           <div id="research-list" class="mt-3 grid gap-2 sm:grid-cols-2"></div>
         </details>
 
@@ -3419,8 +3409,8 @@
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./use-cases/">Use cases</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./languages/">Languages</a>
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./meetings/">Meeting transcription</a>
-          <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./tools/en/video-converter/">Video converter</a>
-          <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./tools/en/image-converter/">Image converter</a>
+          <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./tools/video-converter/">Video converter</a>
+          <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./tools/image-converter/">Image converter</a>
         </nav>
         <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span id="build-info" class="font-mono">LocalScribe</span>
@@ -3492,7 +3482,7 @@
             <a class="text-indigo-300 underline underline-offset-2" href="./use-cases/">Use cases</a>
             <a class="text-indigo-300 underline underline-offset-2" href="./languages/">Languages</a>
             <a class="text-indigo-300 underline underline-offset-2" href="./meetings/">Meetings</a>
-            <a class="text-indigo-300 underline underline-offset-2" href="./tools/en/video-converter/">Video converter</a>
+            <a class="text-indigo-300 underline underline-offset-2" href="./tools/video-converter/">Video converter</a>
           </nav>
         </div>
       </div>

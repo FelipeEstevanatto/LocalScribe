@@ -83,8 +83,8 @@ for (const link of links) {
   if (!found) brokenLinks.push(relative(root, link).replace(/\\/g, '/'));
 }
 
-const quick = report.filter((page) => /^tools\/[^/]+\/[^/]+\/index\.html$/.test(page.path));
-const hubs = report.filter((page) => /^tools\/[^/]+\/index\.html$/.test(page.path));
+const quick = report.filter((page) => /^tools\/(?:[a-z]{2}\/)?[^/]{3,}\/index\.html$/.test(page.path));
+const hubs = report.filter((page) => /^tools\/(?:[a-z]{2}\/)?index\.html$/.test(page.path));
 const sortedQuickWords = quick.map((page) => page.words).sort((a, b) => a - b);
 const duplicateTitles = [...report.reduce((map, page) => {
   const key = page.title ?? '';
