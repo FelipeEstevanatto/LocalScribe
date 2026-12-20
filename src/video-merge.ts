@@ -365,7 +365,7 @@ export interface MergeOptions {
   /** Cues of the current Transcribe result, if any. */
   getTranscriptCues: () => Cue[] | null;
   /** Report a long-running job to the app's job tray. */
-  trackJob?: (label: string) => import('./jobs').JobHandle;
+  trackJob?: (label: string, controls?: Record<string, string>) => import('./jobs').JobHandle;
   /** Open this clip in the transcriber and keep the timeline intact. */
   sendToTranscribe?: (file: File) => void | Promise<void>;
   /** Open this clip's sound in the Audio studio. */
@@ -19442,7 +19442,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     }
     const base = tracks.videos[0].name.replace(/\.[^.]+$/, '') || 'video';
     const name = `${base}-audio.${target}`;
-    const job = options.trackJob?.('Exporting audio');
+    const job = options.trackJob?.('Exporting audio', { audioFormat: target });
     job?.context(name, [target.toUpperCase(), plain ? 'Original soundtrack' : 'Audio mix'].join(' · '));
     await run(plain ? 'Copying the soundtrack…' : 'Mixing the audio…', async (signal) => {
       work.reset();
@@ -19555,7 +19555,11 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const name = `${base}${suffix}.${current.format}`;
     const destination = await pickDestination(name);
     if (destination === 'cancel') return;
-    const job = options.trackJob?.('Exporting video');
+    const job = options.trackJob?.('Exporting video', {
+      container: current.format, resolution: current.preset ?? 'source',
+      quality: String(current.quality ?? 90), loudness: current.normalize ?? 'off',
+      exactCuts: String(!!current.exactCuts), targetMB: current.targetMB ? String(current.targetMB) : '',
+    });
     job?.context(name, [current.format.toUpperCase(), current.preset === 'custom' ? current.customWidth + '×' + current.customHeight : current.preset,
       current.frameRate ? current.frameRate + ' fps' : '', current.targetMB ? current.targetMB + ' MB' : ''].filter(Boolean).join(' · '));
     await run('Preparing export…', async (signal) => {
@@ -19946,6 +19950,23 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         return { tone: 'ready', label: 'Video project open' };
       }
       return null;
+    },
+    restoreExport(controls: Record<string, string>) {
+      if (!videos.length || operation || recording) return false;
+      openExportModal();
+      if (controls.audioFormat) {
+        exportModeAudio.checked = true;
+        exportAudioFormat.value = controls.audioFormat;
+      } else {
+        exportContainer.value = controls.container;
+        exportResolution.value = controls.resolution;
+        exportQuality.value = controls.quality;
+        exportLoudness.value = controls.loudness;
+        exportExact.checked = controls.exactCuts === 'true';
+        exportTarget.value = controls.targetMB;
+      }
+      updateModalSummary();
+      return true;
     },
     /** Uptake the current transcript or caption file after a tab switch. */
     refresh: () => {

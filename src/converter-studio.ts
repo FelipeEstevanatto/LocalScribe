@@ -22,6 +22,7 @@ import { formatBytes } from './audio';
 import { createZip } from './zip';
 
 export interface ConverterStudioOptions {
+  onConverted?: (item: QueueItem, settings: ConverterSettings[keyof ConverterSettings] | undefined) => void;
   trackJob?: import('./jobs').TrackJob;
   download: (blob: Blob, name: string) => void;
   open: (file: File, studio: 'vision' | 'video' | 'audio' | 'documents') => void;
@@ -186,6 +187,10 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       item.resultBlob = result.blob;
       item.resultName = result.name;
       item.resultSize = result.blob.size;
+      const category = FORMAT_REGISTRY[item.targetExt]?.category ?? item.sourceCategory;
+      const section = category === 'audio' ? item.settings.audio : category === 'video' ? item.settings.video
+        : item.sourceExt === 'pdf' ? item.settings.document : category === 'image' ? item.settings.image : undefined;
+      options.onConverted?.(item, section);
     } catch (err) {
       if (item.abortController?.signal.aborted) {
         item.status = 'idle';
@@ -883,5 +888,15 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       return null;
     },
     addFiles,
+    repeat(file: File, target: string, settings: ConverterSettings) {
+      const source = detectFileFormat(file);
+      if (isConverting() || !getAvailableTargetFormats(source.category, source.ext).some(f => f.id === target)) return false;
+      addFiles([file]);
+      const item = queue[queue.length - 1];
+      item.targetExt = target;
+      item.settings = structuredClone(settings);
+      void convertSingleItem(item);
+      return true;
+    },
   };
 }

@@ -70,7 +70,7 @@ export interface LyricLine {
 interface StudioOptions {
   onTool?(id: string): void;
   modelName: () => string;
-  trackJob?: (label: string) => JobHandle;
+  trackJob?: (label: string, action?: AudioAction) => JobHandle;
   transcribe?: (file: File, signal: AbortSignal, onProgress: (fraction: number, message: string) => void) => Promise<LyricLine[]>;
   getSample: () => Promise<File>;
   getTranscribeFile: () => File | null;
@@ -78,6 +78,8 @@ interface StudioOptions {
   sendToTts: (file: File) => Promise<void>;
   download: (blob: Blob, name: string) => void;
 }
+
+export type AudioAction = 'separate' | 'pitch' | 'effects' | 'repair' | 'analyze';
 
 type Tab = 'remover' | 'pitch' | 'cutter' | 'effects' | 'joiner' | 'keybpm' | 'record' | 'lyrics' | 'batch';
 
@@ -477,12 +479,12 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const goTo = (target: Tab, label: string): NextStep => ({ label, run: () => selectTab(target) });
   const downloadStep: NextStep = { label: 'Download', run: () => downloadButton.click() };
 
-  async function run(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  async function run(label: string, action: (signal: AbortSignal) => Promise<void>, repeat?: AudioAction): Promise<void> {
     if (operation) return;
     const controller = new AbortController();
     operation = controller;
     say('');
-    activeJob = options.trackJob?.(label === 'Opening the file…' ? 'Opening a file' : label.replace(/…$/, '')) ?? null;
+    activeJob = options.trackJob?.(label === 'Opening the file…' ? 'Opening a file' : label.replace(/…$/, ''), repeat) ?? null;
     activeJob?.onCancel(() => controller.abort());
     if (label !== 'Opening the file…' && current()) activeJob?.context(name);
     progress.show(label);
@@ -994,7 +996,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       say(task === 'vocals'
         ? 'Done. Mute or solo a stem, then download the mix.'
         : `Done. Balance the ${result.stems.length} stems, then download the mix or each stem.`, steps);
-    });
+    }, 'separate');
   });
 
   function renderStems(): void {
@@ -1222,7 +1224,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         showEstimate();
       }
       say('Pitch and tempo applied.', [downloadStep, goTo('keybpm', 'Check key & BPM'), goTo('cutter', 'Trim it')]);
-    });
+    }, 'pitch');
   });
   root.querySelector('[data-studio-detect]')?.addEventListener('click', () => detect());
 
@@ -1372,7 +1374,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       await addVersion(blob, 'Effects', signal);
       const peak = current()?.audio.peak ?? 0;
       say(peak > 1 ? 'Effects applied. Peaks go above 0 dBFS and may clip; try the peak limiter.' : 'Effects applied.', [downloadStep, { label: 'Transcribe it', run: () => toTranscribe.click() }]);
-    });
+    }, 'effects');
   });
 
   // Speech repair ------------------------------------------------------------
@@ -1419,7 +1421,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
           : boost > 0.5 ? `Lifted dull bands by up to ${boost.toFixed(0)} dB.` : 'The tone was already balanced.');
       }
       say(`Speech repaired. ${notes.join(' ')} Undo with Ctrl+Z.`, [downloadStep, { label: 'Transcribe it', run: () => toTranscribe.click() }]);
-    });
+    }, 'repair');
   });
 
   // Joiner -------------------------------------------------------------------
@@ -1574,7 +1576,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       estimateFor = version.blob;
       showEstimate();
       say(describeEstimate(result.estimate) + '.');
-    });
+    }, 'analyze');
   }
   analyze.addEventListener('click', detect);
 
@@ -2196,6 +2198,24 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
 
   return {
     chooseEngine,
+    async prepareRepeat(file: File) {
+      const previous = current();
+      await open(async () => file);
+      return Boolean(current() && current() !== previous);
+    },
+    repeat(action: AudioAction) {
+      const button = { separate, pitch: pitchApply, effects: effectsApply, repair: repairButton, analyze }[action];
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    },
+    separationSettings() {
+      return { mode: stemMode, engine: engines[tab === 'batch' ? 'vocals' : stemMode] };
+    },
+    restoreSeparation(mode: string, engine: string) {
+      if (tab === 'remover') stemModeButtons.find(button => button.dataset.stemMode === mode)?.click();
+      if (engine === 'demucs' || Object.hasOwn(SPECTRAL_MODELS, engine)) chooseEngine(engine as Engine);
+    },
     activity(): { tone: 'busy' | 'ready' | 'warn'; label: string } | null {
       if (operation) return { tone: 'busy', label: 'Audio studio is working' };
       if (recording) return { tone: 'busy', label: 'Recording audio' };

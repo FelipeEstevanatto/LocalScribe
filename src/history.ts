@@ -1,5 +1,5 @@
 /**
- * Optional, local-only transcript history.
+ * Optional, local-only job and transcript history.
  *
  * The flag lives in localStorage so the UI can show the choice immediately,
  * but every transcript is stored in IndexedDB. Audio is never stored. Turning
@@ -10,12 +10,31 @@
 import type { ExportSegment } from './exports';
 
 const DB_NAME = 'localscribe-history';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
+const JOBS = 'jobs';
 const STORE = 'entries';
 const ENABLED_KEY = 'localscribe:history-enabled';
 const MAX_ENTRIES = 50;
 
+export interface SavedJob {
+  audioAction?: import('./audio-studio').AudioAction;
+  conversion?: import('./converter-catalog').ConverterSettings;
+  id: string;
+  createdAt: number;
+  fileName: string | null;
+  view: import('./app-pages').AppView;
+  tool?: string;
+  label: string;
+  settings: string;
+  controls: Record<string, string>;
+}
+
+export type HistoryItem = HistoryEntry | SavedJob;
+
 export interface HistoryEntry {
+  language?: string;
+  clean?: boolean;
+  cpu?: boolean;
   id: string;
   createdAt: number;
   modelId: string;
@@ -58,6 +77,9 @@ async function openDb(): Promise<IDBDatabase> {
 
       request.onupgradeneeded = () => {
         const db = request.result;
+        if (!db.objectStoreNames.contains(JOBS)) {
+          db.createObjectStore(JOBS, { keyPath: 'id' }).createIndex('createdAt', 'createdAt');
+        }
         if (!db.objectStoreNames.contains(STORE)) {
           const store = db.createObjectStore(STORE, { keyPath: 'id' });
           store.createIndex('createdAt', 'createdAt');
@@ -118,9 +140,10 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-export async function listHistory(limit = MAX_ENTRIES): Promise<HistoryEntry[]> {
+export async function listHistory(limit = MAX_ENTRIES): Promise<HistoryItem[]> {
   const db = await openDb();
-  const transaction = db.transaction(STORE, 'readonly');
+  const transaction = db.transaction([STORE, JOBS], 'readonly');
+  const jobs = requestToPromise(transaction.objectStore(JOBS).getAll() as IDBRequest<SavedJob[]>);
   const done = transactionDone(transaction);
   const index = transaction.objectStore(STORE).index('createdAt');
   const request = index.openCursor(null, 'prev');
@@ -140,7 +163,7 @@ export async function listHistory(limit = MAX_ENTRIES): Promise<HistoryEntry[]> 
   });
 
   await done;
-  return entries;
+  return [...entries, ...await jobs].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function getHistory(id: string): Promise<HistoryEntry | null> {
@@ -154,23 +177,24 @@ export async function getHistory(id: string): Promise<HistoryEntry | null> {
   return result ?? null;
 }
 
-export async function saveHistory(entry: HistoryEntry): Promise<void> {
+export async function saveHistory(entry: HistoryItem): Promise<void> {
   const db = await openDb();
 
-  const write = db.transaction(STORE, 'readwrite');
-  write.objectStore(STORE).put(entry);
+  const store = 'view' in entry ? JOBS : STORE;
+  const write = db.transaction(store, 'readwrite');
+  write.objectStore(store).put(entry);
   await transactionDone(write);
 
   // Keep the list bounded. The index is ordered oldest first.
-  const read = db.transaction(STORE, 'readonly');
+  const read = db.transaction(store, 'readonly');
   const keys = await requestToPromise(
-    read.objectStore(STORE).index('createdAt').getAllKeys(),
+    read.objectStore(store).index('createdAt').getAllKeys(),
   );
   await transactionDone(read);
 
   if (keys.length > MAX_ENTRIES) {
-    const cleanup = db.transaction(STORE, 'readwrite');
-    const cleanupStore = cleanup.objectStore(STORE);
+    const cleanup = db.transaction(store, 'readwrite');
+    const cleanupStore = cleanup.objectStore(store);
     for (const key of keys.slice(0, keys.length - MAX_ENTRIES)) cleanupStore.delete(key);
     await transactionDone(cleanup);
   }
@@ -178,14 +202,16 @@ export async function saveHistory(entry: HistoryEntry): Promise<void> {
 
 export async function deleteHistory(id: string): Promise<void> {
   const db = await openDb();
-  const transaction = db.transaction(STORE, 'readwrite');
+  const transaction = db.transaction([STORE, JOBS], 'readwrite');
+  transaction.objectStore(JOBS).delete(id);
   transaction.objectStore(STORE).delete(id);
   await transactionDone(transaction);
 }
 
 export async function clearHistory(): Promise<void> {
   const db = await openDb();
-  const transaction = db.transaction(STORE, 'readwrite');
+  const transaction = db.transaction([STORE, JOBS], 'readwrite');
+  transaction.objectStore(JOBS).clear();
   transaction.objectStore(STORE).clear();
   await transactionDone(transaction);
 }

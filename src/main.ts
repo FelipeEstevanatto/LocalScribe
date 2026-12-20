@@ -44,6 +44,7 @@ import type { SpeakerLine } from './diarization';
 import { KalePlugin } from './kale';
 import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts-plugins';
 import { isEnglishOnlyEngine, prepareSpeechText } from './tts-text';
+import { captureControls, restoreControls, filterHistory, jobSettings } from './job-history';
 import { setupJobTray, type JobHandle } from './jobs';
 import { renderEngineStorage, setupOpenMenu, setupShortcutSheet } from './app-ux';
 import { sharedFfmpeg } from './audio-ffmpeg';
@@ -70,6 +71,8 @@ import {
   saveHistory,
   setHistoryEnabled,
   type HistoryEntry,
+  type HistoryItem,
+  type SavedJob,
 } from './history';
 import {
   KOKORO_VOICES,
@@ -624,8 +627,33 @@ const jobTray = setupJobTray({
   viewTitle: (view) => VIEW_META[view as AppView]?.title ?? view,
 });
 
-function startJob(label: string, view: AppView): JobHandle {
-  return jobTray.start(label, view);
+function startJob(label: string, view: AppView, repeat?: { audioAction?: SavedJob['audioAction']; controls?: Record<string, string> }): JobHandle {
+  const job = jobTray.start(label, view);
+  // Transcripts have a dedicated save path with editable segments.
+  if (!isHistoryEnabled() || view === 'transcribe' || view === 'models' ||
+      /^(Opening |Loading model|Reading voice clip|Voice preview|Importing |Packaging |Writing the ZIP)/.test(label)) return job;
+  const tool = activeTool(view);
+  const controls = repeat?.controls ?? captureControls(view, tool);
+  if (view === 'audio' && (tool === 'remover' || tool === 'batch')) Object.assign(controls, audioEditor?.separationSettings());
+  if (view === 'record') controls.source = document.querySelector<HTMLInputElement>('[name="rec-mode"]:checked')?.value ?? 'screen';
+  const entry: SavedJob = { audioAction: repeat?.audioAction, id: newHistoryId(), createdAt: Date.now(), label, view, tool, controls, settings: '', fileName: null };
+  let finished = false;
+  return {
+    ...job,
+    context(file, settings = '') {
+      entry.fileName = file || null;
+      entry.settings = settings;
+      job.context(file, settings);
+    },
+    finish(message, ok = true) {
+      if (finished) return;
+      finished = true;
+      job.finish(message, ok);
+      if (ok && isHistoryEnabled() && entry.settings !== 'Opening media') {
+        void saveHistory(entry).then(refreshHistory).catch(() => showToast('Could not save job history.'));
+      }
+    },
+  };
 }
 
 type AudioStudio = ReturnType<typeof setupAudioStudio>;
@@ -638,7 +666,7 @@ function loadAudioEditor(): Promise<AudioStudio> {
   return audioEditorPromise ??= import('./audio-studio').then(({ setupAudioStudio: setup }) => {
     audioEditor = setup(els.viewAudio, {
       onTool: id => setPage('audio', id),
-      trackJob: (label) => startJob(label, 'audio'),
+      trackJob: (label, action) => startJob(label, 'audio', { audioAction: action }),
       transcribe: transcribeLyrics,
       modelName: () => currentModel().name,
       getSample: getSampleFile,
@@ -690,7 +718,7 @@ function loadVideoEditor(): Promise<VideoEditor> {
           .map((segment) => ({ start: segment.start, end: segment.end, text: segment.text.trim() }));
         return cues.length ? cues : null;
       },
-      trackJob: (label) => startJob(label, 'video'),
+      trackJob: (label, controls) => startJob(label, 'video', { controls }),
       async sendToTranscribe(file) {
         if (state.busy !== 'idle') throw new Error('Wait for the current transcription task first.');
         navigate('transcribe');
@@ -780,7 +808,16 @@ let converterStudioPromise: Promise<ReturnType<typeof setupConverterStudio>> | n
 function loadConverterStudio(): Promise<ReturnType<typeof setupConverterStudio>> {
   return converterStudioPromise ??= import('./converter-studio').then(({ setupConverterStudio }) => {
     converterStudio = setupConverterStudio(els.viewConverter, {
-      trackJob: label => startJob(label, 'converter'),
+      trackJob: label => jobTray.start(label, 'converter'),
+      onConverted(item, section) {
+        if (!isHistoryEnabled()) return;
+        const conversion = structuredClone(item.settings);
+        const controls = Object.fromEntries(Object.entries(section ?? {}).map(([k, v]) => [k, String(v)]));
+        void saveHistory({
+          id: newHistoryId(), createdAt: Date.now(), fileName: item.file.name, view: 'converter',
+          label: 'Conversion', settings: item.targetExt.toUpperCase(), conversion, controls,
+        }).then(refreshHistory).catch(() => showToast('Could not save conversion history.'));
+      },
       download: saveBlob,
       open(file, studio) {
         navigate(studio);
@@ -864,6 +901,7 @@ function downloadPercent(loaded: number | undefined, total: number | undefined, 
   return loaded !== undefined && total ? from + (loaded / total) * span : fallback;
 }
 
+let historyItems: HistoryItem[] = [];
 void init();
 
 /**
@@ -1406,6 +1444,13 @@ function refreshSidebarActivities(): void {
 refreshSidebarActivities();
 window.setInterval(refreshSidebarActivities, 600);
 
+function activeTool(view: AppView) {
+  if (view === 'tools') return quickTools?.current();
+  if (view === 'audio' && audioEditor) return els.viewAudio.querySelector<HTMLElement>('[data-studio-tab][aria-selected="true"]')?.dataset.studioTab;
+  if (view === 'documents' && documentStudio) return els.viewDocuments.querySelector<HTMLElement>('[data-doc-tab][aria-selected="true"]')?.dataset.docTab;
+  if (view === 'vision') return visionTaskId;
+}
+
 function navigate(
   view: AppView,
   options: { scroll?: boolean; keepSpeechLink?: boolean; tool?: string } = {},
@@ -1414,10 +1459,7 @@ function navigate(
   const shouldScroll = options.scroll !== false && window.scrollY !== 0;
   currentView = view;
   document.body.dataset.view = view;
-  const selectedTool = view === 'tools' ? quickTools?.current()
-    : view === 'audio' && audioEditor ? els.viewAudio.querySelector<HTMLElement>('[data-studio-tab][aria-selected="true"]')?.dataset.studioTab
-    : view === 'documents' && documentStudio ? els.viewDocuments.querySelector<HTMLElement>('[data-doc-tab][aria-selected="true"]')?.dataset.docTab
-    : view === 'vision' && visionTaskId !== 'background-removal' ? visionTaskId : undefined;
+  const selectedTool = view === 'vision' && visionTaskId === 'background-removal' ? undefined : activeTool(view);
   const tool = options.tool ?? selectedTool;
   setPage(view, tool, options.keepSpeechLink);
 
@@ -2254,6 +2296,9 @@ function bindEvents(): void {
     }
   });
 
+  for (const id of ['history-search', 'history-tool', 'history-period']) {
+    document.getElementById(id)!.addEventListener('input', drawHistory);
+  }
   els.historyEnabled.addEventListener('change', () => {
     void toggleHistory(els.historyEnabled.checked);
   });
@@ -2264,6 +2309,12 @@ function bindEvents(): void {
 
   els.historyList.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
+    const repeat = target.closest<HTMLButtonElement>('[data-repeat]');
+    if (repeat) {
+      const entry = historyItems.find(item => item.id === repeat.dataset.repeat);
+      if (entry) void repeatHistory(entry).catch(error => showToast(describeError(error)));
+      return;
+    }
     const remove = target.closest<HTMLButtonElement>('[data-history-delete]');
     if (remove) {
       const id = remove.dataset.historyDelete;
@@ -2886,68 +2937,195 @@ function saveBlob(blob: Blob, name: string): void {
 }
 
 function renderHistoryControls(): void {
-  els.historyEnabled.checked = isHistoryEnabled();
-  els.historyClear.disabled = !els.historyEnabled.checked;
-  if (!els.historyEnabled.checked) {
-    els.historyList.innerHTML =
-      '<p class="rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-slate-400">History is off. Nothing is saved.</p>';
+  const enabled = els.historyEnabled.checked = isHistoryEnabled();
+  document.getElementById('history-browser')!.hidden = !enabled;
+  if (!enabled) {
+    historyItems = [];
+    byId<HTMLInputElement>('history-search').value = '';
+    els.historyList.innerHTML = '<div class="history-empty"><strong>History is off</strong>Enable Save history to keep completed jobs and reuse their settings here.</div>';
   }
 }
 
 async function refreshHistory(): Promise<void> {
-  if (els.historyEnabled.disabled) return;
-  if (!isHistoryEnabled()) {
-    renderHistoryControls();
-    return;
-  }
-
+  if (currentView !== 'history' || els.historyEnabled.disabled) return;
+  renderHistoryControls();
+  if (!isHistoryEnabled()) return;
   try {
     const entries = await listHistory();
-    renderHistoryList(entries);
+    if (!isHistoryEnabled() || currentView !== 'history') return;
+    historyItems = entries;
+    const selector = byId<HTMLSelectElement>('history-tool');
+    const previous = selector.value;
+    const views = new Set(entries.map(historyView));
+    selector.replaceChildren(new Option('All tools', ''));
+    for (const view of views) selector.add(new Option(VIEW_META[view].title, view));
+    if (views.has(previous as AppView)) selector.value = previous;
+    drawHistory();
   } catch {
-    els.historyList.innerHTML =
-      '<p class="rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[10px] leading-relaxed text-amber-300">History storage is unavailable in this browser context.</p>';
+    els.historyList.textContent = 'History storage is unavailable in this browser.';
   }
 }
 
-function renderHistoryList(entries: HistoryEntry[]): void {
-  if (!entries.length) {
-    els.historyList.innerHTML =
-      '<p class="rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2 text-[10px] leading-relaxed text-slate-400">No saved transcripts yet.</p>';
-    els.historyClear.disabled = true;
+function historyView(item: HistoryItem): AppView {
+  return 'view' in item ? item.view : 'transcribe';
+}
+
+function drawHistory(): void {
+  const search = byId<HTMLInputElement>('history-search');
+  const tool = byId<HTMLSelectElement>('history-tool');
+  const period = byId<HTMLSelectElement>('history-period');
+  const title = (item: HistoryItem) => VIEW_META[historyView(item)].title;
+  const items = filterHistory(historyItems, search.value, tool.value, Number(period.value), title);
+  els.historyClear.disabled = !historyItems.length;
+  document.getElementById('history-count')!.textContent = items.length + (items.length === 1 ? ' job' : ' jobs');
+  if (!items.length) {
+    els.historyList.innerHTML = historyItems.length
+      ? '<div class="history-empty"><strong>No matching jobs</strong><button class="btn-ghost">Reset filters</button></div>'
+      : '<div class="history-empty"><strong>No saved jobs yet</strong>Completed jobs will appear here. Turning history off deletes them.</div>';
+    els.historyList.querySelector('button')?.addEventListener('click', () => {
+      search.value = tool.value = '';
+      period.value = '0';
+      drawHistory();
+    });
     return;
   }
-
-  els.historyClear.disabled = false;
-  els.historyList.innerHTML = entries
-    .map((entry) => {
-      const excerpt = entry.text.replace(/\s+/g, ' ').slice(0, 90);
-      const date = new Date(entry.createdAt).toLocaleString();
-      return `
-        <div class="flex items-start gap-2 rounded-lg border border-white/5 bg-white/[0.03] p-2">
-          <button type="button" data-history-id="${entry.id}" class="min-w-0 flex-1 text-left">
-            <span class="block truncate text-[11px] font-medium text-slate-200">${escapeHtml(
-              entry.fileName ?? 'Untitled recording',
-            )}</span>
-            <span class="mt-0.5 block truncate text-[10px] text-slate-400">${escapeHtml(
-              date,
-            )} · ${formatDuration(entry.duration)} · ${escapeHtml(entry.modelName)}</span>
-            <span class="mt-0.5 block truncate text-[10px] text-slate-400">${escapeHtml(
-              excerpt,
-            )}</span>
-          </button>
-          <button type="button" data-history-delete="${entry.id}" class="icon-btn shrink-0" aria-label="Delete this saved transcript">
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5" />
-            </svg>
-          </button>
+  const esc = escapeHtml;
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  let group = '';
+  const expanded = new Set(Array.from(els.historyList.querySelectorAll('details[open]'), node => node.id));
+  els.historyList.innerHTML = items.map(item => {
+    const date = new Date(item.createdAt);
+    const day = date.toDateString();
+    const heading = day === today.toDateString() ? 'Today' : day === yesterday.toDateString() ? 'Yesterday'
+      : date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+    const header = group !== day ? '<h3>' + esc(heading) + '</h3>' : '';
+    group = day;
+    const id = esc(item.id);
+    const job = 'view' in item;
+    const label = job ? item.label : 'Transcription';
+    const name = item.fileName || (job ? label : 'Untitled recording');
+    const settings = jobSettings(item);
+    const summary = [item.fileName ? label : title(item), settings].filter(Boolean).join(' · ');
+    const extra = job ? Object.entries(item.controls).map(([key, value]) =>
+      [key.replace(/^(studio|tts|rec|q|vision|doc)-/, '').replaceAll('-', ' ').replace(/([a-z])([A-Z])/g, '$1 $2'), value])
+      : [['Duration', formatDuration(item.duration)], ['Model', item.modelName], ['Variant', item.variantId],
+         ['Backend', item.backend], ...(item.language === undefined ? [] : [['Language', item.language || 'Auto'], ['Clean text', item.clean ? 'On' : 'Off']])];
+    const details = extra.map(([key, value]) => '<div><dt>' + esc(key) + '</dt><dd>' + esc(value === 'true' ? 'On' : value === 'false' || !value ? 'Off' : value) + '</dd></div>').join('');
+    const action = !job || item.audioAction || item.view === 'converter' ? 'Run again' : Object.keys(item.controls).length ? 'Reuse settings' : 'Open tool';
+    return header + `<article class="history-row" data-kind="${historyView(item)}">
+      <details id="saved-${id}" ${expanded.has('saved-' + item.id) ? 'open' : ''}>
+        <summary>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+          <span class="history-copy"><strong title="${esc(name)}">${esc(name)}</strong><span>${esc(summary)}</span></span>
+          <time title="${esc(date.toLocaleString())}">${esc(date.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}))}</time>
+        </summary>
+        <div class="history-details"><strong>${esc(title(item))} · ${esc(date.toLocaleString())}</strong>
+          <p>${esc(summary)}</p><dl>${details}</dl>
+          ${job ? '' : '<p>' + esc(item.text.slice(0, 420)) + (item.text.length > 420 ? '…' : '') + '</p>'}
+          <button type="button" class="btn-ghost" data-history-delete="${id}">Delete job</button>
         </div>
-      `;
-    })
-    .join('');
+      </details>
+      <div class="history-actions">
+        ${job ? '' : '<button type="button" class="btn-ghost" data-history-id="' + id + '">Transcript</button>'}
+        <button type="button" data-repeat="${id}" title="${action === 'Run again' ? 'Choose a source file to run again' : action}">${action}</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+async function repeatHistory(item: HistoryItem): Promise<void> {
+  const view = historyView(item);
+  if (jobTray.running(view) || (view === 'transcribe' && state.busy !== 'idle')) {
+    showToast('Wait for the current job in this tool to finish.');
+    return;
+  }
+  if (!('view' in item) || item.audioAction || view === 'converter') {
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    if (view === 'audio' || view === 'transcribe') picker.accept = els.fileInput.accept;
+    picker.onchange = () => {
+      const files = Array.from(picker.files ?? []);
+      if (!files.length || jobTray.running(view)) return;
+      void (async () => {
+        if ('view' in item) {
+          if (item.audioAction) {
+            navigate('audio', { tool: item.tool });
+            const studio = await loadAudioEditor();
+            if (currentView !== 'audio' || !await studio.prepareRepeat(files[0])) return;
+            if (activeTool('audio') !== item.tool) return;
+            if (item.controls.engine) studio.restoreSeparation(item.controls.mode, item.controls.engine);
+            if (!restoreControls(item) || !studio.repeat(item.audioAction)) showToast('Review the settings before starting.');
+            return;
+          }
+          const converter = await loadConverterStudio();
+          navigate('converter');
+          if (!item.conversion || !converter.repeat(files[0], item.settings.toLowerCase(), item.conversion)) {
+            showToast('This file cannot use that conversion. Choose another source or format.');
+          }
+          return;
+        }
+        const model = SUPPORTED_MODELS.find(m => m.id === item.modelId);
+        if (!model || state.busy !== 'idle') return showToast('This model is unavailable right now.');
+        await flushHistoryEdit();
+        navigate('transcribe');
+        state.modelId = model.id;
+        state.variantId = item.variantId;
+        state.language = item.language || '';
+        els.cleanMode.checked = Boolean(item.clean && model.cleanMode);
+        if (item.cpu !== undefined) {
+          deviceChosen = true;
+          state.forceCpu = els.forceCpu.checked = item.cpu;
+        }
+        renderModelPicker();
+        handleModelSettingsChange();
+        await handleFile(files[0]);
+        if (!state.audio || state.file !== files[0]) return;
+        if (state.variantId !== item.variantId || (item.cpu !== undefined && modelRunsOnCpu() !== item.cpu)
+          || state.language !== (item.language ?? '') || Boolean(item.clean) !== currentClean()) {
+          return showToast('Some settings changed on this device. Review them before starting.');
+        }
+        await transcribe();
+      })().catch(error => showToast(describeError(error)));
+    };
+    picker.click();
+    return;
+  }
+  navigate(view, { tool: item.tool });
+  if (view === 'audio') {
+    const studio = await loadAudioEditor();
+    if (currentView !== view) return;
+    if (item.controls.engine) studio.restoreSeparation(item.controls.mode, item.controls.engine);
+  }
+  if (view === 'video' && (item.controls.container || item.controls.audioFormat)) {
+    const editor = await loadVideoEditor();
+    if (currentView !== view) return;
+    showToast(editor.restoreExport(item.controls)
+      ? 'Check the current project, frame rate and range before exporting.'
+      : 'Open a project first, then reuse the export settings.');
+    return;
+  }
+  if (view === 'documents') await loadDocumentStudio();
+  if (view === 'tools') await loadQuickTools();
+  if (view === 'record') await loadRecordStudio();
+  if (currentView !== view) return;
+  if (view === 'record') {
+    Array.from(document.querySelectorAll<HTMLInputElement>('[name="rec-mode"]')).find(el => el.value === item.controls.source)?.click();
+  }
+  if (view === 'vision') {
+    Array.from(els.visionTaskGrid.querySelectorAll<HTMLElement>('[data-vision-task]')).find(el => el.dataset.visionTask === item.tool)?.click();
+  }
+  const complete = restoreControls(item);
+  if (view === 'tts') renderVoiceGallery();
+  if (Object.keys(item.controls).length) showToast(complete ? 'Settings restored. Review the input before starting.' : 'Some settings are unavailable. Review before starting.');
 }
 
 async function toggleHistory(enabled: boolean): Promise<void> {
+  if (!enabled && historyItems.length && !window.confirm('Turn off history and delete all saved jobs and transcripts?')) {
+    els.historyEnabled.checked = true;
+    return;
+  }
   setHistoryEnabled(enabled);
   els.historyClear.disabled = !enabled;
 
@@ -2973,7 +3151,7 @@ async function toggleHistory(enabled: boolean): Promise<void> {
     return;
   }
 
-  showToast('History is on. New transcripts are saved locally.');
+  showToast('History is on. New jobs are saved locally.');
   await refreshHistory();
 }
 
@@ -2986,6 +3164,9 @@ function persistTranscript(text: string): void {
     modelId: state.modelId,
     modelName: state.exportMeta.modelName,
     variantId: state.variantId,
+    language: state.language,
+    clean: els.cleanMode.checked && Boolean(currentModel().cleanMode),
+    cpu: modelRunsOnCpu(),
     fileName: state.exportMeta.fileName,
     duration: state.exportMeta.duration,
     backend: state.engine?.backend ?? 'wasm',
@@ -3055,7 +3236,7 @@ async function removeHistoryEntry(id: string): Promise<void> {
 
 async function clearAllHistory(): Promise<void> {
   const confirmed = window.confirm(
-    translateUi('Delete every saved transcript from this browser? This cannot be undone.'),
+    translateUi('Delete all saved jobs and transcripts from this browser? This cannot be undone.'),
   );
   if (!confirmed) return;
 

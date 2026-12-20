@@ -3028,28 +3028,23 @@
 
       <!-- ─────────────────────────── History ─────────────────────────── -->
       <div id="view-history" class="hidden">
-        <section class="card p-5 sm:p-6">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 class="mt-1 text-lg font-semibold tracking-tight">Saved transcripts</h2>
-              <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-                Only text and timestamps are saved in this browser.
-              </p>
-            </div>
-            <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px]">
-              <input id="history-enabled" type="checkbox" class="checkbox" />
-              Save on this device
-            </label>
+        <div class="history-header">
+          <p>Transcripts, filenames and job settings stay in this browser. Source files aren't saved.</p>
+          <label><input id="history-enabled" type="checkbox" class="checkbox" /> Save history</label>
+        </div>
+        <section id="history-browser" hidden>
+          <div class="history-filters">
+            <input id="history-search" class="select" type="search" placeholder="Search files, tools, models or transcript text" aria-label="Search history" />
+            <select id="history-tool" class="select" aria-label="Filter by tool"><option value="">All tools</option></select>
+            <select id="history-period" class="select" aria-label="Filter by date">
+              <option value="0">All time</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+            </select>
           </div>
-          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-[10px] leading-relaxed text-slate-400">Turning this off deletes the local database.</p>
-            <button id="history-clear" type="button" class="btn-ghost">Clear all</button>
-          </div>
-          <div id="history-list" class="mt-4 space-y-1.5"></div>
+          <div class="history-count"><span id="history-count" role="status"></span><button id="history-clear" type="button" class="btn-ghost">Clear all</button></div>
         </section>
+        <div id="history-list"></div>
       </div>
 
-      <!-- ─────────────────────────── Settings ─────────────────────────── -->
       <div id="view-settings" class="hidden space-y-4">
         <section class="card p-5 sm:p-6">
           <div class="flex flex-wrap items-start justify-between gap-3">

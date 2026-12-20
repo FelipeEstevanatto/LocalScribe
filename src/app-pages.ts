@@ -39,7 +39,7 @@ export const appPages: AppPage[] = [
     'Extract text from images and PDFs, redact sensitive information, inspect file metadata and make cleaned copies on your device.'),
   page('models', 'models', 'Speech Models & Download Manager',
     'Compare speech recognition and text-to-speech models by language, download size and device support. Check error rates and manage local downloads.'),
-  { ...page('history', 'history', 'Transcript History', 'Review transcripts saved in this browser. Shared links do not include your saved text.'), private: true },
+  { ...page('history', 'history', 'Job History', 'Find local jobs, review transcripts and reuse model settings. Shared links do not include your history.'), private: true },
   { ...page('settings', 'settings', 'Device Settings', 'Check device support and storage, benchmark speech models and review network requests in this browser.'), private: true },
   page('audio', 'vocal-remover', 'Vocal Remover & Music Separation', 'Separate vocals from backing music to make karaoke tracks or isolate a voice. Preview and export stems locally in your browser.', 'remover'),
   page('audio', 'pitch-tempo', 'Audio Pitch & Tempo Changer', 'Change the key or speed of a song for singing, rehearsal or playback. Adjust pitch and tempo independently and export the audio.', 'pitch'),

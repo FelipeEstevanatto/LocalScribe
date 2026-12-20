@@ -234,6 +234,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
 
   return {
     start,
+    running: (view: string) => jobs.some(job => !job.done && job.view === view),
     setTitle(title: string) {
       baseTitle = title;
       if (jobs.length) render();
