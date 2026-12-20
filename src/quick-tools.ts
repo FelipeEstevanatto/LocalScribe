@@ -1,6 +1,6 @@
 import { AudioFfmpeg, AUDIO_FORMATS, saveBlobToFile, type AudioFormat, type MediaProbe } from './audio-ffmpeg';
 import { isAbortError } from './errors';
-import { toolIcon, QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
+import { toolIcon, QUICK_KEYWORDS, QUICK_TOOLS, isImageTool, quickTool, type QuickTool } from './quick-catalog';
 import { VIDEO_FORMATS, clipRange, parseTime, processVideo, timeLabel, type ToolFile, type VideoFormat, type VideoOperation, type VideoOptions } from './quick-video';
 import { IMAGE_FORMATS, canvasFor, decodeImage, drawGrid, drawLayer, drawWatermark, encodeImage, renderVideoCollage, toBlob, type ImageFormat, type Layer, type Watermark } from './quick-canvas';
 import { createZip } from './zip';
@@ -51,7 +51,11 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   const toolGrid = get('tool-grid');
   const toolCount = get('tool-count');
   const activeLabel = get('active-label');
-  const settingsTitle = get('settings-title');
+  const library = get('library');
+  const browse = get<HTMLButtonElement>('browse');
+  const search = get<HTMLInputElement>('search');
+  const reset = get<HTMLButtonElement>('reset');
+  const categories = Array.from(library.querySelectorAll<HTMLButtonElement>('[data-kind]'));
   const rotatePreview = get<HTMLVideoElement>('video');
   const canvas = get<HTMLCanvasElement>('canvas');
   const controls = get<HTMLFieldSetElement>('controls');
@@ -116,56 +120,82 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   const isImage = () => isImageTool(tool);
   const isCutout = () => tool === 'background-remover';
 
-  const TOOL_GROUPS: { label: string; ids: QuickTool[] }[] = [
-    {
-      label: 'Video',
-      ids: ['video-converter', 'video-compressor', 'video-trimmer', 'rotate-video', 'change-speed', 'reverse-video', 'extract-frames', 'video-to-gif', 'video-watermark', 'video-collage'],
-    },
-    { label: 'Audio', ids: ['extract-audio'] },
-    {
-      label: 'Image',
-      ids: ['image-converter', 'image-watermark', 'grid-maker', 'background-remover', 'image-collage'],
-    },
-  ];
+  function showLibrary(open: boolean, focus = false): void {
+    library.hidden = !open;
+    browse.setAttribute('aria-expanded', String(open));
+    if (open) {
+      clearFilters();
+      if (focus) search.focus();
+    } else if (focus) browse.focus({ preventScroll: true });
+  }
+
+  const normalized = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function filterTools(): void {
+    const category = categories.find(b => b.getAttribute('aria-pressed') === 'true')?.dataset.kind;
+    const words = normalized(search.value.trim()).split(/\s+/);
+    let matches = 0;
+    for (const card of toolGrid.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
+      const text = normalized(card.dataset.keywords + ' ' + card.textContent + ' ' + card.title);
+      card.hidden = (category !== 'all' && category !== card.dataset.kind) || !words.every(word => text.includes(word));
+      if (!card.hidden) matches++;
+    }
+    get('empty').hidden = matches > 0;
+  }
+
+  function clearFilters(): void {
+    search.value = '';
+    for (const button of categories) button.setAttribute('aria-pressed', String(button.dataset.kind === 'all'));
+    filterTools();
+  }
+
+  browse.onclick = () => showLibrary(library.hidden, true);
+  for (const button of categories) {
+    button.onclick = () => {
+      for (const other of categories) other.setAttribute('aria-pressed', String(other === button));
+      filterTools();
+    };
+  }
+  get('empty').querySelector('button')!.onclick = () => { clearFilters(); search.focus(); };
+  search.oninput = filterTools;
+  library.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (search.value) { search.value = ''; filterTools(); }
+      else showLibrary(false, true);
+      event.preventDefault();
+    } else if (event.target === search && event.key === 'Enter') {
+      event.preventDefault();
+      toolGrid.querySelector<HTMLButtonElement>('button:not([hidden])')?.click();
+    }
+  });
 
   function renderToolGrid(): void {
     toolGrid.replaceChildren();
-    for (const group of TOOL_GROUPS) {
-      const heading = document.createElement('p');
-      heading.className = 'quick-tool-group';
-      heading.dataset.quickGroup = group.label;
-      heading.textContent = t(group.label);
-      toolGrid.append(heading);
-      for (const id of group.ids) {
-        const entry = QUICK_TOOLS.find(([key]) => key === id)!;
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'quick-tool-card';
-        card.dataset.tool = id;
-        card.setAttribute('aria-pressed', String(id === tool));
-        card.innerHTML = `<span class="quick-tool-icon">${toolIcon(id)}</span><span class="quick-tool-copy"><span class="quick-tool-name"></span><span class="quick-tool-desc"></span></span>`;
-        card.querySelector('.quick-tool-name')!.textContent = t(entry[1]);
-        card.querySelector('.quick-tool-desc')!.textContent = t(entry[2]);
-        card.addEventListener('click', () => {
-          if (working) return;
-          nav.value = id;
-          selectTool(quickTool(id), true);
-        });
-        toolGrid.append(card);
-      }
+    for (const [id, name, detail] of QUICK_TOOLS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'quick-tool-card';
+      card.dataset.tool = id;
+      card.dataset.kind = isImageTool(id) ? 'image' : id === 'extract-audio' ? 'audio' : 'video';
+      card.dataset.keywords = [id, name, detail, QUICK_KEYWORDS[id]].join(' ');
+      card.innerHTML = `<span class="quick-tool-icon" aria-hidden="true">${toolIcon(id)}</span><span class="quick-tool-name"></span>`;
+      card.addEventListener('click', () => {
+        if (working) return;
+        if (id !== tool) selectTool(id, true);
+        showLibrary(false, true);
+        root.scrollIntoView({ block: 'start' });
+      });
+      toolGrid.append(card);
     }
     toolCount.textContent = String(QUICK_TOOLS.length);
   }
 
   function localizeToolGrid(): void {
-    for (const heading of toolGrid.querySelectorAll<HTMLElement>('.quick-tool-group')) {
-      heading.textContent = t(heading.dataset.quickGroup!);
-    }
     for (const card of toolGrid.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
       const entry = QUICK_TOOLS.find(([key]) => key === card.dataset.tool)!;
       card.querySelector('.quick-tool-name')!.textContent = t(entry[1]);
-      card.querySelector('.quick-tool-desc')!.textContent = t(entry[2]);
+      card.title = t(entry[2]);
     }
+    filterTools();
     syncToolSelection();
   }
 
@@ -173,12 +203,10 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     const entry = QUICK_TOOLS.find(([key]) => key === tool)!;
     activeLabel.textContent = t(entry[1]);
     description.textContent = t(entry[2]);
-    settingsTitle.textContent = t(entry[1]);
+    get('active-icon').innerHTML = toolIcon(tool);
     for (const card of toolGrid.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
       card.setAttribute('aria-pressed', String(card.dataset.tool === tool));
     }
-    const selectedCard = toolGrid.querySelector<HTMLElement>(`[data-tool="${tool}"]`);
-    requestAnimationFrame(() => selectedCard?.scrollIntoView({ block: 'nearest' }));
   }
 
   function localizeText(node: HTMLElement, key: string): void {
@@ -355,7 +383,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   }
 
   function syncPlayerRange(): void {
-    const enabled = !!field('start') && !!source?.probe;
+    const enabled = !!field('start') && !!source?.probe && batch.length <= 1;
     player.setRangeEnabled(enabled);
     if (!enabled) return;
     const start = parseTime(value('start'));
@@ -367,7 +395,52 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     }
   }
 
+  // Move the existing controls so preview, export and history share the
+  // same values. Preserve expanded sections when a layer redraws the form.
+  function organizeSettings(expanded: Set<string>) {
+    const group = (title: string, ids: string[], actions: string[] = []) => {
+      const fields = ids.map(id => field(id)?.parentElement).filter((el): el is HTMLElement => !!el);
+      const buttons = Array.from(controls.querySelectorAll<HTMLButtonElement>(':scope > button'))
+        .filter(btn => actions.includes(btn.dataset.quickLabel ?? ''));
+      if (!fields.length && !buttons.length) return;
+      const details = document.createElement('details');
+      details.dataset.section = title;
+      details.open = expanded.has(title);
+      const summary = document.createElement('summary');
+      summary.textContent = t(title);
+      if (title === 'Advanced' || title === 'Appearance') {
+        const hint = document.createElement('small');
+        hint.textContent = fields.slice(0, 2).map(el => el.querySelector('span')?.textContent).join(' · ');
+        summary.append(hint);
+      }
+      const body = document.createElement('div');
+      body.append(...fields, ...buttons);
+      details.append(summary, body);
+      controls.append(details);
+    };
+    if (isCollage()) {
+      group('Canvas', ['background', 'transparent', 'snap'], ['Fit layers to canvas']);
+      group('Layer position', ['layer-x', 'layer-y', 'layer-width', 'layer-height', 'layer-radius'], ['Center layer']);
+      group('Crop', ['layer-left', 'layer-right', 'layer-top', 'layer-bottom']);
+      group('Layer order', ['layer-end'], ['Move layer forward', 'Move layer backward', 'Duplicate layer', 'Remove layer']);
+    } else if (tool.includes('watermark')) {
+      group('Appearance', ['mark-size', 'opacity', 'margin', 'tile']);
+    } else if (tool === 'grid-maker') {
+      group('Appearance', ['line-color', 'line-width', 'opacity', 'gray']);
+    } else if (tool === 'video-compressor') {
+      group('Advanced', ['codec', 'fps', 'audio-kbps']);
+    } else if (tool === 'video-converter') {
+      group('Advanced', ['codec', 'copy'], ['Extract audio instead']);
+    } else if (['rotate-video', 'video-trimmer', 'reverse-video', 'change-speed'].includes(tool)) {
+      group('Advanced', ['quality-preset', 'quality', 'fps', 'copy']);
+    }
+    if (['video-converter', 'video-compressor', 'video-watermark', 'rotate-video', 'change-speed'].includes(tool)) {
+      group('Time range', ['start', 'end']);
+    }
+  }
+
   function makeSettings(resetRange = false): void {
+    const expanded = new Set(Array.from(controls.querySelectorAll<HTMLDetailsElement>('details[open]'), el => el.dataset.section!));
     const previous = new Map(Array.from(controls.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')).map(el => [
       el.id, { value: el.value, checked: el instanceof HTMLInputElement && el.checked },
     ]));
@@ -495,6 +568,8 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     for (const el of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input,select')) {
       if (el.id.startsWith('q-layer') || el.id === 'q-collage-time') continue;
       if (resetRange && ['q-start', 'q-end', 'q-track'].includes(el.id)) continue;
+      if (resetRange && tool === 'image-converter' && previous.get('q-scale')?.value !== 'custom'
+        && ['q-width', 'q-height'].includes(el.id)) continue;
       const prior = previous.get(el.id);
       if (!prior || el.type === 'file') continue;
       // Tools share ids with different choices (the converter's AVI is not a compressor format).
@@ -502,6 +577,8 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       el.value = prior.value;
       if (el instanceof HTMLInputElement) el.checked = prior.checked;
     }
+    organizeSettings(expanded);
+    updateFieldVisibility();
     syncPlayerRange();
   }
 
@@ -937,7 +1014,8 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   function update(): void {
     const hasSource = isCollage() ? layers.length > 0 : !!source;
     const hasBusy = !!working;
-    input.disabled = drop.disabled = nav.disabled = hasBusy;
+    input.disabled = drop.disabled = nav.disabled = reset.disabled = hasBusy;
+    root.classList.toggle('quick-loaded', hasSource);
     setAppLocaleDisabled(hasBusy);
     for (const card of toolGrid.querySelectorAll<HTMLButtonElement>('[data-tool]')) card.disabled = hasBusy;
     drop.textContent = t(isCollage() ? 'Drop or add files' : hasSource ? 'Replace image or video' : 'Drop a file or browse');
@@ -970,12 +1048,21 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       input.disabled = !visible;
       if (input.parentElement) input.parentElement.hidden = !visible;
     };
+    if (isCollage()) {
+      show('width', value('aspect') === 'custom');
+      show('height', value('aspect') === 'custom');
+      show('background', !checked('transparent'));
+    }
     if (tool === 'video-converter') {
       // The codec applies when re-encoding to a format the browser engine writes.
       show('codec', value('video-format') in COMPRESS_FORMATS && !checked('copy'));
       refreshCodecOptions();
     }
     if (tool === 'video-compressor') {
+      const timeRange = controls.querySelector<HTMLDetailsElement>('[data-section="Time range"]');
+      if (timeRange) timeRange.hidden = batch.length > 1;
+      show('start', batch.length <= 1);
+      show('end', batch.length <= 1);
       const qualityMode = value('target') === '0';
       show('target-size', value('target') === 'custom');
       show('quality', qualityMode);
@@ -983,6 +1070,8 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       refreshCodecOptions();
     }
     if (tool === 'image-converter') {
+      const custom = value('scale') === 'custom';
+      for (const key of ['width', 'height', 'lock']) show(key, custom);
       const format = value('image-format');
       const lossy = format === 'jpeg' || format === 'webp';
       show('quality', lossy);
@@ -1116,6 +1205,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
         if (isCutout()) initMask(initialMask);
       }
       setResult();
+      showLibrary(false);
       makeSettings(true); draw();
       setStatus('Ready.');
     });
@@ -1444,7 +1534,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
       setField('height', resizeForImage().height);
     }
     updateFieldVisibility();
-    if (form.checkValidity()) draw();
+    if (!form.querySelector(':invalid')) draw();
     directSave.hidden = !canSaveDirectly();
   });
   controls.addEventListener('change', (event) => {
@@ -1475,6 +1565,20 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     input.value = '';
     void loadFiles(files);
   });
+  reset.onclick = () => {
+    if (working) return;
+    pause();
+    logo?.close(); logo = undefined;
+    sampled = null;
+    controls.replaceChildren();
+    makeSettings();
+    update();
+    draw();
+  };
+  controls.addEventListener('invalid', event => {
+    const details = (event.target as HTMLElement).closest('details');
+    if (details) details.open = true;
+  }, true);
   nav.addEventListener('change', () => selectTool(quickTool(nav.value), true));
   cancel.addEventListener('click', () => working?.abort());
   form.addEventListener('submit', event => { event.preventDefault(); void exportCurrent(); });
@@ -1514,7 +1618,10 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     current: () => tool,
     show(id?: string) {
       syncLanguageFromUrl();
-      if (id) selectTool(quickTool(id));
+      if (id && id !== tool) {
+        clearFilters();
+        selectTool(quickTool(id));
+      }
       options.onTool?.(tool);
     },
     pause,

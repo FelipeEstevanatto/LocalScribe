@@ -2876,22 +2876,33 @@
       <div id="view-tools" class="hidden">
         <header class="quick-header">
           <h2 class="page-title" data-quick-label="Quick tools">Quick tools</h2>
+          <button id="quick-browse" class="btn-secondary" type="button" aria-expanded="true" aria-controls="quick-library">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+            <span>All tools</span><span id="quick-tool-count">16</span>
+          </button>
         </header>
+        <select id="quick-tool" aria-label="Quick tools" hidden></select>
+        <section id="quick-library" aria-label="Quick tools">
+          <div class="quick-filters">
+            <input id="quick-search" class="select" type="search" placeholder="Search tools…" aria-label="Search tools" autocomplete="off" />
+            <div class="quick-categories">
+              <button type="button" data-kind="all" aria-pressed="true">All</button>
+              <button type="button" data-kind="video" aria-pressed="false">Video</button>
+              <button type="button" data-kind="audio" aria-pressed="false">Audio</button>
+              <button type="button" data-kind="image" aria-pressed="false">Image</button>
+            </div>
+          </div>
+          <div id="quick-tool-grid" class="quick-tool-grid"></div>
+          <div id="quick-empty" hidden><span>No matching tools</span><button type="button" class="btn-ghost">Reset filters</button></div>
+        </section>
         <div class="quick-heading">
-          <select id="quick-tool" class="select" aria-label="Quick tools"></select>
-          <div class="min-w-0">
-            <p id="quick-active-label" class="eyebrow">Video converter</p>
+          <span id="quick-active-icon" aria-hidden="true"></span>
+          <div>
+            <h3 id="quick-active-label">Video converter</h3>
             <p id="quick-description"></p>
           </div>
         </div>
         <div class="quick-workspace">
-          <aside class="card quick-library" aria-label="Quick tools">
-            <div class="quick-library-header">
-              <h2 data-quick-label="Tools">Tools</h2>
-              <span id="quick-tool-count" class="badge badge-muted">16</span>
-            </div>
-            <div id="quick-tool-grid" class="quick-tool-grid"></div>
-          </aside>
           <section class="card quick-stage" aria-labelledby="quick-source-heading">
             <div class="quick-stage-header">
               <h2 id="quick-source-heading" data-quick-label="Source">Source</h2>
@@ -2906,7 +2917,10 @@
             <p id="quick-meta" class="quick-meta"></p>
           </section>
           <form id="quick-form" class="card quick-settings">
-            <h2 id="quick-settings-title">Settings</h2>
+            <div class="quick-settings-header">
+              <h2 id="quick-settings-title" data-quick-label="Settings">Settings</h2>
+              <button type="button" id="quick-reset" class="btn-ghost">Reset</button>
+            </div>
             <fieldset id="quick-controls" class="quick-controls"></fieldset>
             <p id="quick-settings-note" class="quick-meta"></p>
             <div class="quick-actions">

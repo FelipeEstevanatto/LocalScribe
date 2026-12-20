@@ -19,6 +19,26 @@ export const QUICK_TOOLS = [
 
 export type QuickTool = typeof QUICK_TOOLS[number][0];
 
+// Include common descriptions of tasks that don't occur in their titles.
+export const QUICK_KEYWORDS: Record<QuickTool, string> = {
+  'video-converter': 'mp4 mov mkv webm avi codec transcode',
+  'video-compressor': 'compress reduce shrink smaller file size mb bitrate resolution',
+  'video-trimmer': 'trim cut split clip shorten start end',
+  'extract-audio': 'soundtrack mp3 wav flac audio from video',
+  'rotate-video': 'rotate flip mirror upside down orientation',
+  'change-speed': 'slow motion faster playback rate',
+  'reverse-video': 'backwards rewind',
+  'extract-frames': 'screenshot snapshot jpg png still frame',
+  'video-to-gif': 'animated animation loop',
+  'video-watermark': 'logo text overlay branding',
+  'video-collage': 'combine split screen layout canvas layers',
+  'image-converter': 'photo picture jpg jpeg png webp resize scale dimensions',
+  'image-watermark': 'photo logo text overlay branding',
+  'grid-maker': 'drawing reference cells print paper',
+  'background-remover': 'erase transparent remove background cutout refine',
+  'image-collage': 'photos pictures combine layout canvas layers crop',
+};
+
 export function quickTool(id: string | null | undefined): QuickTool {
   return QUICK_TOOLS.find(([key]) => key === id)?.[0] ?? QUICK_TOOLS[0][0];
 }

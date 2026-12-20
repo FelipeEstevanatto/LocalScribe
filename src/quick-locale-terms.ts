@@ -4,6 +4,13 @@
  * gzip) with a non-English UI; English needs no table.
  */
 const terms = `
+Canvas|Tela|Lienzo|Canevas|Leinwand|画布|キャンバス|캔버스|Холст
+Layer position|Posição da camada|Posición de capa|Position du calque|Ebenenposition|图层位置|レイヤー位置|레이어 위치|Положение слоя
+Crop|Recortar|Recortar|Recadrer|Zuschneiden|裁剪|切り抜き|자르기|Кадрирование
+Layer order|Ordem das camadas|Orden de capas|Ordre des calques|Ebenenreihenfolge|图层顺序|レイヤー順|레이어 순서|Порядок слоёв
+Appearance|Aparência|Apariencia|Apparence|Aussehen|外观|外観|모양|Внешний вид
+Advanced|Avançado|Avanzado|Avancé|Erweitert|高级|詳細設定|고급|Дополнительно
+Time range|Intervalo de tempo|Intervalo de tiempo|Plage temporelle|Zeitbereich|时间范围|時間範囲|시간 범위|Временной диапазон
 Quick tools|Ferramentas rápidas|Herramientas rápidas|Outils rapides|Schnellwerkzeuge|快捷工具|クイックツール|빠른 도구|Быстрые инструменты
 Open tool|Abrir ferramenta|Abrir herramienta|Ouvrir l’outil|Werkzeug öffnen|打开工具|ツールを開く|도구 열기|Открыть инструмент
 Estimated size|Tamanho estimado|Tamaño estimado|Taille estimée|Geschätzte Größe|估计大小|推定サイズ|예상 크기|Расчётный размер
