@@ -1,3 +1,4 @@
+import { createEnvelope } from '../src/studio-waveform';
 import { expect, test } from 'bun:test';
 import { analyzeTrack, tappedTempo } from '../src/music-analysis';
 import type { EditorAudio } from '../src/audio-edit';
@@ -13,7 +14,7 @@ const audio: EditorAudio = {
   silenceRatio: 0,
   activityRegions: 0,
   longestSilence: 0,
-  peaks: new Float32Array(),
+  waveform: createEnvelope(0),
 };
 
 test('key and tempo analysis detects a 120 BPM C major pattern without halving the beat', async () => {

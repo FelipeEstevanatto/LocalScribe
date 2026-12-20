@@ -28,7 +28,9 @@ test('waveform meters preserve peaks in opposing stereo channels', async () => {
   expect(audio.sampleRate).toBe(44100);
   expect(audio.peak).toBe(1);
   expect(audio.rms).toBeCloseTo(Math.SQRT1_2);
-  expect(Array.from(audio.peaks)).toEqual([1, 0]);
+  expect(Array.from(audio.waveform.upper)).toEqual([1, 0]);
+  expect(Array.from(audio.waveform.lower)).toEqual([-1, 0]);
+  expect(Array.from(audio.waveform.energy)).toEqual([1, 0]);
 });
 
 test('middle removal joins both retained ranges and preserves layout after loudness normalization', async () => {

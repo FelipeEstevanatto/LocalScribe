@@ -1,3 +1,4 @@
+import { createEnvelope, type Envelope } from './studio-waveform';
 import { audioInputName, type AudioFfmpeg, type FfmpegProgress } from './audio-ffmpeg';
 import { canRenderFast, renderFastEdit } from './audio-dsp';
 import { createAudioAnalyzer } from './audio';
@@ -13,7 +14,7 @@ export interface EditorAudio {
   silenceRatio: number;
   activityRegions: number;
   longestSilence: number;
-  peaks: Float32Array;
+  waveform: Envelope;
 }
 
 export interface AudioEdit {
@@ -169,7 +170,7 @@ export async function inspectEditorAudio(blob: Blob, signal: AbortSignal): Promi
   const frames = Math.floor(size / frameBytes);
   if (!channels || !sampleRate || !frames) throw new Error('This file contains no playable audio.');
 
-  const peaks = new Float32Array(Math.min(65536, frames));
+  const waveform = createEnvelope(frames);
   const analyzer = createAudioAnalyzer(sampleRate);
   let peak = 0;
   let squares = 0;
@@ -179,15 +180,17 @@ export async function inspectEditorAudio(blob: Blob, signal: AbortSignal): Promi
     const view = new DataView(await blob.slice(start + frame * frameBytes, start + (frame + count) * frameBytes).arrayBuffer());
     const levels = new Float32Array(count);
     for (let local = 0; local < count; local += 1) {
-      const bucket = Math.floor((frame + local) * peaks.length / frames);
+      const bucket = Math.floor((frame + local) / waveform.stride);
       let energy = 0;
       for (let channel = 0; channel < channels; channel += 1) {
-        const magnitude = Math.abs(view.getFloat32((local * channels + channel) * 4, true));
-        if (!Number.isFinite(magnitude)) continue;
-        peaks[bucket] = Math.max(peaks[bucket], magnitude);
-        peak = Math.max(peak, magnitude);
-        energy += magnitude * magnitude;
+        const value = view.getFloat32((local * channels + channel) * 4, true);
+        if (!Number.isFinite(value)) continue;
+        if (value > waveform.upper[bucket]) waveform.upper[bucket] = value;
+        if (value < waveform.lower[bucket]) waveform.lower[bucket] = value;
+        peak = Math.max(peak, Math.abs(value));
+        energy += value * value;
       }
+      waveform.energy[bucket] += energy / channels;
       levels[local] = Math.sqrt(energy / channels);
       squares += energy;
     }
@@ -197,7 +200,7 @@ export async function inspectEditorAudio(blob: Blob, signal: AbortSignal): Promi
   return {
     duration: frames / sampleRate, sampleRate, channels, channelMask, dataOffset: start,
     peak, rms: Math.sqrt(squares / (frames * channels)),
-    silenceRatio, activityRegions: speechSegments, longestSilence, peaks,
+    silenceRatio, activityRegions: speechSegments, longestSilence, waveform,
   };
 }
 

@@ -413,23 +413,3 @@ export class StemMixer {
     if (this.playing) this.frame = requestAnimationFrame(this.tick);
   };
 }
-
-/** Peak envelope of an AudioBuffer for drawing (max of all channels). */
-export function bufferPeaks(buffer: AudioBuffer, buckets = 4096): Float32Array {
-  const count = Math.min(buckets, buffer.length);
-  const peaks = new Float32Array(count);
-  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    const data = buffer.getChannelData(channel);
-    const size = data.length / count;
-    for (let bucket = 0; bucket < count; bucket += 1) {
-      const end = Math.min(data.length, Math.floor((bucket + 1) * size));
-      let peak = peaks[bucket];
-      for (let i = Math.floor(bucket * size); i < end; i += 4) {
-        const value = Math.abs(data[i]);
-        if (value > peak) peak = value;
-      }
-      peaks[bucket] = peak;
-    }
-  }
-  return peaks;
-}

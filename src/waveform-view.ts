@@ -1,3 +1,5 @@
+import { detailedEnvelope, visibleEnvelope, type Envelope, type WaveSource } from './studio-waveform';
+
 /**
  * Scrollable, zoomable waveform with an optional draggable selection.
  *
@@ -44,7 +46,12 @@ export class WaveformView {
   private readonly scroller: HTMLDivElement;
   private readonly spacer: HTMLDivElement;
   private readonly options: Required<Pick<WaveformOptions, 'height' | 'selectable' | 'ruler' | 'color'>> & WaveformOptions;
-  private peaks: Float32Array = new Float32Array();
+  private envelope?: Envelope;
+  private readonly layer = document.createElement('canvas');
+  private layerKey = '';
+  private source?: WaveSource;
+  private detailTimer?: number;
+  private detail?: ReturnType<typeof visibleEnvelope>;
   private duration = 0;
   private zoom = 1;
   private playhead = 0;
@@ -84,8 +91,12 @@ export class WaveformView {
     if ('ResizeObserver' in window) new ResizeObserver(() => this.layout()).observe(this.element);
   }
 
-  setData(peaks: Float32Array, duration: number): void {
-    this.peaks = peaks;
+  setData(envelope: Envelope, duration: number, source?: WaveSource): void {
+    this.source = source;
+    this.detail = undefined;
+    clearTimeout(this.detailTimer);
+    this.envelope = envelope;
+    this.layerKey = '';
     this.duration = duration;
     this.playhead = Math.min(this.playhead, duration);
     if (this.selection && this.selection.end > duration) this.selection = null;
@@ -276,7 +287,7 @@ export class WaveformView {
 
   private draw(): void {
     const width = this.scroller.clientWidth;
-    const { height, ruler, selectable, color } = this.options;
+    const { height, ruler, selectable } = this.options;
     if (!width) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const pixelWidth = Math.round(width * dpr);
@@ -292,7 +303,7 @@ export class WaveformView {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    if (!this.duration || !this.peaks.length) return;
+    if (!this.duration || !this.envelope?.frames) return;
 
     const top = ruler ? 18 : 0;
     const body = height - top;
@@ -308,26 +319,71 @@ export class WaveformView {
       ctx.fillRect(selStart, top, selEnd - selStart, body);
     }
 
-    // Centre line.
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
-    ctx.fillRect(0, mid, width, 1);
-
-    const bar = this.zoom > 6 ? 1 : 2;
-    const gap = this.zoom > 6 ? 0 : 1;
-    const perBucket = this.peaks.length / this.duration;
-    for (let x = 0; x < width; x += bar + gap) {
-      const t0 = left + x / pps;
-      const t1 = left + (x + bar + gap) / pps;
-      if (t0 >= this.duration) break;
-      const first = Math.floor(t0 * perBucket);
-      const last = Math.max(first + 1, Math.ceil(t1 * perBucket));
-      let peak = 0;
-      for (let i = first; i < last && i < this.peaks.length; i += 1) peak = Math.max(peak, this.peaks[i]);
-      const h = Math.max(1, Math.min(1, peak) * (body - 6));
-      const inside = !selection || (x + bar > selStart && x < selEnd);
-      ctx.fillStyle = inside ? color : 'rgba(100, 116, 139, 0.55)';
-      ctx.fillRect(x, mid - h / 2, bar, h);
+    // Cache only the visible range. Playback, selection and marker updates
+    // reuse it without walking the audio or rebuilding the paths.
+    const key = [pixelWidth, pixelHeight, dpr, this.zoom, this.scroller.scrollLeft].join(':');
+    if (this.layerKey !== key) this.detail = undefined;
+    if (key !== this.layerKey || this.detail) {
+      this.layer.width = pixelWidth;
+      this.layer.height = pixelHeight;
+      const layer = this.layer.getContext('2d');
+      if (!layer) return;
+      const framesPerPixel = this.envelope.frames / (width * this.zoom);
+      const offset = this.scroller.scrollLeft * framesPerPixel;
+      const span = width * framesPerPixel;
+      const { upper, lower, rms } = this.detail ?? visibleEnvelope(this.envelope, offset, span, pixelWidth);
+      clearTimeout(this.detailTimer);
+      const source = this.source;
+      if (!this.detail && source && this.envelope.stride > 1 && span < pixelWidth * this.envelope.stride &&
+          span * source.channels * 4 <= 16 * 1024 * 1024) {
+        // Debounce panning and keep the overview if a read fails or becomes stale.
+        this.detailTimer = window.setTimeout(() => {
+          void detailedEnvelope(source, offset, span, pixelWidth).then(detail => {
+            if (this.source !== source || this.layerKey !== key) return;
+            this.detail = detail;
+            this.schedule();
+          }).catch(() => {});
+        }, 65);
+      }
+      this.detail = undefined;
+      const radius = (body / 2 - 4) * dpr;
+      const center = mid * dpr;
+      const color = this.options.color;
+      const fill = layer.createLinearGradient(0, center - radius, 0, center + radius);
+      fill.addColorStop(0, color);
+      fill.addColorStop(0.5, ruler ? '#c4ceff' : color);
+      fill.addColorStop(1, color);
+      // Retain actual peak heights, with a brighter body for sustained sound.
+      layer.fillStyle = color;
+      layer.globalAlpha = 0.48;
+      for (let x = 0; x < pixelWidth; x++) {
+        const hi = Math.min(1, upper[x]) * radius;
+        const lo = Math.min(1, -lower[x]) * radius;
+        layer.fillRect(x, center - hi, 1, hi + lo);
+      }
+      layer.fillStyle = fill;
+      layer.globalAlpha = 1;
+      for (let x = 0; x < pixelWidth; x++) {
+        const level = Math.min(1, rms[x] * 1.65);
+        const hi = Math.min(upper[x], level) * radius;
+        const lo = Math.min(-lower[x], level) * radius;
+        layer.fillRect(x, center - hi, 1, hi + lo);
+      }
+      layer.fillStyle = 'rgba(212, 222, 255, 0.28)';
+      layer.fillRect(0, Math.floor(center), pixelWidth, 1);
+      this.layerKey = key;
     }
+    ctx.save();
+    if (selection) {
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(this.layer, 0, 0, width, height);
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.rect(selStart, top, selEnd - selStart, body);
+      ctx.clip();
+    }
+    ctx.drawImage(this.layer, 0, 0, width, height);
+    ctx.restore();
 
     if (ruler) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';

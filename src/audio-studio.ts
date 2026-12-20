@@ -32,7 +32,8 @@ import { toSrt } from './captions';
 import { createZip } from './zip';
 import type { JobHandle } from './jobs';
 import { MicrophoneRecorder } from './recorder';
-import { bufferPeaks, StemMixer, TrackPlayer } from './studio-player';
+import { bufferEnvelope } from './studio-waveform';
+import { StemMixer, TrackPlayer } from './studio-player';
 import { TransferMeter, WorkMeter } from './transfer';
 import { formatClock, WaveformView } from './waveform-view';
 
@@ -531,7 +532,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       'RMS ' + dbfs(audio.rms),
     ].join(' · ');
     historyLabel.textContent = versions.length > 1 ? `Version ${index + 1} of ${versions.length} · ${version.label}` : '';
-    wave.setData(audio.peaks, audio.duration);
+    wave.setData(audio.waveform, audio.duration, { blob: version.blob, dataOffset: audio.dataOffset, channels: audio.channels });
     const selection = wave.getSelection();
     if (!selection || selection.end > audio.duration) wave.setSelection(null);
     const time = Math.min(position, audio.duration);
@@ -1046,7 +1047,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       volumeRow.append(volume, volumeValue);
 
       const view = new WaveformView({ height: 52, ruler: false, color, label: stem.name + ' waveform. Click to seek.', onSeek: (time) => mixer.seek(time) });
-      view.setData(bufferPeaks(stem.buffer), duration);
+      view.setData(bufferEnvelope(stem.buffer), duration);
       stemViews.push(view);
 
       const side = document.createElement('div');

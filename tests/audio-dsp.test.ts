@@ -45,8 +45,10 @@ test('gain and fades are applied in the PCM domain', async () => {
 
   const faded = await renderFastEdit(source(), { ...baseEdit(), effect: 'fades', fadeIn: 0.1, fadeOut: 0.1 }, { signal });
   const fadedAudio = await inspectEditorAudio(faded, signal);
-  expect(fadedAudio.peaks[0]).toBeLessThan(0.01);
-  expect(fadedAudio.peaks[fadedAudio.peaks.length - 1]).toBeLessThan(0.01);
+  for (const side of [fadedAudio.waveform.upper, fadedAudio.waveform.lower]) {
+    expect(Math.abs(side[0])).toBeLessThan(0.01);
+    expect(Math.abs(side[side.length - 1])).toBeLessThan(0.01);
+  }
 });
 
 test('keep/remove cuts preserve the expected length', async () => {
