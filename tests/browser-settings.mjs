@@ -1,0 +1,50 @@
+import { chromium } from 'playwright';
+import { expect } from 'bun:test';
+
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH });
+try {
+  const page = await browser.newPage({ permissions: ['notifications'] });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  await page.goto(new URL('settings/', process.env.SMOKE_URL || 'http://localhost:5174/').href);
+  const ready = () => page.waitForSelector('#settings-model:not(:empty)');
+  const nav = () => page.click('#sidebar [data-view-link="settings"]');
+  await ready();
+  if (process.env.SETTINGS_SHOT) await page.screenshot({ path: 'temp/ui-settings.png' });
+  await page.check('#force-cpu');
+  await page.uncheck('#settings-notify');
+  await page.check('#settings-history');
+  await page.reload();
+  await ready();
+  expect(await page.isChecked('#force-cpu')).toBe(true);
+  expect(await page.isChecked('#settings-notify')).toBe(false);
+  expect(await page.isChecked('#settings-history')).toBe(true);
+  await page.uncheck('#force-cpu');
+  await page.check('#settings-notify');
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.click('#settings-history');
+  expect(await page.isChecked('#settings-history')).toBe(true);
+  await page.click('#settings-storage');
+  await page.waitForSelector('#engine-storage:visible');
+  await nav();
+  await page.click('#settings-change-model');
+  await page.waitForSelector('#models:visible');
+  await nav();
+  await page.locator('.preferences summary').first().click();
+  await page.waitForSelector('#benchmark-btn:visible');
+  await page.locator('.preferences summary').last().click();
+  await page.click('#receipt-run');
+  expect(await page.innerText('#receipt-status')).toContain('Armed');
+  await page.click('#receipt-clear');
+  await page.selectOption('#settings-language', 'pt');
+  await page.waitForFunction(() => document.querySelector('#quick-locale-name').textContent.includes('Portugu'));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+  if (process.env.SETTINGS_SHOT) await page.screenshot({ path: 'temp/ui-small.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+  console.log('Settings persistence, navigation, diagnostics, language and mobile layout passed.');
+} finally {
+  await browser.close();
+}

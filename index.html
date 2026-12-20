@@ -3045,94 +3045,87 @@
         <div id="history-list"></div>
       </div>
 
-      <div id="view-settings" class="hidden space-y-4">
-        <section class="card p-5 sm:p-6">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p class="eyebrow">Runtime</p>
-              <h2 class="mt-1 text-lg font-semibold tracking-tight">Device &amp; storage</h2>
-              <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-                What this browser exposes, and how much room the local model cache is using.
-              </p>
-            </div>
-            <span id="offline-badge" class="badge badge-muted">Offline ready after first visit</span>
-          </div>
-          <div class="mt-4 grid gap-4 sm:grid-cols-3">
-            <div>
-              <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">WebGPU</p>
-              <p id="webgpu-status" class="mt-1 text-sm text-slate-300">Checking…</p>
-            </div>
-            <div>
-              <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Selected cache</p>
-              <p id="cache-status" class="mt-1 text-sm text-slate-300">Checking…</p>
-            </div>
-            <div>
-              <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Storage</p>
-              <p id="storage-status" class="mt-1 text-sm text-slate-300">Checking…</p>
-              <div class="mt-2 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                <span id="storage-usage-label">0 B used</span>
-                <span id="storage-quota-label">of 0 B</span>
-              </div>
-              <div class="progress-track mt-1.5">
-                <div id="storage-bar" class="progress-bar" role="progressbar" aria-label="Cache storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+      <div id="view-settings" class="hidden">
+        <div class="preferences">
+          <section>
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z"/></svg>General</h2>
+            <div class="pref-list">
+              <label class="pref-row">
+                <span>Language</span>
+                <select id="settings-language" class="select" data-no-i18n></select>
+              </label>
+              <label class="pref-row">
+                <span>Job notifications<small id="settings-notice">Notify me when done</small></span>
+                <input id="settings-notify" type="checkbox" role="switch" class="pref-switch" />
+              </label>
+              <div class="pref-row">
+                <label for="settings-history">Save history<small>Turning this off deletes the local database.</small></label>
+                <button type="button" data-view-link="history" class="pref-link">Local history →</button>
+                <input id="settings-history" type="checkbox" role="switch" class="pref-switch" />
               </div>
             </div>
-          </div>
-          <p id="storage-detail" class="mt-3 text-[10px] leading-relaxed text-slate-400"></p>
-          <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-white/5 pt-4">
-            <button id="install-app" type="button" class="btn-secondary hidden">Install app</button>
-            <button type="button" data-view-link="models" class="btn-ghost">Manage downloaded models →</button>
-            <button type="button" data-view-link="history" class="btn-ghost">Local history →</button>
-          </div>
-        </section>
-
-        <section class="card p-5 sm:p-6">
-          <p class="eyebrow">Performance</p>
-          <h2 class="mt-1 text-lg font-semibold tracking-tight">Benchmark this device</h2>
-          <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-            Test the selected model on the bundled English sample. Compare word error rate, model load time,
-            and median warm inference time across supported backends.
-          </p>
-          <label class="mt-3 flex items-center gap-2 text-[11px] text-slate-300">
-            <input id="benchmark-reference" type="checkbox" class="checkbox" />
-            Include the WebGPU.Studio WASM preset (Whisper Tiny English, up to 66 MB)
-          </label>
-          <label class="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-3 text-[11px] leading-relaxed text-slate-400">
-            <input id="force-cpu" type="checkbox" class="checkbox mt-0.5" />
-            <span>
-              Force CPU / WASM
-              <span class="mt-0.5 block text-[10px] text-slate-400">
-                Useful for comparing backends. Models that require WebGPU still use it.
-              </span>
-            </span>
-          </label>
-          <div class="mt-3 flex flex-wrap items-center gap-2">
-            <button id="benchmark-btn" type="button" class="btn-secondary">Test this device</button>
-            <button id="benchmark-cancel" type="button" class="btn-ghost hidden">Cancel benchmark</button>
-            <span id="benchmark-status" class="text-[10px] leading-relaxed text-slate-400">
-              No benchmark run yet.
-            </span>
-          </div>
-          <div id="benchmark-result" class="mt-2 hidden whitespace-pre-wrap rounded-lg border border-white/5 bg-white/[0.03] p-3 font-mono text-[10px] leading-relaxed text-slate-300"></div>
-        </section>
-
-        <section class="card p-5 sm:p-6">
-          <p class="eyebrow">Privacy</p>
-          <h2 class="mt-1 text-lg font-semibold tracking-tight">Request receipt</h2>
-          <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-            Counts every request this page makes while a transcription runs, grouped by host. Model
-            weights come from huggingface.co; everything else should be this site. Audio and text are
-            never part of the report.
-          </p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button id="receipt-run" type="button" class="btn-secondary">Audit the next run</button>
-            <button id="receipt-clear" type="button" class="btn-ghost">Reset</button>
-          </div>
-          <p id="receipt-status" class="mt-2 text-[10px] leading-relaxed text-slate-400">
-            No audit yet. The service worker records destinations, methods, and response sizes.
-          </p>
-          <div id="receipt-result" class="mt-2 hidden whitespace-pre-wrap rounded-lg border border-white/5 bg-white/[0.03] p-3 font-mono text-[10px] leading-relaxed text-slate-300"></div>
-        </section>
+          </section>
+          <section>
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Performance</h2>
+            <div class="pref-list">
+              <div class="pref-row">
+                <div><span id="settings-model" data-no-i18n></span><small><span id="settings-variant" data-no-i18n></span> · <span id="cache-status">Checking…</span></small></div>
+                <button type="button" class="pref-link" id="settings-change-model">Change model</button>
+              </div>
+              <div class="pref-row"><span>WebGPU</span><span id="webgpu-status">Checking…</span></div>
+              <label class="pref-row">
+                <span>Force CPU / WASM<small>Models that require WebGPU still use it.</small></span>
+                <input id="force-cpu" type="checkbox" role="switch" class="pref-switch" />
+              </label>
+            </div>
+          </section>
+          <section class="pref-wide">
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-9h12l3 9v6H3zM3 13h18M6 16h2m2 0h1"/></svg>Storage</h2>
+            <div class="pref-list">
+              <div class="pref-usage">
+                <div><strong id="storage-usage-label">Checking…</strong><span id="storage-quota-label"></span><span id="storage-status"></span></div>
+                <div class="progress-track"><div id="storage-bar" class="progress-bar" role="progressbar" aria-label="Cache storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+                <p id="storage-detail"></p>
+              </div>
+              <div class="pref-row">
+                <button type="button" id="settings-storage" class="pref-link">Manage downloaded models →</button>
+                <span id="offline-badge" class="badge badge-muted">Offline ready after first visit</span>
+                <button id="install-app" type="button" class="btn-secondary hidden">Install app</button>
+              </div>
+            </div>
+          </section>
+          <section class="pref-wide">
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H4zM8 21h8m-4-4v4M8 8l3 3-3 3m5-1h3"/></svg>Diagnostics</h2>
+            <div class="pref-list">
+              <details>
+                <summary>Benchmark this device</summary>
+                <div class="pref-body">
+                  <p>Test the selected model on the bundled English sample.</p>
+                  <label><input id="benchmark-reference" type="checkbox" class="checkbox" /> Include the WebGPU.Studio WASM preset (Whisper Tiny English, up to 66 MB)</label>
+                  <div class="pref-buttons">
+                    <button id="benchmark-btn" type="button" class="btn-secondary">Test this device</button>
+                    <button id="benchmark-cancel" type="button" class="btn-ghost hidden">Cancel benchmark</button>
+                    <span id="benchmark-status" role="status">No benchmark run yet.</span>
+                  </div>
+                  <div id="benchmark-result" class="hidden pref-result"></div>
+                </div>
+              </details>
+              <details>
+                <summary>Request receipt</summary>
+                <div class="pref-body">
+                  <p>Counts every request this page makes while a transcription runs, grouped by host. Audio and text are never part of the report.</p>
+                  <div class="pref-buttons">
+                    <button id="receipt-run" type="button" class="btn-secondary">Audit the next run</button>
+                    <button id="receipt-clear" type="button" class="btn-ghost">Reset</button>
+                    <span id="receipt-status" role="status">No audit yet. The service worker records destinations, methods, and response sizes.</span>
+                  </div>
+                  <div id="receipt-result" class="hidden pref-result"></div>
+                </div>
+              </details>
+            </div>
+          </section>
+          <span id="build-info" class="pref-wide font-mono">LocalScribe</span>
+        </div>
       </div>
 
       <!-- ─────────────────────────── File Converter ─────────────────────────── -->
@@ -3454,7 +3447,6 @@
           <a class="text-slate-400 underline decoration-white/10 underline-offset-2 transition hover:text-slate-200" href="./tools/image-converter/">Image converter</a>
         </nav>
         <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span id="build-info" class="font-mono">LocalScribe</span>
           <details class="footer-credits">
             <summary>Model credits &amp; licenses</summary>
             <p class="mt-2 max-w-4xl">

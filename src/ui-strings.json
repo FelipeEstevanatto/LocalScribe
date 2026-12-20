@@ -1218,5 +1218,15 @@
   "History is off",
   "Enable Save history to keep completed jobs and reuse their settings here.",
   "Completed jobs will appear here. Turning history off deletes them.",
-  "Choose a source file to run again"
+  "Choose a source file to run again",
+  "General",
+  "Job notifications",
+  "Notify me when done",
+  "Change model",
+  "Models that require WebGPU still use it.",
+  "Diagnostics",
+  "Test the selected model on the bundled English sample.",
+  "Counts every request this page makes while a transcription runs, grouped by host. Audio and text are never part of the report.",
+  "Blocked by browser",
+  "Turn off history and delete all saved jobs and transcripts?"
 ]

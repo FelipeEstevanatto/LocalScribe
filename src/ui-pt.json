@@ -1218,5 +1218,15 @@
   "Histórico desativado",
   "Ative Salvar histórico para guardar tarefas concluídas e reutilizar as configurações aqui.",
   "As tarefas concluídas aparecerão aqui. Desativar o histórico as exclui.",
-  "Escolha um arquivo para executar novamente"
+  "Escolha um arquivo para executar novamente",
+  "Geral",
+  "Notificações de tarefas",
+  "Avisar ao concluir",
+  "Trocar modelo",
+  "Modelos que exigem WebGPU continuam usando esse recurso.",
+  "Diagnóstico",
+  "Teste o modelo selecionado com a amostra em inglês incluída.",
+  "Conta as solicitações desta página durante a transcrição, agrupadas por servidor. O relatório não inclui áudio nem texto.",
+  "Bloqueado pelo navegador",
+  "Desativar o histórico e excluir todas as tarefas e transcrições salvas?"
 ]

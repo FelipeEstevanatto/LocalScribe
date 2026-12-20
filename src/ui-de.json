@@ -1218,5 +1218,15 @@
   "Verlauf deaktiviert",
   "Aktiviere den Verlauf, um abgeschlossene Aufträge zu speichern und ihre Einstellungen wiederzuverwenden.",
   "Abgeschlossene Aufträge erscheinen hier. Beim Deaktivieren des Verlaufs werden sie gelöscht.",
-  "Quelldatei für den erneuten Start auswählen"
+  "Quelldatei für den erneuten Start auswählen",
+  "Allgemein",
+  "Auftragsbenachrichtigungen",
+  "Bei Abschluss benachrichtigen",
+  "Modell ändern",
+  "Modelle, die WebGPU benötigen, verwenden es weiterhin.",
+  "Diagnose",
+  "Teste das gewählte Modell mit dem mitgelieferten englischen Beispiel.",
+  "Zählt die Anfragen dieser Seite während der Transkription, gruppiert nach Host. Der Bericht enthält weder Audio noch Text.",
+  "Vom Browser blockiert",
+  "Verlauf deaktivieren und alle gespeicherten Aufträge und Transkripte löschen?"
 ]

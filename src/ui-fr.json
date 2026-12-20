@@ -1218,5 +1218,15 @@
   "Historique désactivé",
   "Activez l’historique pour conserver les tâches terminées et réutiliser leurs réglages ici.",
   "Les tâches terminées apparaîtront ici. Désactiver l’historique les supprime.",
-  "Choisissez un fichier source pour relancer la tâche"
+  "Choisissez un fichier source pour relancer la tâche",
+  "Général",
+  "Notifications de tâches",
+  "Me prévenir à la fin",
+  "Changer de modèle",
+  "Les modèles nécessitant WebGPU continueront de l’utiliser.",
+  "Diagnostic",
+  "Testez le modèle sélectionné avec l’extrait anglais fourni.",
+  "Compte les requêtes de cette page pendant la transcription, regroupées par hôte. Le rapport ne contient ni audio ni texte.",
+  "Bloqué par le navigateur",
+  "Désactiver l’historique et supprimer toutes les tâches et transcriptions enregistrées ?"
 ]

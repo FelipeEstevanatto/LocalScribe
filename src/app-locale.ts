@@ -34,6 +34,8 @@ function languageName(language: QuickLanguage): string {
 }
 
 export function setAppLocaleDisabled(disabled: boolean): void {
+  const settings = document.querySelector<HTMLSelectElement>('#settings-language');
+  if (settings) settings.disabled = disabled;
   const toggle = document.getElementById('quick-locale-toggle') as HTMLButtonElement | null;
   if (toggle) toggle.disabled = disabled;
 }
@@ -46,11 +48,13 @@ export function setupAppLocale(): void {
   if (!root || !toggle || !label || !options) return;
 
   let language = preferredQuickLanguage();
+  const settings = document.querySelector<HTMLSelectElement>('#settings-language');
   const onTools = () => document.body.dataset.view === 'tools';
 
   const refresh = (): void => {
     const name = languageName(language);
     label.textContent = name;
+    if (settings) settings.value = language;
     toggle.title = quickTranslate(language, 'Change language');
     toggle.setAttribute('aria-label', `${quickTranslate(language, 'Change language')} · ${name}`);
     options.setAttribute('aria-label', quickTranslate(language, 'Language'));
@@ -78,7 +82,7 @@ export function setupAppLocale(): void {
     toggle.setAttribute('aria-expanded', String(next));
   };
 
-  const choose = (next: QuickLanguage): void => {
+  const choose = (next: QuickLanguage, returnFocus = true): void => {
     if (next !== language) {
       if (onTools()) {
         // Pin the implicit locale in this history entry, so Back restores the
@@ -106,10 +110,14 @@ export function setupAppLocale(): void {
         window.dispatchEvent(new CustomEvent<QuickLanguage>(QUICK_LOCALE_EVENT, { detail: language }));
       });
     }
-    close(true);
+    close(returnFocus);
   };
 
+  settings?.addEventListener('change', () => {
+    if (isQuickLanguage(settings.value)) choose(settings.value, false);
+  });
   for (const [code, name] of QUICK_LANGUAGES) {
+    settings?.add(new Option(name, code));
     const item = document.createElement('a');
     item.textContent = name;
     item.dataset.language = code;

@@ -35,6 +35,10 @@ const SHOW_AFTER_MS = 1200;
 const LINGER_MS = 8000;
 const RUNNING_KEY = 'localscribe.jobs.running';
 
+const NOTICE_KEY = 'localscribe:mute-job-notifications';
+let muted = false;
+try { muted = localStorage.getItem(NOTICE_KEY) === '1'; } catch { /* Session only. */ }
+
 export function setupJobTray(options: { navigate: (view: string) => void; currentView: () => string; viewTitle: (view: string) => string }) {
   const jobs: Job[] = [];
   let nextId = 0;
@@ -52,10 +56,30 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
   notify.type = 'button';
   notify.className = 'job-notify';
   notify.textContent = 'Notify me when done';
-  notify.addEventListener('click', async () => {
-    await Notification.requestPermission().catch(() => 'denied');
+  const preference = document.querySelector<HTMLInputElement>('#settings-notify');
+  function syncPreference() {
+    if (!preference) return;
+    const supported = 'Notification' in window;
+    const blocked = supported && Notification.permission === 'denied';
+    preference.checked = supported && !muted && Notification.permission === 'granted';
+    preference.disabled = !supported || blocked;
+    document.getElementById('settings-notice')!.textContent = !supported ? 'Unavailable'
+      : blocked ? 'Blocked by browser' : 'Notify me when done';
+  }
+  async function setNotifications(enabled: boolean) {
+    if (enabled && Notification.permission === 'default') {
+      if (preference) preference.disabled = true;
+      await Notification.requestPermission().catch(() => 'denied');
+    }
+    muted = !enabled;
+    try { localStorage.setItem(NOTICE_KEY, muted ? '1' : '0'); } catch { /* Session only. */ }
+    syncPreference();
     render();
-  });
+  }
+  notify.addEventListener('click', () => void setNotifications(true));
+  preference?.addEventListener('change', () => void setNotifications(preference.checked));
+  window.addEventListener('focus', syncPreference);
+  syncPreference();
   head.append(title, notify);
   const list = document.createElement('div');
   list.className = 'job-list';
@@ -80,7 +104,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     tray.classList.toggle('hidden', !shown.length);
     const running = shown.filter((job) => !job.done);
     title.textContent = running.length ? `Running · ${running.length}` : 'Finished';
-    notify.classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default' || !running.length);
+    notify.classList.toggle('hidden', muted || !('Notification' in window) || Notification.permission !== 'default' || !running.length);
     if (list.children.length !== shown.length || shown.some((job, i) => list.children[i] !== job.element)) {
       list.replaceChildren(...shown.map((job) => job.element));
     }
@@ -202,7 +226,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
         }
         render();
         const away = document.hidden || options.currentView() !== job.view;
-        if (away && 'Notification' in window && Notification.permission === 'granted') {
+        if (away && !muted && 'Notification' in window && Notification.permission === 'granted') {
           const notification = new Notification(ok ? `${label} · done` : `${label} · stopped`, { body: message, tag: `job-${job.id}` });
           notification.onclick = () => {
             window.focus();

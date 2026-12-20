@@ -1218,5 +1218,15 @@
   "Historial desactivado",
   "Activa Guardar historial para guardar tareas completadas y reutilizar sus ajustes aquí.",
   "Las tareas completadas aparecerán aquí. Si desactivas el historial, se eliminarán.",
-  "Elige un archivo para volver a ejecutar la tarea"
+  "Elige un archivo para volver a ejecutar la tarea",
+  "General",
+  "Notificaciones de tareas",
+  "Avisarme al terminar",
+  "Cambiar modelo",
+  "Los modelos que requieren WebGPU seguirán usándolo.",
+  "Diagnóstico",
+  "Prueba el modelo seleccionado con la muestra en inglés incluida.",
+  "Cuenta las solicitudes de esta página durante la transcripción, agrupadas por servidor. El informe no incluye audio ni texto.",
+  "Bloqueado por el navegador",
+  "¿Desactivar el historial y eliminar todas las tareas y transcripciones guardadas?"
 ]

@@ -336,6 +336,7 @@ const els = {
   polishToggle: byId<HTMLInputElement>('polish-toggle'),
   runStats: byId<HTMLParagraphElement>('run-stats'),
   historyEnabled: byId<HTMLInputElement>('history-enabled'),
+  settingsHistory: byId<HTMLInputElement>('settings-history'),
   historyClear: byId<HTMLButtonElement>('history-clear'),
   historyList: byId<HTMLDivElement>('history-list'),
   clearBtn: byId<HTMLButtonElement>('clear-btn'),
@@ -393,7 +394,7 @@ const VIEW_META: Record<AppView, { title: string }> = {
   video: { title: 'Video editor' },
   models: { title: 'Models & storage' },
   history: { title: 'History' },
-  settings: { title: 'Settings & verification' },
+  settings: { title: 'Settings' },
 };
 
 let currentView: AppView = 'home';
@@ -1557,6 +1558,11 @@ function navigate(
     scrollToSelectedModel();
   }
   if (view === 'settings') {
+    els.settingsHistory.checked = isHistoryEnabled();
+    els.settingsHistory.disabled = els.historyEnabled.disabled;
+    document.getElementById('settings-model')!.textContent = currentModel().name;
+    document.getElementById('settings-variant')!.textContent = currentVariant().id === 'default'
+      ? formatBytes(currentVariant().approxBytes) : currentVariant().id;
     void refreshStorageStatus();
     void refreshCacheStatus();
     updateOfflineBadge();
@@ -2329,8 +2335,17 @@ function bindEvents(): void {
     }
   });
 
+  document.getElementById('settings-change-model')!.onclick = () => navigate('models');
+  document.getElementById('settings-storage')!.onclick = () => {
+    navigate('models');
+    showModelPanel('engine-storage');
+  };
+  els.settingsHistory.addEventListener('change', () => void toggleHistory(els.settingsHistory.checked));
   els.forceCpu.addEventListener('change', () => {
-    setInferenceDevice(els.forceCpu.checked);
+    deviceChosen = false;
+    state.forceCpu = els.forceCpu.checked;
+    try { localStorage.setItem('localscribe:force-cpu', state.forceCpu ? '1' : '0'); } catch { /* Session only. */ }
+    handleModelSettingsChange();
   });
 
   els.deviceWebgpu.addEventListener('click', () => {
@@ -3122,16 +3137,17 @@ async function repeatHistory(item: HistoryItem): Promise<void> {
 }
 
 async function toggleHistory(enabled: boolean): Promise<void> {
-  if (!enabled && historyItems.length && !window.confirm('Turn off history and delete all saved jobs and transcripts?')) {
-    els.historyEnabled.checked = true;
+  if (!enabled && !window.confirm(translateUi('Turn off history and delete all saved jobs and transcripts?'))) {
+    els.settingsHistory.checked = els.historyEnabled.checked = true;
     return;
   }
   setHistoryEnabled(enabled);
+  els.settingsHistory.checked = els.historyEnabled.checked = isHistoryEnabled();
   els.historyClear.disabled = !enabled;
 
   if (!enabled) {
     lastHistoryEntry = null;
-    els.historyEnabled.disabled = true;
+    els.settingsHistory.disabled = els.historyEnabled.disabled = true;
     els.historyList.textContent = translateUi('Deleting saved history…');
     try {
       await deleteHistoryDatabase(() => {
@@ -3146,7 +3162,7 @@ async function toggleHistory(enabled: boolean): Promise<void> {
       els.historyList.textContent = translateUi(message);
       showToast(message);
     } finally {
-      els.historyEnabled.disabled = false;
+      els.settingsHistory.disabled = els.historyEnabled.disabled = false;
     }
     return;
   }
@@ -6392,6 +6408,7 @@ function formatRelease(value: string): string {
 
 function loadPreferences(): void {
   try {
+    state.forceCpu = els.forceCpu.checked = localStorage.getItem('localscribe:force-cpu') === '1';
     const savedModel = localStorage.getItem(MODEL_KEY);
     const savedVariant = localStorage.getItem(VARIANT_KEY);
     const legacyPreset = localStorage.getItem(LEGACY_PRESET_KEY);
@@ -6712,7 +6729,7 @@ async function refreshStorageStatus(): Promise<void> {
   );
 
   els.storageUsageLabel.textContent = formatBytes(used);
-  els.storageQuotaLabel.textContent = `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}% · ${formatBytes(info.quota)}`;
+  els.storageQuotaLabel.textContent = `/ ${formatBytes(info.quota)} · ${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
   setBar(els.storageBar, percent);
   note.textContent = info.persisted
     ? 'Storage is persistent.'
