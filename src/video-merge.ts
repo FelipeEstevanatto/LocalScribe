@@ -99,6 +99,7 @@ import {
 } from './video-merge-args';
 import { AUDIO_FORMATS, type AudioFormat } from './audio-ffmpeg';
 import { advanceSource, normalizeSpeed, normalizeSpeedPoints, ratesFromTimeline, speedAtSource, type PlaybackRates } from './video-retime';
+import { paintEnvelope } from './studio-waveform';
 import { formatClock } from './waveform-view';
 import { createZip, readZip } from './zip';
 import {
@@ -364,7 +365,7 @@ export interface MergeOptions {
   /** Cues of the current Transcribe result, if any. */
   getTranscriptCues: () => Cue[] | null;
   /** Report a long-running job to the app's job tray. */
-  trackJob?: (label: string) => { update: (fraction: number, detail?: string) => void; finish: (message: string, ok?: boolean) => void };
+  trackJob?: (label: string) => import('./jobs').JobHandle;
   /** Open this clip in the transcriber and keep the timeline intact. */
   sendToTranscribe?: (file: File) => void | Promise<void>;
   /** Open this clip's sound in the Audio studio. */
@@ -393,11 +394,13 @@ const FILMSTRIP_CACHE_VERSION = 3;
 const PEAKS_PER_SECOND = 120;
 const MIN_PEAK_BUCKETS = 8192;
 const MAX_PEAK_BUCKETS = 32768;
-const WAVEFORM_CACHE_VERSION = 1;
+const WAVEFORM_CACHE_VERSION = 2;
 const waveforms = new WeakMap<Float32Array, Waveform>();
 const waveformLoudness = new WeakMap<Float32Array, number>();
 /** Keep waveform canvases sharp at deep zoom without unbounded GPU memory. */
 const MAX_WAVE_CANVAS_WIDTH = 32767;
+// The overview draws one value per column. Larger backing stores only
+// stretch it and waste GPU memory on every track. Zoom detail is separate.
 const MAX_WAVE_COLUMNS = 8192;
 /** Render sharp detail around the viewport instead of stretching the base strip. */
 const DETAIL_MARGIN_RATIO = 0.25;
@@ -876,7 +879,7 @@ function trimDecodedAudioCache(): void {
 function bufferEnvelopeRange(buffer: AudioBuffer, start: number, end: number, buckets: number): WaveEnvelope {
   const envelope = makeEnvelope(buckets);
   for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    addWavePlane(envelope, buffer.getChannelData(channel), 0, buffer.sampleRate, start, end);
+    addWavePlane(envelope, buffer.getChannelData(channel), 0, buffer.sampleRate, start, end, 0, buffer.numberOfChannels);
   }
   return envelope;
 }
@@ -8299,6 +8302,33 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     image.src = detail.url;
   }
 
+  function paintDetail(
+    ctx: CanvasRenderingContext2D, source: WaveEnvelope | Float32Array, width: number, height: number,
+    pad: number, seconds: number, gain: number, core: string,
+  ): void {
+    const count = source instanceof Float32Array ? source.length : source.max.length;
+    const half = Math.max(count / width, DETAIL_WAVE_WINDOW_SECONDS * count / Math.max(0.000001, seconds)) / 2;
+    const upper = new Float32Array(width), lower = new Float32Array(width), rms = new Float32Array(width);
+    for (let x = 0; x < width; x++) {
+      const center = (x + 0.5) * count / width;
+      if (source instanceof Float32Array) {
+        upper[x] = rms[x] = peakEnvelope(source, center - half, center + half);
+        lower[x] = -upper[x];
+        continue;
+      }
+      const first = Math.max(0, Math.floor(center - half));
+      const end = Math.min(count, Math.ceil(center + half));
+      let power = 0;
+      for (let i = first; i < end; i++) {
+        upper[x] = Math.max(upper[x], source.max[i]);
+        lower[x] = Math.min(lower[x], source.min[i]);
+        power += source.power[i];
+      }
+      rms[x] = Math.sqrt(power / (end - first));
+    }
+    paintEnvelope(ctx, upper, lower, rms, width, height / 2, (height - pad) / 2, gain, ctx.fillStyle, core);
+  }
+
   function drawWaveDetail(entry: AudioBlockEntry, source: Float32Array | WaveEnvelope): void {
     const canvas = entry.detailCanvas;
     const range = entry.detailRange;
@@ -8346,56 +8376,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       gradient.addColorStop(1, 'rgba(255, 255, 255, 0.30)');
       ctx.fillStyle = gradient;
     }
-    const columns = Math.max(1, Math.min(MAX_WAVE_CANVAS_WIDTH, pixelWidth));
-    const step = pixelWidth / columns;
-    const pad = Math.max(1, Math.round(5 * dpr));
-    const rangeSeconds = Math.max(0.000001, range.end - range.start);
-    const minBucketWindow = DETAIL_WAVE_WINDOW_SECONDS * (count / rangeSeconds);
-    const tops = new Float32Array(columns);
-    const bottoms = new Float32Array(columns);
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      const centerBucket = ((x + step / 2) / pixelWidth) * count;
-      const half = Math.max(((step / pixelWidth) * count) / 2, minBucketWindow / 2);
-      let top: number;
-      let bottom: number;
-      if (asymmetric) {
-        const first = Math.max(0, Math.floor(centerBucket - half));
-        const last = Math.min(count - 1, Math.floor(centerBucket + half));
-        let positive = 0;
-        let negative = 0;
-        for (let index = first; index <= last; index += 1) {
-          if (envelope!.max[index] > positive) positive = envelope!.max[index];
-          if (envelope!.min[index] < negative) negative = envelope!.min[index];
-        }
-        const pos = Math.pow(Math.min(1, positive * gain), 0.78);
-        const neg = Math.pow(Math.min(1, -negative * gain), 0.78);
-        top = pixelHeight / 2 - pos * (pixelHeight - pad) / 2;
-        bottom = pixelHeight / 2 + neg * (pixelHeight - pad) / 2;
-      } else {
-        const peak = peakEnvelope(peaks!, centerBucket - half, centerBucket + half);
-        const shaped = Math.pow(Math.min(1, peak * gain), 0.78);
-        const h = Math.max(1, shaped * (pixelHeight - pad));
-        top = (pixelHeight - h) / 2;
-        bottom = top + h;
-      }
-      if (bottom - top < 1) {
-        const middle = (top + bottom) / 2;
-        top = middle - 0.5;
-        bottom = middle + 0.5;
-      }
-      tops[column] = top;
-      bottoms[column] = bottom;
-      ctx.fillRect(x, top, step + 0.5, bottom - top);
-    }
-    // A bright edge makes the waveform shape readable instead of a white block.
-    const edge = Math.max(1, Math.round(dpr));
-    ctx.fillStyle = clip.muted ? 'rgba(255, 255, 255, 0.54)' : 'rgba(255, 255, 255, 0.98)';
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      ctx.fillRect(x, tops[column], step + 0.5, edge);
-      ctx.fillRect(x, bottoms[column] - edge, step + 0.5, edge);
-    }
+    paintDetail(ctx, source, pixelWidth, pixelHeight, Math.round(5 * dpr), range.end - range.start, gain, clip.muted ? '#ffffff66' : '#ebefff');
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.fillRect(0, pixelHeight / 2, pixelWidth, Math.max(1, Math.round(dpr * 0.5)));
     const length = audioClipLength(clip);
@@ -8554,54 +8535,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     gradient.addColorStop(0.5, 'rgba(125, 211, 252, 0.56)');
     gradient.addColorStop(1, 'rgba(56, 189, 248, 0.68)');
     ctx.fillStyle = gradient;
-    const columns = Math.max(1, Math.min(MAX_WAVE_CANVAS_WIDTH, pixelWidth));
-    const step = pixelWidth / columns;
-    const pad = Math.max(1, Math.round(3 * dpr));
-    const rangeSeconds = Math.max(0.000001, range.end - range.start);
-    const minBucketWindow = DETAIL_WAVE_WINDOW_SECONDS * (count / rangeSeconds);
-    const tops = new Float32Array(columns);
-    const bottoms = new Float32Array(columns);
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      const centerBucket = ((x + step / 2) / pixelWidth) * count;
-      const half = Math.max(((step / pixelWidth) * count) / 2, minBucketWindow / 2);
-      let top: number;
-      let bottom: number;
-      if (asymmetric) {
-        const first = Math.max(0, Math.floor(centerBucket - half));
-        const last = Math.min(count - 1, Math.floor(centerBucket + half));
-        let positive = 0;
-        let negative = 0;
-        for (let index = first; index <= last; index += 1) {
-          if (envelope!.max[index] > positive) positive = envelope!.max[index];
-          if (envelope!.min[index] < negative) negative = envelope!.min[index];
-        }
-        const pos = Math.pow(Math.min(1, positive * gain), 0.72);
-        const neg = Math.pow(Math.min(1, -negative * gain), 0.72);
-        top = pixelHeight / 2 - pos * (pixelHeight - pad) / 2;
-        bottom = pixelHeight / 2 + neg * (pixelHeight - pad) / 2;
-      } else {
-        const peak = peakEnvelope(peaks!, centerBucket - half, centerBucket + half);
-        const shaped = Math.pow(Math.min(1, peak * gain), 0.72);
-        const h = Math.max(1, shaped * (pixelHeight - pad));
-        top = (pixelHeight - h) / 2;
-        bottom = top + h;
-      }
-      if (bottom - top < 1) {
-        const middle = (top + bottom) / 2;
-        top = middle - 0.5;
-        bottom = middle + 0.5;
-      }
-      tops[column] = top;
-      bottoms[column] = bottom;
-      ctx.fillRect(x, top, step + 0.5, bottom - top);
-    }
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.95)';
-    for (let column = 0; column < columns; column += 1) {
-      const x = column * step;
-      ctx.fillRect(x, tops[column], step + 0.5, 1);
-      ctx.fillRect(x, bottoms[column] - 1, step + 0.5, 1);
-    }
+    paintDetail(ctx, source, pixelWidth, pixelHeight, Math.round(3 * dpr), range.end - range.start, gain, '#bceaff');
     ctx.fillStyle = 'rgba(125, 211, 252, 0.30)';
     ctx.fillRect(0, pixelHeight / 2, pixelWidth, Math.max(1, Math.round(dpr * 0.5)));
   }
@@ -9397,28 +9331,28 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
 
   function paintWaveColumns(
     ctx: CanvasRenderingContext2D, clip: VideoClip | AudioClip, peaks: Float32Array,
-    length: number, width: number, columns: number, height: number, amplitude: number, gain: number, power: number,
+    length: number, width: number, columns: number, height: number, amplitude: number, gain: number,
   ): void {
     const waveform = waveforms.get(peaks);
-    const bounds = makeEnvelope(1);
+    const bounds = makeEnvelope(columns);
+    const rms = bounds.power; // Convert each column in place after the range query.
     const duration = Math.max(0.001, clip.duration);
-    const step = width / columns;
     let from = clipSourceTime(clip, 0);
     for (let column = 0; column < columns; column += 1) {
       if (waveform?.scannedUntil !== undefined && from >= waveform.scannedUntil) break;
       const to = clipSourceTime(clip, ((column + 1) / columns) * length);
       if (waveform) {
-        readWaveColumn(waveform, from, to, bounds, 0);
+        readWaveColumn(waveform, from, to, bounds, column);
       } else {
         const peak = peakEnvelope(peaks, (from / duration) * peaks.length, (to / duration) * peaks.length);
-        bounds.min[0] = -peak;
-        bounds.max[0] = peak;
+        bounds.min[column] = -peak;
+        bounds.max[column] = peak;
       }
-      const positive = Math.pow(Math.min(1, bounds.max[0] * gain), power) * amplitude;
-      const negative = Math.pow(Math.min(1, -bounds.min[0] * gain), power) * amplitude;
-      ctx.fillRect(column * step, height / 2 - positive, step + 0.5, Math.max(1, positive + negative));
+      rms[column] = waveform ? Math.sqrt(bounds.power[column]) : bounds.max[column];
       from = to;
     }
+    const fill = ctx.fillStyle;
+    paintEnvelope(ctx, bounds.max, bounds.min, rms, width, height / 2, amplitude, gain, fill, fill);
   }
 
   /** Draw the video's own audio as a compact waveform over its filmstrip. */
@@ -9427,9 +9361,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     if (!peaks?.length) return;
     const height = 20;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const pixelWidth = Math.max(1, Math.min(MAX_WAVE_CANVAS_WIDTH, Math.round(width * dpr)));
-    canvas.width = pixelWidth;
-    canvas.height = Math.round(height * dpr);
+    const pixelWidth = Math.max(1, Math.min(MAX_WAVE_COLUMNS, Math.round(width * dpr)));
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(pixelWidth / Math.max(1, width), 0, 0, dpr, 0, 0);
@@ -9445,7 +9380,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     ctx.fillStyle = gradient;
     const length = videoClipLength(clip);
     const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, pixelWidth));
-    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 3) / 2, gain, 0.72);
+    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 3) / 2, gain);
     ctx.fillStyle = 'rgba(125, 211, 252, 0.38)';
     ctx.fillRect(0, height / 2, width, 0.5);
   }
@@ -9728,7 +9663,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const peaks = clip.peaks;
     const height = 38;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const pixelWidth = Math.max(1, Math.min(MAX_WAVE_CANVAS_WIDTH, Math.round(width * dpr)));
+    const pixelWidth = Math.max(1, Math.min(MAX_WAVE_COLUMNS, Math.round(width * dpr)));
     const pixelHeight = Math.round(height * dpr);
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
@@ -9750,7 +9685,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     }
     const length = audioClipLength(clip);
     const columns = Math.max(1, Math.min(MAX_WAVE_COLUMNS, pixelWidth));
-    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 5) / 2, gain, 0.78);
+    paintWaveColumns(ctx, clip, peaks, length, width, columns, height, (height - 5) / 2, gain);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.fillRect(0, height / 2, width, 0.5);
     const fadeIn = Math.min(clip.fadeIn, length / 2);
@@ -19446,7 +19381,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     }
     const base = tracks.videos[0].name.replace(/\.[^.]+$/, '') || 'video';
     const name = `${base}-audio.${target}`;
-    const job = options.trackJob?.('Exporting ' + name);
+    const job = options.trackJob?.('Exporting audio');
+    job?.context(name, [target.toUpperCase(), plain ? 'Original soundtrack' : 'Audio mix'].join(' · '));
     await run(plain ? 'Copying the soundtrack…' : 'Mixing the audio…', async (signal) => {
       work.reset();
       let copied = false;
@@ -19559,7 +19495,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const name = `${base}${suffix}.${current.format}`;
     const destination = await pickDestination(name);
     if (destination === 'cancel') return;
-    const job = options.trackJob?.('Exporting ' + name);
+    const job = options.trackJob?.('Exporting video');
+    job?.context(name, [current.format.toUpperCase(), current.preset === 'custom' ? current.customWidth + '×' + current.customHeight : current.preset,
+      current.frameRate ? current.frameRate + ' fps' : '', current.targetMB ? current.targetMB + ' MB' : ''].filter(Boolean).join(' · '));
     await run('Preparing export…', async (signal) => {
       work.reset();
       const { exportVideo } = await import('./video-export');

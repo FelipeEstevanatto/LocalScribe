@@ -15,8 +15,9 @@ function progressiveOverview(envelope: WaveEnvelope, duration: number, firstBuck
     if (end <= firstBucket) return;
     const min = envelope.min.slice(firstBucket, end);
     const max = envelope.max.slice(firstBucket, end);
-    const progress: WaveformProgress = { kind: 'progress', bucketCount, firstBucket, min, max };
-    self.postMessage(progress, { transfer: [min.buffer, max.buffer] });
+    const power = envelope.power.slice(firstBucket, end);
+    const progress: WaveformProgress = { power, kind: 'progress', bucketCount, firstBucket, min, max };
+    self.postMessage(progress, { transfer: [min.buffer, max.buffer, power.buffer] });
     firstBucket = end;
     nextUpdate = now + (timestamp < 10 ? 150 : 500);
   };
@@ -26,7 +27,7 @@ async function calculate(request: WaveformRequest): Promise<Waveform | WaveEnvel
   if (request.kind === 'pcm') {
     const envelope = overviewEnvelope(request.duration);
     for (const channel of request.channels) {
-      addWavePlane(envelope, channel, 0, request.sampleRate, 0, request.duration);
+      addWavePlane(envelope, channel, 0, request.sampleRate, 0, request.duration, 0, request.channels.length);
     }
     return buildWaveform(envelope, request.duration);
   }
@@ -73,6 +74,7 @@ async function calculate(request: WaveformRequest): Promise<Waveform | WaveEnvel
     const first = checkpoint && checkpoint.min.length === checkpoint.max.length && checkpoint.min.length < envelope.min.length
       ? checkpoint.min.length : 0;
     if (first && checkpoint) {
+      envelope.power.set(checkpoint.power);
       envelope.min.set(checkpoint.min);
       envelope.max.set(checkpoint.max);
     }
@@ -93,7 +95,7 @@ async function calculate(request: WaveformRequest): Promise<Waveform | WaveEnvel
         const frames = sample.numberOfFrames === plane.length ? plane : plane.subarray(0, sample.numberOfFrames);
         for (let channel = 0; channel < sample.numberOfChannels; channel += 1) {
           sample.copyTo(frames, { format: 'f32-planar', planeIndex: channel });
-          addWavePlane(envelope, frames, sample.timestamp, sample.sampleRate, start, end, first);
+          addWavePlane(envelope, frames, sample.timestamp, sample.sampleRate, start, end, first, sample.numberOfChannels);
         }
         if (measured) stats.peakMs += performance.now() - beforePeaks;
         publish?.(sample.timestamp);
@@ -123,7 +125,7 @@ self.onmessage = async (event: MessageEvent<WaveformRequest>) => {
       result = await calculate(request);
     }
     const levels = result ? 'levels' in result ? result.levels : [result] : [];
-    self.postMessage(result, { transfer: levels.flatMap(({ min, max }) => [min.buffer, max.buffer]) });
+    self.postMessage(result, { transfer: levels.flatMap(({ min, max, power }) => [min.buffer, max.buffer, power.buffer]) });
   } catch {
     self.postMessage(null);
   }

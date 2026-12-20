@@ -6,6 +6,7 @@
  */
 
 export interface JobHandle {
+  context: (filename: string, settings?: string) => void;
   update: (fraction: number, detail?: string) => void;
   finish: (message: string, ok?: boolean) => void;
 }
@@ -20,6 +21,9 @@ interface Job {
   done: boolean;
   ok: boolean;
   element: HTMLElement;
+  detailLine: HTMLElement;
+  track: HTMLElement;
+  open: HTMLButtonElement;
 }
 
 /** Jobs shorter than this never appear, so quick actions stay quiet. */
@@ -60,7 +64,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
   window.addEventListener('beforeunload', (event) => {
     if (!jobs.some((job) => !job.done)) return;
     event.preventDefault();
-    event.returnValue = '';
+    event.returnValue = true;
   });
 
   function visible(job: Job): boolean {
@@ -73,7 +77,9 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     const running = shown.filter((job) => !job.done);
     title.textContent = running.length ? `Running · ${running.length}` : 'Finished';
     notify.classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default' || !running.length);
-    list.replaceChildren(...shown.map((job) => job.element));
+    if (list.children.length !== shown.length || shown.some((job, i) => list.children[i] !== job.element)) {
+      list.replaceChildren(...shown.map((job) => job.element));
+    }
     for (const job of shown) paint(job);
 
     // Mark sidebar links whose tool has a running job.
@@ -85,7 +91,6 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     document.title = running.length
       ? `(${progress.length ? Math.round((progress.reduce((a, b) => a + b, 0) / progress.length) * 100) + '%' : '…'}) ${baseTitle}`
       : baseTitle;
-    rememberRunning();
   }
 
   // Remember which jobs are running (labels and tools only), so a reload can
@@ -99,8 +104,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
   }
 
   function paint(job: Job): void {
-    const [label, detail, track, open] = job.element.children as unknown as [HTMLElement, HTMLElement, HTMLElement, HTMLButtonElement];
-    label.textContent = job.label;
+    const { detailLine: detail, track, open } = job;
     detail.textContent = job.done ? job.detail : `${job.fraction === null ? '' : Math.round(job.fraction * 100) + '% · '}${job.detail}`;
     const bar = track.firstElementChild as HTMLElement;
     bar.style.width = `${job.done ? 100 : Math.round((job.fraction ?? 0) * 100)}%`;
@@ -121,6 +125,11 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     element.className = 'job';
     const name = document.createElement('p');
     name.className = 'job-label';
+    name.textContent = name.title = label;
+    const filename = document.createElement('bdi');
+    filename.className = 'job-file';
+    const settings = document.createElement('span');
+    settings.className = 'job-settings';
     const detail = document.createElement('p');
     detail.className = 'job-detail';
     const track = document.createElement('div');
@@ -133,22 +142,28 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     open.className = 'job-open';
     open.textContent = `Open ${options.viewTitle(view)}`;
     open.addEventListener('click', () => options.navigate(view));
-    element.append(name, detail, track, open);
-    const job: Job = { id: ++nextId, label, view, fraction: null, detail: '', started: performance.now(), done: false, ok: true, element };
+    element.append(name, filename, settings, detail, track, open);
+    const job: Job = { id: ++nextId, label, view, fraction: null, detail: '', started: performance.now(), done: false, ok: true, element, detailLine: detail, track, open };
     jobs.push(job);
+    rememberRunning();
     render();
     return {
+      context(file, config = '') {
+        if (job.done) return;
+        filename.textContent = filename.title = file;
+        settings.textContent = settings.title = config;
+      },
       update(fraction, text) {
         if (job.done) return;
         job.fraction = Math.max(0, Math.min(1, fraction));
         if (text) job.detail = text;
         if (visible(job)) paint(job);
-        render();
       },
       finish(message, ok = true) {
         if (job.done) return;
         const wasVisible = visible(job);
         job.done = true;
+        rememberRunning();
         job.ok = ok;
         job.detail = message;
         if (!wasVisible) {

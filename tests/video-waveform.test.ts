@@ -47,13 +47,13 @@ test('successive waveform updates preserve exact peaks across chunk boundaries a
   base.max.set([0.25, 0, 0.5, 0.75, 0.125, 0, 1]);
   const live = buildWaveform(makeEnvelope(7), 14);
   appendWaveformProgress(live, {
-    kind: 'progress', bucketCount: 7, firstBucket: 0, min: base.min.slice(0, 3), max: base.max.slice(0, 3),
+    kind: 'progress', bucketCount: 7, firstBucket: 0, power: base.power.slice(0, 3), min: base.min.slice(0, 3), max: base.max.slice(0, 3),
   });
   expect(live.scannedUntil).toBe(6);
   expect(live.loudest).toBe(0.5);
   expect([...readWaveRange(live, 0, 14, 7).max]).toEqual([0.25, 0, 0.5, 0, 0, 0, 0]);
   appendWaveformProgress(live, {
-    kind: 'progress', bucketCount: 7, firstBucket: 3, min: base.min.slice(3), max: base.max.slice(3),
+    kind: 'progress', bucketCount: 7, firstBucket: 3, power: base.power.slice(3), min: base.min.slice(3), max: base.max.slice(3),
   });
   expect(live.scannedUntil).toBe(14);
   expect(live.levels).toEqual(buildWaveform(base, 14).levels);
@@ -65,10 +65,33 @@ test('resuming inside a decoded packet preserves saved peaks and exact remaining
   const fresh = makeEnvelope(4);
   addWavePlane(fresh, samples, 0, 11, 0, 1);
   const resumed = makeEnvelope(4);
+  resumed.power.set(fresh.power.subarray(0, 2));
   resumed.min.set(fresh.min.subarray(0, 2));
   resumed.max.set(fresh.max.subarray(0, 2));
   const overlap = samples.slice();
   overlap.fill(1, 0, 6);
   addWavePlane(resumed, overlap, 0, 11, 0, 1, 2);
   expect(resumed).toEqual(fresh);
+});
+
+test('independent channels and odd pyramid levels preserve mean energy', () => {
+  const base = makeEnvelope(3);
+  const a = Float32Array.of(1, -1, 0, 0, 1, 0);
+  addWavePlane(base, a, 0, 6, 0, 1, 0, 2);
+  addWavePlane(base, a.map(v => -v), 0, 6, 0, 1, 0, 2);
+  expect([...base.power]).toEqual([1, 0, 0.5]);
+  const pyramid = buildWaveform(base, 1);
+  expect(pyramid.levels.at(-1)!.power[0]).toBe(1.5);
+  expect(readWaveRange(pyramid, 0, 1, 1).power[0]).toBeCloseTo(0.5);
+});
+
+test('long tracks keep overview memory bounded and support small viewport queries', () => {
+  const duration = 4 * 3600;
+  const base = overviewEnvelope(duration);
+  base.power.fill(0.0625);
+  const waveform = buildWaveform(base, duration);
+  const bytes = waveform.levels.reduce((n, level) => n + level.max.byteLength + level.min.byteLength + level.power.byteLength, 0);
+  expect(bytes).toBeLessThanOrEqual(12 * 1024 * 1024);
+  const view = readWaveRange(waveform, duration - 60, duration, 1280);
+  expect(view.power.every(p => p === 0.0625)).toBe(true);
 });

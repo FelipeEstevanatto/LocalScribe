@@ -26,7 +26,7 @@ export class WaveformCheckpoints {
         readCachedAsset<WaveEnvelope>(this.sectionKey(from + offset))));
       let missing = false;
       for (const section of entries) {
-        if (!section || section.min.length !== SECTION_BUCKETS || section.max.length !== SECTION_BUCKETS) {
+        if (!section || section.power?.length !== SECTION_BUCKETS || section.min.length !== SECTION_BUCKETS || section.max.length !== SECTION_BUCKETS) {
           missing = true;
           break;
         }
@@ -38,6 +38,7 @@ export class WaveformCheckpoints {
     if (!this.next) return undefined;
     const result = makeEnvelope(this.next * SECTION_BUCKETS);
     for (const [index, section] of saved.entries()) {
+      result.power.set(section.power, index * SECTION_BUCKETS);
       result.min.set(section.min, index * SECTION_BUCKETS);
       result.max.set(section.max, index * SECTION_BUCKETS);
     }
@@ -50,7 +51,7 @@ export class WaveformCheckpoints {
       const start = this.next * SECTION_BUCKETS;
       const end = start + SECTION_BUCKETS;
       const key = this.sectionKey(this.next);
-      const peaks = { min: base.min.slice(start, end), max: base.max.slice(start, end) };
+      const peaks = { power: base.power.slice(start, end), min: base.min.slice(start, end), max: base.max.slice(start, end) };
       this.writes = this.writes.then(() => writeCachedAsset(key, peaks));
     }
   }

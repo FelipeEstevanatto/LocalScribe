@@ -482,6 +482,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     operation = controller;
     say('');
     activeJob = options.trackJob?.(label === 'Opening the file…' ? 'Opening a file' : label.replace(/…$/, '')) ?? null;
+    if (label !== 'Opening the file…' && current()) activeJob?.context(name);
     progress.show(label);
     cancel.disabled = false;
     update();
@@ -573,6 +574,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   async function open(read: () => Promise<File>): Promise<void> {
     await run('Opening the file…', async (signal) => {
       const file = await read();
+      activeJob?.context(file.name);
       const decoded = await sharedMedia().decode(file, job(signal, 'Decoding ' + file.name));
       await setSource(decoded.wav, file.name, signal);
       say(TABS[tab].needsTrack ? `${file.name} is ready.` : `${file.name} is open in the studio.`);
@@ -819,6 +821,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   downloadButton.addEventListener('click', () => {
     const selected = format.value as AudioFormat;
     void run('Preparing your download…', async (signal) => {
+      activeJob?.context(name, format.value.toUpperCase());
       const blob = await renderHeard(signal);
       const encoded = await sharedMedia().encode(blob, selected, job(signal, `Encoding ${selected.toUpperCase()}`));
       options.download(encoded, outputName(selected));
@@ -870,6 +873,13 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     if (engine !== 'demucs') return engine;
     const prefix = !batch && stemMode === 'stems6' ? '6s-' : '';
     return (prefix + modelVariant.value) as MusicModelVariant;
+  }
+
+  function separationContext(variant: MusicModelVariant, runs: number): string {
+    const spec = MUSIC_MODEL_VARIANTS[variant];
+    const label = 'precision' in spec ? spec.label : spec.stems.length === 6 ? 'HTDemucs 6s' : 'HTDemucs';
+    const precision = 'precision' in spec ? spec.precision : modelVariant.value.toUpperCase();
+    return [label, precision, runs + (runs === 1 ? ' pass' : ' passes')].join(' · ');
   }
 
   function showToolSettings(): void {
@@ -960,6 +970,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const runs = Number(passes.value);
     const label = task === 'vocals' ? 'Removing vocals' : `Splitting into ${MUSIC_MODEL_VARIANTS[variant].stems.length} stems`;
     void run(label + '…', async (signal) => {
+      activeJob?.context(name, separationContext(variant, runs));
       let { blob, audio } = version;
       if (audio.sampleRate !== 44100 || audio.channels !== 2) {
         blob = await prepareEditorAudio(ffmpeg, blob, job(signal, 'Converting to 44.1 kHz stereo'), ['-ar', '44100', '-ac', '2'], audio.duration);
@@ -1192,6 +1203,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const rate = Number(tempo.value) / 100;
     const edit: AudioEdit = { ...emptyEdit(version.audio.duration), pitch: semitones, tempo: rate };
     void run('Changing pitch and tempo…', async (signal) => {
+      activeJob?.context(name, pitch.value + ' st · ' + tempo.value + '%');
       const blob = await applyAudioEdit(ffmpeg, version.blob, edit, version.audio, job(signal, 'Rendering pitch and tempo'));
       const parts = [semitones ? `${signed(semitones)} st` : '', rate !== 1 ? `${tempo.value}% tempo` : ''].filter(Boolean);
       const previous = estimate;
@@ -1306,6 +1318,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       fadeOut: Number(fadeOut.value),
     };
     void run('Cutting…', async (signal) => {
+      activeJob?.context(name, cutSummary.textContent ?? '');
       const blob = await applyAudioEdit(ffmpeg, version.blob, edit, version.audio, job(signal, 'Rendering the cut'));
       const label = selection ? (cutMode === 'keep' ? 'Trimmed' : 'Deleted a section') : 'Fades';
       player.range = null;
@@ -1350,6 +1363,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const full = pendingEdit(version.audio.duration);
     const edit: AudioEdit = { ...full, pitch: 0, tempo: 1 };
     void run('Applying effects…', async (signal) => {
+      activeJob?.context(name, effectChecks.filter(c => c.checked).map(c => c.dataset.effect).join(' · '));
       const blob = await applyAudioEdit(ffmpeg, version.blob, edit, version.audio, job(signal, 'Rendering effects'));
       resetEffects();
       await addVersion(blob, 'Effects', signal);
@@ -1373,6 +1387,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const denoiseAi = repairDenoise.checked;
     const fixMuffled = repairDemuffle.checked;
     void run('Repairing speech…', async (signal) => {
+      activeJob?.context(name, [repairDenoise.checked ? repairModel.selectedOptions[0]?.text : '', repairDenoise.checked ? repairStrength.selectedOptions[0]?.text : ''].filter(Boolean).join(' · '));
       const pcm = await readFloatWav(version.blob);
       const result = await repairSpeech(pcm, {
         declip,
@@ -1976,6 +1991,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     }
     const transcribe = options.transcribe;
     void run('Transcribing lyrics…', async (signal) => {
+      activeJob?.context(name, options.modelName());
       player.pause();
       mixer.pause();
       const file = new File([source.blob], 'vocals.wav', { type: 'audio/wav' });
@@ -2117,6 +2133,9 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     void run(`Processing ${pending.length} files…`, async (signal) => {
       let done = 0;
       for (const [index, item] of pending.entries()) {
+        const config = op === 'vocals' || op === 'instrumental'
+          ? separationContext(separationVariant(true), Number(passes.value)) : batchOp.selectedOptions[0]?.text;
+        activeJob?.context(item.file.name, [config, format.value.toUpperCase()].filter(Boolean).join(' · '));
         item.status = 'Working…';
         renderBatch();
         try {

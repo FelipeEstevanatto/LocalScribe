@@ -131,7 +131,6 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 const els = {
-  webgpuBadge: byId<HTMLSpanElement>('webgpu-badge'),
   backendBadge: byId<HTMLSpanElement>('backend-badge'),
   variantCount: byId<HTMLSpanElement>('variant-count'),
 
@@ -4555,6 +4554,7 @@ async function detectSpeakers(): Promise<void> {
   setButtonLabel(els.speakersBtn, 'Detecting…');
   els.speakersStatus.classList.remove('hidden');
   const job = startJob('Detecting speakers', 'transcribe');
+  job.context(state.file?.name ?? '', 'Nemotron 3 Diarization');
   const meter = new TransferMeter();
   const controller = new AbortController();
   try {
@@ -5182,7 +5182,8 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
 
   stopSourceWaveOverview();
   setBusy('transcribing');
-  transcribeJob = startJob(`Transcribing ${state.file?.name ?? 'audio'}`, 'transcribe');
+  transcribeJob = startJob('Transcribing', 'transcribe');
+  transcribeJob.context(state.file?.name ?? '', [currentModel().name, currentVariant().id, modelRunsOnCpu() ? 'CPU' : 'WebGPU', state.language].filter(Boolean).join(' · '));
   // What the job tray reports when this run ends. Each exit path sets it.
   let jobOutcome: { message: string; ok: boolean } = { message: 'Stopped.', ok: false };
   resetProgressBars();
@@ -6439,11 +6440,9 @@ async function refreshStorageStatus(): Promise<void> {
 
 function renderWebGpuStatus(): void {
   if (state.webgpu.supported) {
-    setBadge(els.webgpuBadge, 'WebGPU ready', 'good');
     setTone(els.webgpuStatus, 'Available', 'good');
     els.webgpuStatus.title = 'The encoder will request the WebGPU execution provider first.';
   } else {
-    setBadge(els.webgpuBadge, 'WASM mode', 'warn');
     setTone(els.webgpuStatus, 'Unavailable', 'warn');
     els.webgpuStatus.title =
       state.webgpu.reason ?? 'WebGPU is unavailable. The WASM CPU backend will be used.';
@@ -7023,6 +7022,13 @@ async function generateSpeech(): Promise<void> {
   els.ttsProgressDetail.textContent = '0%';
   setBar(els.ttsProgressBar, 0);
 
+  const speechJob = startJob('Generating speech', 'tts');
+  speechJob.context('', [els.ttsModel.selectedOptions[0]?.text || ttsModelId, els.ttsVoice.value, ttsFormatId.toUpperCase()].filter(Boolean).join(' · '));
+  const speechProgress = (percent: number) => {
+    setBar(els.ttsProgressBar, percent);
+    speechJob.update(percent / 100, els.ttsProgressLabel.textContent ?? '');
+  };
+  let completed = false;
   let result: TtsResult | null = null;
   const plugin = ttsPlugin();
   let live: LivePlayer | null = null;
@@ -7033,7 +7039,7 @@ async function generateSpeech(): Promise<void> {
         const percent = downloadPercent(progress.loaded, progress.total, 5, 5, 85);
         els.ttsProgressLabel.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
         els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-        setBar(els.ttsProgressBar, percent);
+        speechProgress(percent);
       }, ttsAbort.signal);
       if (plugin.streams) live = new LivePlayer();
       const audio = await plugin.speak({
@@ -7046,7 +7052,7 @@ async function generateSpeech(): Promise<void> {
         onProgress: (fraction, label) => {
           els.ttsProgressLabel.textContent = label + (live ? ' · playing as it speaks' : '');
           els.ttsProgressDetail.textContent = fraction === null ? '' : `${Math.round(fraction * 100)}%`;
-          setBar(els.ttsProgressBar, fraction === null ? 90 : fraction * 100);
+          speechProgress(fraction === null ? 90 : fraction * 100);
         },
       });
       live?.finish();
@@ -7057,7 +7063,7 @@ async function generateSpeech(): Promise<void> {
         const percent = progress.phase === 'ready' ? 100 : downloadPercent(progress.loaded, progress.total, 10, 5, 90);
         els.ttsProgressLabel.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
         els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-        setBar(els.ttsProgressBar, percent);
+        speechProgress(percent);
       });
 
       result = await kokoroEngine.speak(
@@ -7071,7 +7077,7 @@ async function generateSpeech(): Promise<void> {
               ? 'Finishing the audio…'
               : `Synthesizing sentence ${Math.min(done + 1, total)} of ${total}…`;
           els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-          setBar(els.ttsProgressBar, percent);
+          speechProgress(percent);
         },
         () => ttsCancelled,
         ttsAbort.signal,
@@ -7090,7 +7096,7 @@ async function generateSpeech(): Promise<void> {
           ? withTransfer(ttsMeter, 'Downloading Woof weights', progress.loaded, progress.total)
           : woofProgressText(progress);
         els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-        setBar(els.ttsProgressBar, percent);
+        speechProgress(percent);
       }, ttsAbort.signal);
 
       result = await woofEngine.speak(
@@ -7103,7 +7109,7 @@ async function generateSpeech(): Promise<void> {
               : 0;
           els.ttsProgressLabel.textContent = woofProgressText(progress);
           els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-          setBar(els.ttsProgressBar, percent);
+          speechProgress(percent);
         },
         ttsAbort.signal,
       );
@@ -7121,7 +7127,7 @@ async function generateSpeech(): Promise<void> {
           const percent = progress.phase === 'ready' ? 90 : downloadPercent(progress.loaded, progress.total, 25, 5, 80);
           els.ttsProgressLabel.textContent = progress.text;
           els.ttsProgressDetail.textContent = `${percent}%`;
-          setBar(els.ttsProgressBar, percent);
+          speechProgress(percent);
         }));
 
       if (!voice || !reverbEngine) {
@@ -7130,7 +7136,7 @@ async function generateSpeech(): Promise<void> {
 
       els.ttsProgressLabel.textContent = 'Cloning the reference voice…';
       els.ttsProgressDetail.textContent = '92%';
-      setBar(els.ttsProgressBar, 92);
+      speechProgress(92);
 
       const audio = await reverbEngine.speak(
         text,
@@ -7143,7 +7149,7 @@ async function generateSpeech(): Promise<void> {
             total,
           )} of ${total}…`;
           els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-          setBar(els.ttsProgressBar, percent);
+          speechProgress(percent);
         },
       );
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
@@ -7161,7 +7167,7 @@ async function generateSpeech(): Promise<void> {
                 : 15;
         els.ttsProgressLabel.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
         els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-        setBar(els.ttsProgressBar, percent);
+        speechProgress(percent);
       });
 
       result = await ttsEngine.speak(
@@ -7175,7 +7181,7 @@ async function generateSpeech(): Promise<void> {
               ? 'Finishing the audio…'
               : `Synthesizing sentence ${Math.min(done + 1, total)} of ${total}…`;
           els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
-          setBar(els.ttsProgressBar, percent);
+          speechProgress(percent);
         },
         () => ttsCancelled,
       );
@@ -7183,7 +7189,7 @@ async function generateSpeech(): Promise<void> {
 
     els.ttsProgressLabel.textContent = 'Encoding the selected format…';
     els.ttsProgressDetail.textContent = '100%';
-    setBar(els.ttsProgressBar, 100);
+    speechProgress(100);
 
     const generated = result;
     const output = await convertTtsResult(generated, format, (status) => {
@@ -7195,8 +7201,9 @@ async function generateSpeech(): Promise<void> {
 
     els.ttsProgressLabel.textContent = 'Speech ready.';
     els.ttsProgressDetail.textContent = '100%';
-    setBar(els.ttsProgressBar, 100);
+    speechProgress(100);
     showSpeechResult(output);
+    completed = true;
     els.ttsStatus.textContent = `The ${output.extension.toUpperCase()} audio is ready. Play it here or download it; everything was generated locally.`;
   } catch (error) {
     live?.stop();
@@ -7208,6 +7215,7 @@ async function generateSpeech(): Promise<void> {
     }
     els.ttsProgress.classList.add('hidden');
   } finally {
+    speechJob.finish(els.ttsStatus.textContent ?? '', completed);
     ttsBusy = false;
     els.ttsKokoroDevice.disabled = previewBusy;
     els.ttsModel.disabled = false;

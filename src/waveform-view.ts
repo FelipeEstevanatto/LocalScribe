@@ -1,4 +1,4 @@
-import { detailedEnvelope, visibleEnvelope, type Envelope, type WaveSource } from './studio-waveform';
+import { paintEnvelope, detailedEnvelope, visibleEnvelope, type Envelope, type WaveSource } from './studio-waveform';
 
 /**
  * Scrollable, zoomable waveform with an optional draggable selection.
@@ -353,22 +353,7 @@ export class WaveformView {
       fill.addColorStop(0, color);
       fill.addColorStop(0.5, ruler ? '#c4ceff' : color);
       fill.addColorStop(1, color);
-      // Retain actual peak heights, with a brighter body for sustained sound.
-      layer.fillStyle = color;
-      layer.globalAlpha = 0.48;
-      for (let x = 0; x < pixelWidth; x++) {
-        const hi = Math.min(1, upper[x]) * radius;
-        const lo = Math.min(1, -lower[x]) * radius;
-        layer.fillRect(x, center - hi, 1, hi + lo);
-      }
-      layer.fillStyle = fill;
-      layer.globalAlpha = 1;
-      for (let x = 0; x < pixelWidth; x++) {
-        const level = Math.min(1, rms[x] * 1.65);
-        const hi = Math.min(upper[x], level) * radius;
-        const lo = Math.min(-lower[x], level) * radius;
-        layer.fillRect(x, center - hi, 1, hi + lo);
-      }
+      paintEnvelope(layer, upper, lower, rms, pixelWidth, center, radius, 1, color, fill);
       layer.fillStyle = 'rgba(212, 222, 255, 0.28)';
       layer.fillRect(0, Math.floor(center), pixelWidth, 1);
       this.layerKey = key;

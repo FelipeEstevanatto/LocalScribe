@@ -89,3 +89,29 @@ export async function detailedEnvelope(source: WaveSource, offset: number, span:
   }
   return { upper, lower, rms };
 }
+
+// The studio and timeline use the same signed peak outline and RMS core.
+// Group the two passes so canvas state changes stay constant per viewport.
+export function paintEnvelope(
+  ctx: CanvasRenderingContext2D, upper: Float32Array, lower: Float32Array, rms: Float32Array,
+  width: number, center: number, radius: number, gain: number,
+  peakFill: CanvasRenderingContext2D['fillStyle'], coreFill: CanvasRenderingContext2D['fillStyle'],
+): void {
+  const step = width / upper.length;
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = peakFill;
+  ctx.globalAlpha = alpha * 0.48;
+  for (let x = 0; x < upper.length; x++) {
+    const hi = Math.min(1, upper[x] * gain) * radius;
+    const lo = Math.min(1, -lower[x] * gain) * radius;
+    ctx.fillRect(x * step, center - hi, step, hi + lo);
+  }
+  ctx.fillStyle = coreFill;
+  ctx.globalAlpha = alpha;
+  for (let x = 0; x < upper.length; x++) {
+    const level = Math.min(1, rms[x] * gain * 1.65);
+    const hi = Math.min(upper[x] * gain, level) * radius;
+    const lo = Math.min(-lower[x] * gain, level) * radius;
+    ctx.fillRect(x * step, center - hi, step, hi + lo);
+  }
+}

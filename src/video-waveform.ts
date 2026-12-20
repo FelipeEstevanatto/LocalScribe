@@ -2,6 +2,8 @@
 export interface WaveEnvelope {
   min: Float32Array;
   max: Float32Array;
+  /** Mean square per base bucket, summed in parent levels. */
+  power: Float32Array;
 }
 
 export interface Waveform {
@@ -34,7 +36,7 @@ export type WaveformRequest =
   | { kind: 'pcm'; channels: Float32Array<ArrayBuffer>[]; sampleRate: number; duration: number };
 
 export function makeEnvelope(buckets: number): WaveEnvelope {
-  return { min: new Float32Array(buckets), max: new Float32Array(buckets) };
+  return { min: new Float32Array(buckets), max: new Float32Array(buckets), power: new Float32Array(buckets) };
 }
 
 export function overviewEnvelope(duration: number): WaveEnvelope {
@@ -44,7 +46,7 @@ export function overviewEnvelope(duration: number): WaveEnvelope {
 /** Walk bucket boundaries once per decoded plane and inspect every sample. */
 export function addWavePlane(
   envelope: WaveEnvelope, samples: Float32Array, timestamp: number, sampleRate: number, start: number, end: number,
-  firstBucket = 0,
+  firstBucket = 0, channels = 1,
 ): void {
   const { min, max } = envelope;
   const framesPerBucket = (end - start) * sampleRate / min.length;
@@ -56,13 +58,16 @@ export function addWavePlane(
   for (; frame < lastFrame && bucket < min.length; bucket += 1) {
     const stop = Math.min(lastFrame, Math.ceil(startFrame + (bucket + 1) * framesPerBucket));
     if (stop <= frame) continue;
+    let energy = 0;
     let low = min[bucket];
     let high = max[bucket];
     for (; frame < stop; frame += 1) {
       const sample = samples[frame];
+      energy += sample * sample;
       if (sample < low) low = sample;
       if (sample > high) high = sample;
     }
+    if (Number.isFinite(energy)) envelope.power[bucket] += energy / (channels * Math.max(1, framesPerBucket));
     min[bucket] = low;
     max[bucket] = high;
   }
@@ -89,6 +94,7 @@ function updateWaveformLevels(waveform: Waveform, start: number, end: number): v
     for (let index = start; index < end; index += 1) {
       const left = index * 2;
       const right = Math.min(left + 1, previous.min.length - 1);
+      next.power[index] = previous.power[left] + (right === left ? 0 : previous.power[right]);
       next.min[index] = Math.min(previous.min[left], previous.min[right]);
       next.max[index] = Math.max(previous.max[left], previous.max[right]);
     }
@@ -101,6 +107,7 @@ function updateWaveformLevels(waveform: Waveform, start: number, end: number): v
 export function appendWaveformProgress(waveform: Waveform, progress: WaveformProgress): void {
   const base = waveform.levels[0];
   const end = progress.firstBucket + progress.min.length;
+  base.power.set(progress.power, progress.firstBucket);
   base.min.set(progress.min, progress.firstBucket);
   base.max.set(progress.max, progress.firstBucket);
   updateWaveformLevels(waveform, progress.firstBucket, end);
@@ -115,6 +122,8 @@ export function readWaveColumn(
   const rate = count / waveform.duration;
   let from = Math.max(0, Math.floor(start * rate));
   const to = Math.min(count, Math.ceil(end * rate));
+  const buckets = to - from;
+  let power = 0;
   let low = 0;
   let high = 0;
   while (from < to) {
@@ -123,10 +132,12 @@ export function readWaveColumn(
     const level = Math.min(available, alignment);
     const index = from >> level;
     const block = waveform.levels[level];
+    power += block.power[index];
     low = Math.min(low, block.min[index]);
     high = Math.max(high, block.max[index]);
     from += 1 << level;
   }
+  output.power[column] = buckets > 0 ? power / buckets : 0;
   output.min[column] = low;
   output.max[column] = high;
 }
