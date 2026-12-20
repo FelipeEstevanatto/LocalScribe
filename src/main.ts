@@ -45,6 +45,7 @@ import { KalePlugin } from './kale';
 import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts-plugins';
 import { isEnglishOnlyEngine, prepareSpeechText } from './tts-text';
 import { captureControls, restoreControls, filterHistory, jobSettings } from './job-history';
+import { setupVisionPicker } from './vision-picker';
 import { setupJobTray, type JobHandle } from './jobs';
 import { renderEngineStorage, setupOpenMenu, setupShortcutSheet } from './app-ux';
 import { sharedFfmpeg } from './audio-ffmpeg';
@@ -204,7 +205,9 @@ const els = {
   viewDocuments: byId<HTMLDivElement>('view-documents'),
   viewConverter: byId<HTMLDivElement>('view-converter'),
   viewRecord: byId<HTMLDivElement>('view-record'),
-  visionTaskGrid: byId<HTMLDivElement>('vision-task-grid'),
+  visionSourceView: byId<HTMLButtonElement>('vision-source-view'),
+  visionResultView: byId<HTMLButtonElement>('vision-result-view'),
+  visionResultPane: byId<HTMLDivElement>('vision-result-pane'),
   visionActiveTool: byId<HTMLHeadingElement>('vision-active-tool'),
   visionTaskDescription: byId<HTMLParagraphElement>('vision-task-description'),
   visionInput: byId<HTMLInputElement>('vision-input'),
@@ -549,6 +552,7 @@ const siteRoot = new URL('./', document.querySelector<HTMLMetaElement>('meta[pro
 const SAMPLE_URL = new URL('samples/jfk.wav', document.baseURI).href;
 const TTS_TEXT_LIMIT = 8_000;
 
+let visionPicker: ReturnType<typeof setupVisionPicker> | undefined;
 let visionTaskId: VisionTaskId = 'background-removal';
 const visionModelByTask = new Map<VisionTaskId, string>(
   VISION_TASKS.map((task) => [task.id, task.defaultModel]),
@@ -1548,7 +1552,8 @@ function navigate(
   }
   if (view === 'vision') {
     renderVisionTask();
-    if (tool) els.visionTaskGrid.querySelector<HTMLButtonElement>(`[data-vision-task="${CSS.escape(tool)}"]`)?.click();
+    if (tool) selectVisionTool(getVisionTask(tool).id);
+    visionPicker?.resetFilters();
   }
   if (view === 'history') void refreshHistory();
   if (view === 'models') {
@@ -1795,19 +1800,19 @@ function bindEvents(): void {
     void generateSpeech();
   });
 
-  els.visionTaskGrid.addEventListener('click', (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLElement>(
-      '[data-vision-task]',
-    );
-    if (!button) return;
-    const id = button.dataset.visionTask as VisionTaskId;
-    if (!id || id === visionTaskId) return;
-    visionTaskId = id;
-    setPage('vision', id);
+  els.visionSourceView.onclick = () => showVisionPreview(false);
+  els.visionResultView.onclick = () => showVisionPreview(true);
+  byId<HTMLButtonElement>('vision-reset').onclick = () => {
+    const task = getVisionTask(visionTaskId);
+    visionModelByTask.set(task.id, task.defaultModel);
+    for (const model of task.models) visionPrecisionByModel.delete(model.id);
+    visionDeviceTouched = false;
+    els.visionThreshold.value = '0.5';
+    els.visionThresholdValue.textContent = '0.50';
     visionPoints = [];
     clearVisionResult();
     renderVisionTask();
-  });
+  };
 
   // Click-to-select: map the click to image pixels and rerun the decoder.
   const addVisionPoint = (event: MouseEvent, positive: boolean) => {
@@ -3129,7 +3134,8 @@ async function repeatHistory(item: HistoryItem): Promise<void> {
     Array.from(document.querySelectorAll<HTMLInputElement>('[name="rec-mode"]')).find(el => el.value === item.controls.source)?.click();
   }
   if (view === 'vision') {
-    Array.from(els.visionTaskGrid.querySelectorAll<HTMLElement>('[data-vision-task]')).find(el => el.dataset.visionTask === item.tool)?.click();
+    if (item.tool) selectVisionTool(getVisionTask(item.tool).id);
+    visionPicker?.expand(false);
   }
   const complete = restoreControls(item);
   if (view === 'tts') renderVoiceGallery();
@@ -3953,17 +3959,43 @@ const VISION_COLORS = [
   '#2dd4bf',
 ];
 
+function showVisionPreview(result: boolean): void {
+  els.visionDrop.hidden = result;
+  els.visionResultPane.hidden = !result;
+  els.visionSourceView.setAttribute('aria-pressed', String(!result));
+  els.visionResultView.setAttribute('aria-pressed', String(result));
+}
+
+function selectVisionTool(id: VisionTaskId, model?: string): void {
+  if (visionBusy || (id === visionTaskId && (!model || els.visionModel.value === model))) return;
+  visionTaskId = id;
+  if (model) visionModelByTask.set(id, model);
+  setPage('vision', id);
+  visionPoints = [];
+  clearVisionResult();
+  renderVisionTask();
+}
+
+// Keep the controls, model picker, job metadata and inference on the same backend.
+function visionBackend(task: VisionTaskId): VisionDevice {
+  if (task === 'ocr-vl') return 'webgpu';
+  if (task === 'ocr' || task === 'page-layout' || task === 'describe-scene') return 'wasm';
+  return visionDevice;
+}
+
+function describeVisionBuild(task: VisionTaskId, model: ReturnType<typeof getVisionModel>): string {
+  const device = visionBackend(task);
+  const precision = task === 'ocr-vl' ? 'fp16' : effectiveVisionPrecision(model);
+  const bytes = precision === 'q8' ? model.compactBytes : precision === 'fp16' ? model.halfBytes : model.approxBytes;
+  const loaded = isVisionModelLoaded({ task, model: model.id, device, precision });
+  return [device === 'wasm' ? 'CPU' : 'WebGPU', precision.toUpperCase(), formatBytes(bytes ?? model.approxBytes),
+    loaded ? translateUi('Model ready') : ''].filter(Boolean).join(' · ');
+}
+
 function renderVisionTask(): void {
   const task = getVisionTask(visionTaskId);
-
-  if (!els.visionTaskGrid.childElementCount) {
-    els.visionTaskGrid.innerHTML = VISION_TASKS.map((entry) => `
-      <button type="button" data-vision-task="${entry.id}" class="vision-task" aria-pressed="false">
-        <img class="vision-task-preview" src="${import.meta.env.BASE_URL}vision-previews/${entry.id === 'ocr-vl' || entry.id === 'page-layout' ? 'ocr' : entry.id}.webp" width="320" height="320" alt="" loading="lazy" decoding="async" draggable="false" />
-        <span class="vision-task-title">${escapeHtml(entry.short)}</span>
-      </button>
-    `).join('');
-  }
+  visionPicker ??= setupVisionPicker(els.viewVision, selectVisionTool, describeVisionBuild);
+  visionPicker.update(task.id, visionBusy || visionImageLoading);
 
   els.visionActiveTool.textContent = task.short;
   els.visionTaskDescription.textContent = task.description;
@@ -4003,10 +4035,10 @@ function renderVisionTask(): void {
     visionDevice = 'webgpu';
   }
   const vl = task.id === 'ocr-vl';
-  const device = vl ? 'webgpu' : task.id === 'page-layout' ? 'wasm' : visionDevice;
-  const available = !vl || (state.webgpu.supported && state.webgpu.shaderF16);
+  const device = visionBackend(task.id);
+  const available = !vl || (state.webgpu.supported && !!state.webgpu.shaderF16);
   els.visionDevice.value = device;
-  const canUseHalf = visionDevice === 'webgpu' && state.webgpu.shaderF16;
+  const canUseHalf = device === 'webgpu' && state.webgpu.shaderF16;
   if (!canUseHalf && visionPrecisionByModel.get(model.id) === 'fp16') visionPrecisionByModel.delete(model.id);
   const precision = vl ? 'fp16' : effectiveVisionPrecision(model);
   const sizes = { fp32: model.approxBytes, fp16: model.halfBytes, q8: model.compactBytes };
@@ -4021,13 +4053,15 @@ function renderVisionTask(): void {
   els.visionPrecision.value = precision;
   els.visionModelNote.textContent = model.note + ' The model is cached after download. Images are processed locally.';
 
-  for (const button of els.visionTaskGrid.querySelectorAll<HTMLButtonElement>('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.visionTask === task.id));
-    button.disabled = visionBusy;
-  }
+  document.getElementById('vision-selected-name')!.textContent = model.label;
+  document.getElementById('vision-selected-size')!.textContent = describeVisionBuild(task.id, model);
+  const warning = document.getElementById('vision-requirement')!;
+  warning.hidden = available;
+  warning.textContent = available ? '' : 'Requires WebGPU with shader-f16.';
+  els.visionThreshold.disabled = visionBusy;
   els.visionModel.disabled = visionBusy;
-  els.visionDevice.disabled = visionBusy || vl || task.id === 'page-layout';
-  els.visionPrecision.disabled = visionBusy || vl;
+  els.visionDevice.disabled = visionBusy || vl || ['page-layout', 'ocr', 'describe-scene'].includes(task.id) || !state.webgpu.supported;
+  els.visionPrecision.disabled = visionBusy || els.visionPrecision.options.length < 2;
   const loaded = isVisionModelLoaded({ task: task.id, model: model.id, device, precision });
   els.visionLoad.disabled = visionBusy || visionImageLoading || loaded || !available;
   setButtonLabel(els.visionLoad, loaded ? 'Model ready' : 'Load model');
@@ -4064,6 +4098,7 @@ async function loadVisionImage(file: File): Promise<void> {
   job.context(file.name);
   job.onCancel(() => controller.abort());
   visionImageLoading = true;
+  renderVisionTask();
   els.visionRun.disabled = true;
   els.visionLoad.disabled = true;
   els.visionDrop.setAttribute('aria-disabled', 'true');
@@ -4086,6 +4121,7 @@ async function loadVisionImage(file: File): Promise<void> {
     els.visionFileName.textContent = `${file.name} · ${image.width}×${image.height}`;
 
     clearVisionResult();
+    visionPicker?.expand(false);
     els.visionStatus.textContent = 'Image ready.';
     job.finish('Image ready.');
   } catch (error) {
@@ -4112,12 +4148,13 @@ async function loadVisionImage(file: File): Promise<void> {
     )}. Choose another image.`;
   } finally {
     visionImageLoading = false;
+    renderVisionTask();
   }
-
-  renderVisionTask();
 }
 
 function clearVisionResult(): void {
+  els.visionResultView.disabled = true;
+  showVisionPreview(false);
   document.getElementById('vision-ocr-actions')?.remove();
   els.visionStatus.textContent = '';
   els.visionCanvas.classList.add('hidden');
@@ -4615,7 +4652,7 @@ async function runVisionTask(loadOnly = false): Promise<void> {
       signal: controller.signal,
       task: task.id,
       model,
-      device: task.id === 'ocr-vl' ? 'webgpu' as const : task.id === 'page-layout' ? 'wasm' as const : visionDevice,
+      device: visionBackend(task.id),
       precision: task.id === 'ocr-vl' ? 'fp16' as const : effectiveVisionPrecision(getVisionModel(task, model)),
       threshold: Number(els.visionThreshold.value),
       onProgress: (progress: VisionProgress) => {
@@ -4641,6 +4678,11 @@ async function runVisionTask(loadOnly = false): Promise<void> {
 
     controller.signal.throwIfAborted();
     await drawVisionResult(result);
+    els.visionResultView.disabled = false;
+    showVisionPreview(true);
+    if (currentView === 'vision' && els.visionResultPane.getBoundingClientRect().bottom < 90) {
+      els.visionResultView.scrollIntoView({ block: 'center' });
+    }
     success = true;
     els.visionStatus.textContent = 'Result ready.';
     els.visionProgressDetail.textContent = '100%';

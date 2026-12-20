@@ -1246,5 +1246,11 @@
   "Arquivos compatíveis por formato",
   "Demais arquivos inalterados.",
   "Os demais usam os padrões.",
-  "Personalizado"
+  "Personalizado",
+  "Analisar",
+  "Pesquisar modelos",
+  "Pesquisar ferramentas e modelos",
+  "Requer WebGPU com shader-f16.",
+  "Nenhum modelo encontrado",
+  "Modelo pronto"
 ]

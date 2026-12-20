@@ -1246,5 +1246,11 @@
   "Compatible files per format",
   "Other files unchanged.",
   "Other files use defaults.",
-  "Custom"
+  "Custom",
+  "Analyze",
+  "Search models",
+  "Search tools and models",
+  "Requires WebGPU with shader-f16.",
+  "No matching models",
+  "Model ready"
 ]

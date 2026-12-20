@@ -2945,13 +2945,48 @@
       <div id="view-vision" class="hidden">
         <header class="vision-header">
           <h2 class="page-title">Vision Studio</h2>
+          <button id="vision-browse" type="button" class="btn-secondary" aria-expanded="true" aria-controls="vision-library">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+            <span>All tools</span><span id="vision-count"></span>
+          </button>
         </header>
+        <section id="vision-library" aria-label="Image tools">
+          <div class="vision-filters">
+            <input type="search" id="vision-search" class="select" placeholder="Search tools and models" aria-label="Search tools and models" autocomplete="off" />
+            <div id="vision-groups">
+              <button type="button" data-group="all" aria-pressed="true">All</button>
+              <button type="button" data-group="edit" aria-pressed="false">Edit</button>
+              <button type="button" data-group="analyze" aria-pressed="false">Analyze</button>
+              <button type="button" data-group="text" aria-pressed="false">Text</button>
+            </div>
+          </div>
+          <div id="vision-task-grid" class="vision-tools" role="group" aria-label="Image tools"></div>
+          <div id="vision-empty" hidden><span>No matching tools</span><button type="button" class="btn-ghost">Reset filters</button></div>
+        </section>
 
-        <div id="vision-task-grid" class="vision-tools" role="group" aria-label="Image tools"></div>
+        <dialog id="vision-model-dialog" aria-labelledby="vision-picker-heading">
+          <div class="vision-picker">
+            <header><h3 id="vision-picker-heading">Models</h3>
+              <button type="button" class="icon-btn" id="vision-picker-close" aria-label="Close modal">×</button>
+            </header>
+            <input id="vision-model-search" type="search" class="select" placeholder="Search models" aria-label="Search models" autofocus />
+            <div class="vision-model-filters">
+              <button type="button" id="vision-current-models" aria-pressed="true"></button>
+              <button type="button" id="vision-all-models" aria-pressed="false">All models</button>
+            </div>
+            <div id="vision-model-options"></div>
+          </div>
+        </dialog>
 
         <div class="vision-workspace">
-          <section class="card vision-pane vision-source-pane" aria-labelledby="vision-source-heading">
-            <div class="vision-pane-heading"><h2 id="vision-source-heading">Source</h2></div>
+          <section class="card vision-pane vision-source-pane" aria-label="Preview">
+            <div class="vision-pane-heading">
+              <div class="vision-views">
+                <button type="button" id="vision-source-view" aria-pressed="true">Source</button>
+                <button type="button" id="vision-result-view" aria-pressed="false" disabled>Result</button>
+              </div>
+              <a id="vision-download" class="btn-ghost hidden" download="vision-result.png" href="#">Download</a>
+            </div>
             <input id="vision-input" type="file" accept="image/*" hidden />
             <button id="vision-drop" type="button" class="vision-drop" aria-label="Choose an image">
               <span id="vision-preview-empty" class="vision-drop-empty">
@@ -2965,18 +3000,44 @@
               <img id="vision-preview" alt="" class="hidden" draggable="false" />
               <span class="vision-replace">Replace image</span>
             </button>
+            <div id="vision-result-pane" hidden>
+              <div class="vision-result-frame">
+                <div class="vision-image-stage">
+                  <canvas id="vision-canvas" class="hidden" aria-label="Image result"></canvas>
+                  <div id="vision-comparison" class="vision-comparison" hidden>
+                    <img id="vision-original" class="vision-comparison-original" alt="" draggable="false" />
+                    <span class="vision-comparison-label vision-comparison-label-original" aria-hidden="true">Original</span>
+                    <span class="vision-comparison-label vision-comparison-label-edited" aria-hidden="true">Edited</span>
+                    <span class="vision-comparison-divider" aria-hidden="true"><span>‹ ›</span></span>
+                    <input id="vision-comparison-slider" type="range" min="0" max="100" value="50" aria-label="Original and edited image split" aria-valuetext="50% original" />
+                  </div>
+                </div>
+                <span id="vision-result-empty">Add an image to get started.</span>
+              </div>
+              <p id="vision-summary" class="vision-result-summary"></p>
+              <div id="vision-legend" class="vision-result-legend space-y-1"></div>
+              <p id="vision-caption" class="mt-3 hidden rounded-xl border border-white/10 bg-white/5 p-3 text-sm leading-relaxed text-slate-200"></p>
+            </div>
             <p id="vision-file-name" class="vision-file-name"></p>
           </section>
 
           <section class="card vision-pane vision-settings" aria-labelledby="vision-active-tool">
-            <div class="vision-pane-heading"><h2 id="vision-active-tool">Remove background</h2></div>
+            <div class="vision-pane-heading">
+              <h2 id="vision-active-tool">Remove background</h2>
+              <button type="button" id="vision-reset" class="btn-ghost">Reset</button>
+            </div>
             <p id="vision-task-description" class="vision-tool-description"></p>
 
             <div class="vision-options">
-              <label class="field" for="vision-model">
-                <span class="field-label">Model</span>
-                <select id="vision-model" class="select"></select>
-              </label>
+              <div class="vision-model-field">
+                <span class="field-label" id="vision-model-label">Model</span>
+                <select id="vision-model" hidden aria-labelledby="vision-model-label"></select>
+                <button id="vision-picker-toggle" type="button" aria-haspopup="dialog" aria-controls="vision-model-dialog">
+                  <strong id="vision-selected-name" data-no-i18n></strong>
+                  <span id="vision-selected-size"></span>
+                </button>
+                <p id="vision-requirement" role="status" hidden></p>
+              </div>
               <label class="field" for="vision-device">
                 <span class="field-label">Compute</span>
                 <select id="vision-device" class="select">
@@ -3015,28 +3076,6 @@
             </details>
           </section>
 
-          <section class="card vision-pane vision-result-pane" aria-labelledby="vision-result-heading">
-            <div class="vision-pane-heading">
-              <h2 id="vision-result-heading">Result</h2>
-              <a id="vision-download" class="btn-ghost hidden" download="vision-result.png" href="#">Download</a>
-            </div>
-            <div class="vision-result-frame">
-              <div class="vision-image-stage">
-                <canvas id="vision-canvas" class="hidden" aria-label="Image result"></canvas>
-                <div id="vision-comparison" class="vision-comparison" hidden>
-                  <img id="vision-original" class="vision-comparison-original" alt="" draggable="false" />
-                  <span class="vision-comparison-label vision-comparison-label-original" aria-hidden="true">Original</span>
-                  <span class="vision-comparison-label vision-comparison-label-edited" aria-hidden="true">Edited</span>
-                  <span class="vision-comparison-divider" aria-hidden="true"><span>‹ ›</span></span>
-                  <input id="vision-comparison-slider" type="range" min="0" max="100" value="50" aria-label="Original and edited image split" aria-valuetext="50% original" />
-                </div>
-              </div>
-              <span id="vision-result-empty">Add an image to get started.</span>
-            </div>
-            <p id="vision-summary" class="vision-result-summary"></p>
-            <div id="vision-legend" class="vision-result-legend space-y-1"></div>
-            <p id="vision-caption" class="mt-3 hidden rounded-xl border border-white/10 bg-white/5 p-3 text-sm leading-relaxed text-slate-200"></p>
-          </section>
         </div>
       </div>
 

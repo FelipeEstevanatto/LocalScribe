@@ -1246,5 +1246,11 @@
   "Kompatible Dateien je Format",
   "Andere Dateien bleiben unverändert.",
   "Andere Dateien verwenden die Standardwerte.",
-  "Angepasst"
+  "Angepasst",
+  "Analysieren",
+  "Modelle suchen",
+  "Werkzeuge und Modelle suchen",
+  "Erfordert WebGPU mit shader-f16.",
+  "Keine passenden Modelle",
+  "Modell bereit"
 ]
