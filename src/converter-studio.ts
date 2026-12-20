@@ -18,6 +18,7 @@ import {
 } from './converter-catalog';
 import { convertFile } from './converter-engine';
 import { videoOptions } from './converter-media';
+import { translateUi } from './i18n';
 import { formatBytes } from './audio';
 import { createZip } from './zip';
 
@@ -63,13 +64,13 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   const batchTargetLabel = root.querySelector<HTMLElement>('#converter-batch-target-label')!;
 
   // Modals
-  const formatModal = root.querySelector<HTMLElement>('#converter-format-modal')!;
+  const formatModal = root.querySelector<HTMLDialogElement>('#converter-format-modal')!;
   const formatModalClose = root.querySelector<HTMLButtonElement>('#converter-format-close')!;
   const formatSearch = root.querySelector<HTMLInputElement>('#converter-format-search')!;
   const formatTabs = root.querySelector<HTMLElement>('#converter-format-tabs')!;
   const formatGrid = root.querySelector<HTMLElement>('#converter-format-grid')!;
 
-  const settingsModal = root.querySelector<HTMLElement>('#converter-settings-modal')!;
+  const settingsModal = root.querySelector<HTMLDialogElement>('#converter-settings-modal')!;
   const settingsModalClose = root.querySelector<HTMLButtonElement>('#converter-settings-close')!;
   const settingsForm = root.querySelector<HTMLFormElement>('#converter-settings-form')!;
   const settingsTitle = root.querySelector<HTMLElement>('#converter-settings-title')!;
@@ -88,7 +89,23 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
   const savePicker = () => (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   let activeFormatPickerItemId: string | null = null; // null means batch target
-  let activeSettingsItemId: string | null = null;
+  const preselect = root.querySelector<HTMLButtonElement>('#converter-default')!;
+  const resetTarget = root.querySelector<HTMLButtonElement>('#converter-auto')!;
+  const feedback = root.querySelector<HTMLElement>('#converter-feedback')!;
+  const batchSettings = root.querySelector<HTMLButtonElement>('#converter-batch-settings')!;
+  const groupSelect = root.querySelector<HTMLSelectElement>('#converter-settings-group')!;
+  let settingsItems: QueueItem[] = [];
+  let preferredTarget = '';
+  let choices = new Map<FormatMeta, number>();
+  const labelFor = (id: string) => FORMAT_REGISTRY[id]?.label ?? id.toUpperCase();
+  const targets = (item: QueueItem) => getAvailableTargetFormats(item.sourceCategory, item.sourceExt);
+  function setPreferred(id: string) {
+    preferredTarget = id;
+    preselect.querySelector('span')!.textContent = id ? labelFor(id) : 'Automatic';
+    resetTarget.hidden = !id;
+  }
+  preselect.onclick = () => openFormatPicker(null);
+  resetTarget.onclick = () => setPreferred('');
   let activeFormatTab: 'all' | FileCategory = 'all';
 
   // ---------------------------------------------------------------------------
@@ -98,10 +115,13 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   function addFiles(files: FileList | File[]) {
     if (!files || files.length === 0) return;
 
+    let matched = 0;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const detected = detectFileFormat(file);
-      const targetExt = getDefaultTargetFormat(detected.category, detected.ext);
+      const compatible = preferredTarget && getAvailableTargetFormats(detected.category, detected.ext).some(f => f.id === preferredTarget);
+      if (compatible) matched++;
+      const targetExt = compatible ? preferredTarget : getDefaultTargetFormat(detected.category, detected.ext);
 
       queue.push({
         id: `item-${++nextId}`,
@@ -117,6 +137,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       });
     }
 
+    feedback.textContent = preferredTarget && matched !== files.length
+      ? labelFor(preferredTarget) + ' · ' + matched + '/' + files.length + ' · ' + translateUi('Other files use defaults.') : '';
     render();
   }
 
@@ -125,6 +147,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     if (item?.status === 'converting') {
       item.abortController?.abort();
     }
+    feedback.textContent = '';
     queue = queue.filter((q) => q.id !== id);
     render();
   }
@@ -316,135 +339,182 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
 
   function openFormatPicker(itemId: string | null) {
     activeFormatPickerItemId = itemId;
+    const items = itemId ? queue.filter(item => item.id === itemId) : queue;
+    choices = new Map();
+    const sources = items.length ? items : Object.values(FORMAT_REGISTRY).map(f => ({ sourceCategory: f.category, sourceExt: f.id }));
+    for (const source of sources) {
+      for (const format of getAvailableTargetFormats(source.sourceCategory, source.sourceExt)) {
+        choices.set(format, (choices.get(format) ?? 0) + 1);
+      }
+    }
+    root.querySelector('#converter-format-scope')!.textContent = itemId ? items[0].file.name
+      : queue.length ? translateUi('Compatible files per format') : 'For compatible files';
     formatSearch.value = '';
     activeFormatTab = 'all';
-
-    // Set active tab UI
-    for (const tab of formatTabs.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
-      const isCurrent = tab.dataset.tab === 'all';
-      tab.classList.toggle('bg-indigo-500', isCurrent);
-      tab.classList.toggle('text-white', isCurrent);
-      tab.classList.toggle('text-slate-400', !isCurrent);
-    }
-
     renderFormatGrid();
-    formatModal.classList.remove('hidden');
+    formatModal.showModal();
     formatSearch.focus();
   }
 
   function closeFormatPicker() {
-    formatModal.classList.add('hidden');
+    formatModal.close();
     activeFormatPickerItemId = null;
   }
 
   function renderFormatGrid() {
-    formatGrid.innerHTML = '';
-    const query = formatSearch.value.trim().toLowerCase();
-
-    let formats: FormatMeta[] = [];
-    if (activeFormatPickerItemId) {
-      const item = queue.find((q) => q.id === activeFormatPickerItemId);
-      if (item) {
-        formats = getAvailableTargetFormats(item.sourceCategory, item.sourceExt);
+    formatGrid.replaceChildren();
+    const query = formatSearch.value.trim().toLowerCase().replace(/^\./, '');
+    const all = [...choices.keys()];
+    for (const tab of formatTabs.querySelectorAll<HTMLButtonElement>('button')) {
+      tab.hidden = tab.dataset.tab !== 'all' && !all.some(f => f.category === tab.dataset.tab);
+      tab.setAttribute('aria-pressed', String(tab.dataset.tab === activeFormatTab));
+    }
+    const formats = all.filter(f => activeFormatTab === 'all' || f.category === activeFormatTab)
+      .filter(f => query.split(/\s+/).every(word =>
+        [f.label, f.ext, f.id, f.category, f.description, f.mime].join(' ').toLowerCase().includes(word)));
+    const common = ['mp4', 'mp3', 'jpg', 'png', 'webp', 'pdf', 'wav', 'webm'];
+    const rank = (f: FormatMeta) => common.includes(f.id) ? common.indexOf(f.id) : common.length;
+    const score = (f: FormatMeta) => query && f.id === query ? 3 : query && f.id.startsWith(query) ? 2 : f.popular ? 1 : 0;
+    formats.sort((a, b) => score(b) - score(a) || choices.get(b)! - choices.get(a)! || rank(a) - rank(b) || a.label.localeCompare(b.label));
+    const current = activeFormatPickerItemId ? queue.find(item => item.id === activeFormatPickerItemId)?.targetExt
+      : queue.length ? (queue.every(i => i.targetExt === queue[0].targetExt) ? queue[0].targetExt : '') : preferredTarget;
+    if (!formats.length) {
+      formatGrid.innerHTML = '<p>No formats match your search.</p>';
+    }
+    let previous = '';
+    for (const f of formats) {
+      const heading = query ? '' : f.popular ? 'Popular' : 'More formats';
+      if (heading !== previous) {
+        const h = document.createElement('h4');
+        h.textContent = heading;
+        formatGrid.append(h);
+        previous = heading;
       }
-    } else {
-      const targets = queue.flatMap(item => getAvailableTargetFormats(item.sourceCategory, item.sourceExt));
-      formats = [...new Map(targets.map(format => [format.id, format])).values()];
-    }
-
-    // Filter by Tab
-    if (activeFormatTab !== 'all') {
-      formats = formats.filter((f) => f.category === activeFormatTab);
-    }
-
-    // Filter by Search Query
-    if (query) {
-      formats = formats.filter(
-        (f) =>
-          f.id.toLowerCase().includes(query) ||
-          f.label.toLowerCase().includes(query) ||
-          f.description.toLowerCase().includes(query),
-      );
-    }
-
-    if (formats.length === 0) {
-      formatGrid.innerHTML = `<p class="col-span-full py-8 text-center text-sm text-slate-500">No formats match your search.</p>`;
-      return;
-    }
-
-    for (const fmt of formats) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className =
-        'flex flex-col items-start rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:border-indigo-400/40 hover:bg-indigo-400/10 focus:outline-none focus:ring-2 focus:ring-indigo-400/40';
-
-      const categoryBadgeColor: Record<FileCategory, string> = {
-        video: 'bg-rose-500/15 text-rose-300 border-rose-500/20',
-        audio: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/20',
-        image: 'bg-sky-500/15 text-sky-300 border-sky-500/20',
-        document: 'bg-amber-500/15 text-amber-300 border-amber-500/20',
-      };
-
-      btn.innerHTML = `
-        <div class="flex w-full items-center justify-between">
-          <span class="font-semibold text-white">${fmt.label}</span>
-          <span class="rounded px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider border ${categoryBadgeColor[fmt.category]}">${fmt.category}</span>
-        </div>
-        <span class="mt-1 text-xs text-slate-400">${fmt.description}</span>
-      `;
-
-      btn.addEventListener('click', () => {
-        selectTargetFormat(fmt.id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.format = f.id;
+      button.dataset.kind = f.category;
+      button.setAttribute('aria-pressed', String(f.id === current));
+      const count = !activeFormatPickerItemId && queue.length > 1 ? choices.get(f) + '/' + queue.length : '';
+      button.innerHTML = `<strong>${f.label}</strong><small>${f.category} ${count}</small><span>${f.description}</span>`;
+      button.onclick = () => {
+        selectTargetFormat(f.id);
         closeFormatPicker();
-      });
-
-      formatGrid.appendChild(btn);
+      };
+      formatGrid.append(button);
     }
+    formatGrid.scrollTop = 0;
+  }
+
+  function invalidate(item: QueueItem) {
+    Object.assign(item, { status: 'idle', progress: 0, stage: 'Ready', error: undefined,
+      resultBlob: undefined, resultSize: undefined, resultName: undefined });
   }
 
   function selectTargetFormat(formatId: string) {
-    if (activeFormatPickerItemId) {
-      const item = queue.find((q) => q.id === activeFormatPickerItemId);
-      if (item && item.status !== 'converting') {
-        item.targetExt = formatId;
-        item.status = 'idle';
-        item.progress = 0;
-        item.stage = 'Ready';
-        item.resultBlob = undefined;
-        renderItem(item);
+    if (!activeFormatPickerItemId) setPreferred(formatId);
+    let count = 0;
+    for (const item of queue) {
+      if (activeFormatPickerItemId && item.id !== activeFormatPickerItemId) continue;
+      if (item.status === 'converting' || !targets(item).some(f => f.id === formatId)) continue;
+      count++;
+      if (item.targetExt === formatId) continue;
+      item.targetExt = formatId;
+      const kind = FORMAT_REGISTRY[formatId].category;
+      if (kind === 'video') {
+        const limits = videoOptions(formatId);
+        if (!limits.codecs.includes(item.settings.video.codec)) item.settings.video.codec = 'auto';
+        if (!limits.audio.includes(item.settings.video.audioStream)) item.settings.video.audioStream = 'keep';
       }
-    } else {
-      // Batch Apply
-      batchTargetLabel.textContent = formatId.toUpperCase();
-      for (const item of queue) {
-        // Only set if target is compatible or general
-        const available = getAvailableTargetFormats(item.sourceCategory, item.sourceExt);
-        if (item.status !== 'converting' && available.some((f) => f.id === formatId)) {
-          item.targetExt = formatId;
-          item.status = 'idle';
-          item.progress = 0;
-          item.stage = 'Ready';
-          item.resultBlob = undefined;
-        }
+      if (kind === 'audio') {
+        const rates = fixedRates[formatId];
+        if (rates && !rates.includes(item.settings.audio.sampleRate)) item.settings.audio.sampleRate = 'source';
+        if (formatId === 'amr') item.settings.audio.channels = 'source';
       }
-      render();
+      invalidate(item);
     }
+    feedback.textContent = !activeFormatPickerItemId && count < queue.length
+      ? labelFor(formatId) + ' · ' + count + '/' + queue.length + ' · ' + translateUi('Other files unchanged.') : '';
+    render();
   }
 
-  // ---------------------------------------------------------------------------
-  // Settings Modal Dialog
-  // ---------------------------------------------------------------------------
+  const fixedRates: Record<string, string[]> = { amr: [], opus: ['48000'], weba: ['48000'], wma: ['44100'], ac3: ['48000', '44100'] };
 
-  function openSettings(itemId: string) {
-    const item = queue.find((q) => q.id === itemId);
-    if (!item?.targetExt || item.status === 'converting') return;
-    activeSettingsItemId = itemId;
+  function settingsKind(item: QueueItem): keyof ConverterSettings | undefined {
+    if (!item.targetExt || item.targetExt === 'gifv') return;
+    if (item.sourceCategory === 'document') return item.sourceExt === 'pdf' ? 'document' : undefined;
+    return item.sourceCategory === 'image' ? 'image' : FORMAT_REGISTRY[item.targetExt]?.category;
+  }
 
-    const targetMeta = FORMAT_REGISTRY[item.targetExt];
-    const category = targetMeta?.category || item.sourceCategory;
+  const groupKey = (item: QueueItem) => settingsKind(item) + '-' + item.targetExt;
+  // Drafts belong to this dialog only. Keep separate output groups editable
+  // until Apply, without copying a file's unrelated overrides to its peers.
+  const drafts = new Map<string, { settings: ConverterSettings; changed: Set<string>; items: QueueItem[] }>();
+  let dirty = false;
+  let resetGroup = false;
+  const fieldKeys: Record<string, string> = {
+    'v-res': 'resolution', 'v-crf': 'crf', 'v-audio': 'audioStream', 'v-abitrate': 'audioBitrate',
+    'a-samplerate': 'sampleRate', 'i-resize': 'resizeMode', 'i-aspect': 'keepAspectRatio',
+    'i-scale': 'scalePercent', 'i-bg': 'backgroundColor', width: 'customWidth', height: 'customHeight',
+    'd-pages': 'pageSelection', 'd-range': 'pageRange',
+  };
+  const touched = new Set<string>();
+  settingsForm.addEventListener('input', event => {
+    const id = (event.target as HTMLElement).id.slice(5);
+    touched.add(fieldKeys[id] ?? id.slice(2));
+    dirty = true;
+  });
+  settingsForm.addEventListener('change', () => { dirty = true; });
 
-    settingsTitle.textContent = `Conversion Settings: ${item.file.name} -> ${item.targetExt.toUpperCase()}`;
+  function openSettings(itemId?: string) {
+    const eligible = queue.filter(item => settingsKind(item) && (!itemId || item.id === itemId));
+    if (!eligible.length || isConverting()) return;
+    drafts.clear();
+    dirty = resetGroup = false;
+    settingsItems = [];
+    groupSelect.replaceChildren();
+    for (const key of new Set(eligible.map(groupKey))) {
+      const group = eligible.filter(i => groupKey(i) === key);
+      const first = group[0];
+      const source = first.sourceExt === 'pdf' ? 'PDF → ' : first.sourceCategory === 'image' ? 'Image → ' : '';
+      groupSelect.add(new Option(source + labelFor(first.targetExt) + ' · ' + group.length, key));
+    }
+    root.querySelector<HTMLElement>('#converter-settings-hint')!.hidden = !!itemId;
+    groupSelect.hidden = groupSelect.options.length < 2;
+    groupSelect.onchange = () => {
+      if (dirty && !settingsForm.reportValidity()) {
+        groupSelect.value = groupKey(settingsItems[0]);
+        return;
+      }
+      if (dirty) stageSettings();
+      touched.clear();
+      resetGroup = false;
+      settingsItems = eligible.filter(i => groupKey(i) === groupSelect.value);
+      const item = settingsItems[0];
+      settingsTitle.textContent = translateUi(itemId ? 'Conversion Settings' : 'Batch settings') + ' · ' + labelFor(item.targetExt);
+      root.querySelector('#converter-settings-scope')!.textContent = itemId ? item.file.name
+        : translateUi('Compatible files per format') + ' · ' + settingsItems.length + '/' + queue.length;
+      const draft = drafts.get(groupSelect.value);
+      showSettings(draft ? { ...item, settings: draft.settings } : item);
+      settingsForm.scrollTop = 0;
+    };
+    groupSelect.dispatchEvent(new Event('change'));
+    settingsModal.showModal();
+  }
 
+  const widthInput = root.querySelector<HTMLInputElement>('#conv-width')!;
+  const heightInput = root.querySelector<HTMLInputElement>('#conv-height')!;
+  const resize = root.querySelector<HTMLSelectElement>('#conv-i-resize')!;
+  function updateDimensions() {
+    const custom = resize.value === 'custom' && !settingsImageGroup.classList.contains('hidden');
+    root.querySelector<HTMLElement>('#conv-dimensions')!.hidden = !custom;
+    widthInput.disabled = heightInput.disabled = !custom;
+    root.querySelector('#conv-i-aspect')!.closest('label')!.hidden = !custom;
+    root.querySelector('#conv-i-scale')!.closest<HTMLElement>('.field')!.hidden = resize.value !== 'percent';
+  }
+
+  function showSettings(item: QueueItem) {
+    const category = FORMAT_REGISTRY[item.targetExt].category;
     // Hide all groups first
     settingsVideoGroup.classList.add('hidden');
     settingsAudioGroup.classList.add('hidden');
@@ -463,7 +533,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       // Audio or video-to-audio extraction
       settingsAudioGroup.classList.remove('hidden');
       populateAudioSettings(item.settings);
-      const fixedRate = ({ amr: [], opus: ['48000'], weba: ['48000'], wma: ['44100'], ac3: ['48000', '44100'] } as Record<string, string[]>)[item.targetExt];
+      const fixedRate = fixedRates[item.targetExt];
       restrictOptions('conv-a-samplerate', fixedRate ? ['source', ...fixedRate] : null, 'source');
       restrictOptions('conv-a-channels', item.targetExt === 'amr' ? ['source', 'mono'] : null, 'source');
     } else if (item.sourceExt === 'pdf') {
@@ -478,7 +548,11 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       return;
     }
 
-    settingsModal.classList.remove('hidden');
+    updateDimensions();
+    const fixedBitrate = ['wav', 'flac', 'aiff', 'amr', 'caf'];
+    root.querySelector('#conv-a-bitrate')!.closest<HTMLElement>('.field')!.hidden = fixedBitrate.includes(item.targetExt);
+    root.querySelector('#conv-i-quality')!.closest<HTMLElement>('.field')!.hidden = !['jpg','jpeg','webp','avif'].includes(item.targetExt);
+    root.querySelector('#conv-i-bg')!.closest<HTMLElement>('.field')!.hidden = !['jpg','jpeg','bmp'].includes(item.targetExt);
   }
 
   function restrictOptions(id: string, values: readonly string[] | null, fallback: string) {
@@ -488,8 +562,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   }
 
   function closeSettings() {
-    settingsModal.classList.add('hidden');
-    activeSettingsItemId = null;
+    settingsModal.close();
   }
 
   function populateVideoSettings(s: ConverterSettings) {
@@ -511,6 +584,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   }
 
   function populateImageSettings(s: ConverterSettings) {
+    widthInput.value = String(s.image.customWidth ?? 1920);
+    heightInput.value = String(s.image.customHeight ?? 1080);
     (root.querySelector('#conv-i-quality') as HTMLInputElement).value = String(s.image.quality);
     (root.querySelector('#conv-i-quality-val') as HTMLElement).textContent = `${s.image.quality}%`;
     (root.querySelector('#conv-i-resize') as HTMLSelectElement).value = s.image.resizeMode;
@@ -528,14 +603,14 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     showPageRange();
   }
 
-  function saveSettings() {
-    if (!activeSettingsItemId) return;
-    const item = queue.find((q) => q.id === activeSettingsItemId);
-    if (!item || item.status === 'converting') return;
-
+  function stageSettings() {
+    const item = settingsItems[0];
+    if (!item || isConverting()) return;
+    const kind = settingsKind(item)!;
+    const draft = structuredClone(item.settings);
     const value = <T extends string>(id: string): T => root.querySelector<HTMLSelectElement | HTMLInputElement>('#' + id)!.value as T;
     const checked = (id: string): boolean => root.querySelector<HTMLInputElement>('#' + id)!.checked;
-    const { video, audio, image, document } = item.settings;
+    const { video, audio, image, document } = draft;
     if (!settingsVideoGroup.classList.contains('hidden')) {
       video.resolution = value('conv-v-res');
       video.codec = value('conv-v-codec');
@@ -556,6 +631,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       image.quality = Number(value('conv-i-quality'));
       image.resizeMode = value('conv-i-resize');
       image.scalePercent = Number(value('conv-i-scale')) as typeof image.scalePercent;
+      image.customWidth = image.resizeMode === 'custom' ? widthInput.valueAsNumber : undefined;
+      image.customHeight = image.resizeMode === 'custom' ? heightInput.valueAsNumber : undefined;
       image.keepAspectRatio = checked('conv-i-aspect');
       image.grayscale = checked('conv-i-grayscale');
       image.backgroundColor = value('conv-i-bg');
@@ -563,16 +640,45 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     } else if (!settingsDocumentGroup.classList.contains('hidden')) {
       document.dpi = Number(value('conv-d-dpi')) as typeof document.dpi;
       document.pageSelection = value('conv-d-pages');
-      document.pageRange = pageRange.value;
+      document.pageRange = pageRange.value || undefined;
     }
 
-    if (item.status === 'done' || item.status === 'error') {
-      item.status = 'idle';
-      item.progress = 0;
-      item.stage = 'Ready';
-      item.resultBlob = undefined;
-      renderItem(item);
+    const original = item.settings[kind];
+    const changed = new Set(Object.keys(draft[kind]).filter(key => resetGroup || Reflect.get(original, key) !== Reflect.get(draft[kind], key)));
+    for (const key of drafts.get(groupKey(item))?.changed ?? []) changed.add(key);
+    for (const key of touched) if (Object.hasOwn(draft[kind], key)) changed.add(key);
+    // Dimensions and copy-mode constraints must be applied together.
+    if (kind === 'image' && ['resizeMode', 'customWidth', 'customHeight', 'scalePercent'].some(k => changed.has(k))) {
+      for (const k of ['resizeMode', 'customWidth', 'customHeight', 'scalePercent', 'keepAspectRatio']) changed.add(k);
     }
+    if (kind === 'video' && changed.has('codec') && video.codec === 'copy') {
+      changed.add('resolution');
+      changed.add('fps');
+    }
+    if (kind === 'document' && changed.has('pageSelection')) changed.add('pageRange');
+    drafts.set(groupKey(item), { settings: draft, changed, items: settingsItems });
+    dirty = false;
+  }
+
+  function saveSettings() {
+    if (isConverting()) return;
+    if (dirty) stageSettings();
+    for (const { settings, changed, items } of drafts.values()) {
+      const kind = settingsKind(items[0])!;
+      for (const target of items) {
+        const section = target.settings[kind];
+        let modified = false;
+        for (const key of changed) {
+          const value = Reflect.get(settings[kind], key);
+          if (Reflect.get(section, key) === value) continue;
+          Reflect.set(section, key, value);
+          modified = true;
+        }
+        if (modified) invalidate(target);
+      }
+    }
+    feedback.textContent = '';
+    render();
     closeSettings();
   }
 
@@ -582,6 +688,14 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
 
   function render() {
     const count = queue.length;
+    dropZone.classList.toggle('compact', count > 0);
+    root.querySelector<HTMLElement>('#converter-preselect')!.hidden = count > 0;
+    if (!count) setPreferred('');
+    const unique = new Set(queue.map(item => item.targetExt).filter(Boolean));
+    batchTargetLabel.textContent = unique.size === 1 ? labelFor([...unique][0]) : 'Mixed';
+    batchSettings.hidden = count < 2 || !queue.some(settingsKind);
+    batchTargetBtn.hidden = count < 2;
+    queueSection.classList.toggle('single', count === 1);
     queueCount.textContent = count ? `${count} ${count === 1 ? 'file' : 'files'}` : '';
 
     if (count === 0) {
@@ -605,6 +719,13 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     const existing = queueList.querySelector<HTMLElement>(`[data-queue-id="${item.id}"]`);
     if (!existing) return;
 
+    const stage = existing.querySelector<HTMLElement>('.cv-stage');
+    if (stage && item.status === 'converting') {
+      stage.textContent = item.stage;
+      stage.nextElementSibling!.textContent = item.progress + '%';
+      existing.querySelector<HTMLElement>('.bg-gradient-to-r')!.style.width = item.progress + '%';
+      return;
+    }
     const updated = createItemElement(item);
     existing.replaceWith(updated);
     updateActionButtons();
@@ -613,8 +734,16 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   function createItemElement(item: QueueItem): HTMLElement {
     const row = document.createElement('div');
     row.dataset.queueId = item.id;
-    row.className =
-      'flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0b1220]/90 p-4 transition shadow-lg shadow-black/20';
+    row.className = 'cv-row';
+    const kind = settingsKind(item);
+    const customized = kind && JSON.stringify(item.settings[kind]) !== JSON.stringify(defaultSettings()[kind]);
+    const { image, audio, video, document: pages } = item.settings;
+    const summary = !customized ? '' : kind === 'image'
+      ? [image.resizeMode === 'custom' ? image.customWidth + '×' + image.customHeight : image.resizeMode === 'percent' ? image.scalePercent + '%' : '',
+         image.rotation ? image.rotation + '°' : '', image.grayscale ? 'Grayscale' : '', image.quality !== 90 ? 'Q' + image.quality : ''].filter(Boolean).join(' · ')
+      : kind === 'video' ? [video.resolution, video.codec, video.fps === 'source' ? '' : video.fps + ' fps'].filter(Boolean).join(' · ')
+      : kind === 'audio' ? [audio.bitrate, audio.channels, Math.round(audio.volume * 100) + '%'].join(' · ')
+      : [pages.pageSelection, pages.dpi + ' DPI'].join(' · ');
 
     const categoryIcons: Record<FileCategory, string> = {
       video: `<svg class="h-5 w-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>`,
@@ -639,7 +768,7 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
       statusHtml = `
         <div class="mt-2 w-full">
           <div class="flex justify-between text-xs text-indigo-300 mb-1">
-            <span>${item.stage}</span>
+            <span class="cv-stage"></span>
             <span>${item.progress}%</span>
           </div>
           <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
@@ -667,20 +796,13 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
               <span>•</span>
               <span class="converter-source-ext uppercase tracking-wider font-semibold text-slate-300"></span>
               ${deltaBadge}
+              <span class="cv-custom truncate"></span>
             </div>
           </div>
         </div>
 
-        <!-- Target & Controls -->
-        <div class="flex items-center gap-2 shrink-0">
-          <!-- Target selector button -->
-          <div class="flex items-center rounded-xl border border-white/10 bg-white/5 p-1">
-            <span class="px-2 text-xs text-slate-400">to</span>
-            <button type="button" class="btn-target flex items-center gap-1.5 rounded-lg bg-indigo-500/20 border border-indigo-400/30 px-2.5 py-1 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 focus:outline-none">
-              <span>${item.targetExt.toUpperCase() || 'Unavailable'}</span>
-              <svg class="h-3.5 w-3.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19 9-7 7-7-7"/></svg>
-            </button>
-          </div>
+        <div class="cv-controls">
+          <button type="button" class="btn-target cv-target">${labelFor(item.targetExt) || 'Unavailable'}</button>
 
           <!-- Settings Button -->
           <button type="button" class="btn-settings icon-btn rounded-xl" title="Conversion Settings">
@@ -709,6 +831,9 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
             <button type="button" class="btn-convert-single btn-secondary">Convert</button>
             ${savePicker() && (item.sourceCategory === 'video' || item.sourceCategory === 'audio') && item.targetExt
               ? '<button type="button" class="btn-convert-disk btn-secondary">Convert to file…</button>' : ''}
+          `
+          }
+          ${item.status === 'converting' ? '' : `
             <button type="button" class="btn-remove icon-btn text-slate-500 hover:text-rose-400" title="Remove">
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
@@ -720,16 +845,23 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     `;
 
     const name = row.querySelector<HTMLElement>('.converter-item-name')!;
+    const stage = row.querySelector('.cv-stage');
+    if (stage) stage.textContent = item.stage;
+    const info = row.querySelector<HTMLElement>('.cv-custom')!;
+    info.textContent = customized ? summary || 'Custom' : '';
+    info.title = info.textContent;
     name.title = item.file.name;
     name.textContent = item.file.name;
     row.querySelector<HTMLElement>('.converter-source-ext')!.textContent = item.sourceExt;
     const error = row.querySelector<HTMLElement>('.converter-error');
     if (error) error.textContent = item.error || 'Conversion failed.';
-    for (const button of row.querySelectorAll<HTMLButtonElement>('.btn-target, .btn-settings')) {
-      button.disabled = !item.targetExt || item.status === 'converting';
-    }
+    const target = row.querySelector<HTMLButtonElement>('.btn-target')!;
+    target.dataset.available = item.targetExt;
+    target.setAttribute('aria-label', item.file.name + ' → ' + target.textContent);
     const settingsButton = row.querySelector<HTMLButtonElement>('.btn-settings')!;
-    settingsButton.hidden = !item.targetExt || item.targetExt === 'gifv' || (item.sourceCategory === 'document' && item.sourceExt !== 'pdf');
+    settingsButton.hidden = !kind;
+    settingsButton.classList.toggle('customized', !!customized);
+    settingsButton.setAttribute('aria-label', 'Settings · ' + item.file.name);
     const handoffButton = row.querySelector<HTMLButtonElement>('.btn-handoff');
     if (handoffButton) handoffButton.hidden = item.resultBlob?.type === 'application/zip';
 
@@ -775,9 +907,15 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     const busy = isConverting();
     convertAllBtn.disabled = !hasPending || busy;
     cancelAllBtn.classList.toggle('hidden', !busy);
-    batchTargetBtn.disabled = busy;
-    for (const button of queueList.querySelectorAll<HTMLButtonElement>('.btn-convert-single, .btn-convert-disk')) {
-      button.disabled = busy || !queue.find(item => item.id === button.closest<HTMLElement>('[data-queue-id]')?.dataset.queueId)?.targetExt;
+    batchSettings.disabled = batchTargetBtn.disabled = busy;
+    downloadZipBtn.hidden = !hasDone || queue.length < 2;
+    convertAllBtn.hidden = busy || (!hasPending && hasDone);
+    root.querySelector('#converter-summary')!.textContent = queue.length > 1 ? '✓ ' + queue.filter(item => item.status === 'done').length + ' / ' + queue.length : '';
+    for (const button of queueList.querySelectorAll<HTMLButtonElement>('.btn-settings,.btn-target,.btn-remove')) {
+      button.disabled = busy || (button.classList.contains('btn-target') && !button.dataset.available);
+    }
+    for (const button of queueList.querySelectorAll<HTMLButtonElement>('.btn-convert-single,.btn-convert-disk')) {
+      button.disabled = busy || !button.closest('.cv-row')?.querySelector<HTMLElement>('.btn-target')?.dataset.available;
     }
     downloadZipBtn.disabled = !hasDone;
     clearAllBtn.disabled = !hasItems || busy;
@@ -819,21 +957,39 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   downloadZipBtn.addEventListener('click', () => void downloadAllZip());
   clearAllBtn.addEventListener('click', () => clearQueue());
 
+  batchSettings.onclick = () => openSettings();
+  resize.onchange = updateDimensions;
+  root.querySelector<HTMLButtonElement>('#converter-reset')!.onclick = () => {
+    dirty = resetGroup = true;
+    showSettings({ ...settingsItems[0], settings: defaultSettings() });
+  };
+  root.querySelector<HTMLButtonElement>('#converter-cancel-settings')!.onclick = closeSettings;
+  for (const modal of [settingsModal, formatModal]) {
+    modal.addEventListener('close', () => {
+      if (modal.open) return;
+      if (modal === settingsModal) {
+        drafts.clear();
+        settingsItems = [];
+        groupSelect.onchange = null;
+      } else choices.clear();
+    });
+    modal.onclick = event => { if (event.target === modal) modal.close(); };
+  }
   batchTargetBtn.addEventListener('click', () => openFormatPicker(null));
 
   // Format Modal Events
   formatModalClose.addEventListener('click', closeFormatPicker);
+  formatSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      formatGrid.querySelector('button')?.click();
+    }
+  });
   formatSearch.addEventListener('input', renderFormatGrid);
 
   for (const tab of formatTabs.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
     tab.addEventListener('click', () => {
-      activeFormatTab = tab.dataset.tab as any;
-      for (const t of formatTabs.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
-        const isCurrent = t === tab;
-        t.classList.toggle('bg-indigo-500', isCurrent);
-        t.classList.toggle('text-white', isCurrent);
-        t.classList.toggle('text-slate-400', !isCurrent);
-      }
+      activeFormatTab = tab.dataset.tab as typeof activeFormatTab;
       renderFormatGrid();
     });
   }
@@ -842,11 +998,14 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   const videoCodec = root.querySelector<HTMLSelectElement>('#conv-v-codec')!;
   function updateVideoSettings() {
     const copying = videoCodec.value === 'copy';
+    const mute = root.querySelector<HTMLSelectElement>('#conv-v-audio')!.value === 'mute';
+    root.querySelector<HTMLSelectElement>('#conv-v-abitrate')!.disabled = mute;
     for (const id of ['conv-v-res', 'conv-v-fps', 'conv-v-crf']) {
       root.querySelector<HTMLSelectElement | HTMLInputElement>('#' + id)!.disabled = copying;
     }
   }
   videoCodec.addEventListener('change', updateVideoSettings);
+  root.querySelector('#conv-v-audio')!.addEventListener('change', updateVideoSettings);
 
   function showPageRange() {
     const visible = pageMode.value === 'range';

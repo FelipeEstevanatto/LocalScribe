@@ -3129,102 +3129,61 @@
       </div>
 
       <!-- ─────────────────────────── File Converter ─────────────────────────── -->
-      <div id="view-converter" class="hidden space-y-6">
-
-
-        <!-- Dropzone -->
-        <section aria-label="Drop files to convert">
-          <div id="converter-drop-zone" class="drop-zone group relative cursor-pointer overflow-hidden rounded-3xl border-2 border-dashed border-white/15 bg-white/[0.02] p-8 text-center transition duration-200 hover:border-indigo-400/50 hover:bg-indigo-500/[0.04]">
-            <input id="converter-file-input" type="file" multiple hidden />
-            <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-indigo-500/10 text-indigo-400 shadow-inner group-hover:scale-105 group-hover:bg-indigo-500/20 transition duration-200">
-              <svg class="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                <path d="M3 3v5h5" />
-                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                <path d="M16 16h5v5" />
-              </svg>
-            </div>
-            <h3 class="mt-4 text-base font-semibold text-white">Drop your files here, or <button type="button" id="converter-browse-btn" class="text-indigo-400 underline underline-offset-4 hover:text-indigo-300">browse</button></h3>
-            <p class="mt-1.5 text-xs text-slate-400">Audio, video, images, documents or data</p>
-          </div>
+      <div id="view-converter" class="hidden">
+        <section id="converter-drop-zone" aria-label="Drop files to convert">
+          <input id="converter-file-input" type="file" multiple hidden />
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+          <div><h2>Drop files here</h2><p>Audio, video, images, documents or data</p></div>
+          <button type="button" class="btn-primary" id="converter-browse-btn">Choose files</button>
         </section>
-
-        <!-- Queue Section -->
-        <section id="converter-queue-section" class="hidden space-y-4" aria-label="Conversion queue">
-          <!-- Toolbar -->
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1220]/70 p-3.5 backdrop-blur-md">
-            <div class="flex items-center gap-3">
-              <span id="converter-queue-count" class="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold text-white">0 files</span>
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-slate-400">Convert all to:</span>
-                <button type="button" id="converter-batch-target-btn" class="flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-xs font-bold text-indigo-200 transition hover:bg-indigo-500/30">
-                  <span id="converter-batch-target-label">SELECT FORMAT</span>
-                  <svg class="h-3.5 w-3.5 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19 9-7 7-7-7"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <button id="converter-convert-all" type="button" class="btn-primary py-2 text-xs">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                <span>Convert All</span>
-              </button>
-              <button id="converter-cancel-all" type="button" class="btn-secondary hidden py-2 text-xs text-rose-300 border-rose-500/30 hover:bg-rose-500/10">
-                Cancel
-              </button>
-              <button id="converter-download-zip" type="button" class="btn-secondary py-2 text-xs" disabled>
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                <span>Download All (ZIP)</span>
-              </button>
-              <button id="converter-clear-all" type="button" class="btn-ghost py-2 text-xs text-slate-400 hover:text-white">
-                Clear
-              </button>
-            </div>
-          </div>
-
-          <!-- Queue Items List -->
-          <div id="converter-queue-list" class="flex flex-col gap-3"></div>
-        </section>
-
-        <!-- Format Picker Modal -->
-        <div id="converter-format-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md hidden" role="dialog" aria-modal="true" aria-labelledby="converter-format-heading">
-          <div class="card w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-white/15 bg-[#0f172a] shadow-2xl">
-            <div class="flex items-center justify-between border-b border-white/10 p-4">
-              <div>
-                <h3 id="converter-format-heading" class="text-base font-semibold text-white">Choose Target Format</h3>
-                <p class="text-xs text-slate-400">Select an output format or search below</p>
-              </div>
-              <button id="converter-format-close" type="button" class="icon-btn rounded-xl" aria-label="Close modal">
-                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-              </button>
-            </div>
-
-            <div class="p-4 border-b border-white/10 space-y-3">
-              <input id="converter-format-search" type="search" placeholder="Search format (e.g. mp4, mp3, webp, pdf)..." class="w-full rounded-xl border border-white/10 bg-black/30 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400" />
-
-              <div id="converter-format-tabs" class="flex flex-wrap gap-1.5" role="tablist">
-                <button type="button" data-tab="all" class="rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white transition">All</button>
-                <button type="button" data-tab="video" class="rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-400 hover:text-white transition">Video</button>
-                <button type="button" data-tab="audio" class="rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-400 hover:text-white transition">Audio</button>
-                <button type="button" data-tab="image" class="rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-400 hover:text-white transition">Image</button>
-                <button type="button" data-tab="document" class="rounded-lg border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-slate-400 hover:text-white transition">Document</button>
-              </div>
-            </div>
-
-            <div id="converter-format-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 p-4 overflow-y-auto max-h-[50vh]"></div>
-          </div>
+        <div id="converter-preselect">
+          <span>Output format</span>
+          <button id="converter-default" class="cv-target" type="button"><span>Automatic</span></button>
+          <button id="converter-auto" type="button" class="btn-ghost" hidden>Reset</button>
         </div>
+        <section id="converter-queue-section" class="hidden" aria-label="Conversion queue">
+          <div class="cv-toolbar">
+            <strong id="converter-queue-count"></strong>
+            <button type="button" id="converter-batch-target-btn" class="cv-target"><span>Output format</span><b id="converter-batch-target-label"></b></button>
+            <button type="button" id="converter-batch-settings" class="btn-secondary">Batch settings</button>
+            <button id="converter-clear-all" type="button" class="btn-ghost">Clear</button>
+          </div>
+          <p id="converter-feedback" role="status"></p>
+          <div id="converter-queue-list"></div>
+          <div class="cv-actions">
+            <span id="converter-summary" role="status"></span>
+            <button id="converter-download-zip" type="button" class="btn-secondary" disabled>Download All (ZIP)</button>
+            <button id="converter-cancel-all" type="button" class="btn-secondary hidden">Cancel</button>
+            <button id="converter-convert-all" type="button" class="btn-primary"><span>Convert All</span><span>Convert</span></button>
+          </div>
+        </section>
 
-        <!-- Settings Modal -->
-        <div id="converter-settings-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md hidden" role="dialog" aria-modal="true" aria-labelledby="converter-settings-title">
-          <div class="card w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden border border-white/15 bg-[#0f172a] shadow-2xl">
-            <div class="flex items-center justify-between border-b border-white/10 p-4">
-              <h3 id="converter-settings-title" class="text-sm font-semibold text-white">Conversion Settings</h3>
-              <button id="converter-settings-close" type="button" class="icon-btn rounded-xl" aria-label="Close modal">
-                <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-              </button>
+        <dialog id="converter-format-modal" aria-labelledby="converter-format-heading">
+          <div class="cv-dialog">
+            <header><div><h3 id="converter-format-heading">Output format</h3><p id="converter-format-scope"></p></div>
+              <button id="converter-format-close" type="button" class="icon-btn" aria-label="Close modal">×</button>
+            </header>
+            <input id="converter-format-search" type="search" placeholder="Search formats" aria-label="Search formats" autofocus />
+            <div id="converter-format-tabs">
+              <button type="button" data-tab="all">All</button>
+              <button type="button" data-tab="video">Video</button>
+              <button type="button" data-tab="audio">Audio</button>
+              <button type="button" data-tab="image">Image</button>
+              <button type="button" data-tab="document">Document</button>
             </div>
+            <div id="converter-format-grid"></div>
+          </div>
+        </dialog>
 
+        <dialog id="converter-settings-modal" aria-labelledby="converter-settings-title">
+          <div class="cv-dialog">
+            <header><div>
+              <h3 id="converter-settings-title">Conversion Settings</h3>
+              <p id="converter-settings-scope"></p>
+              <p id="converter-settings-hint">Only changed settings apply to the group.</p>
+            </div>
+            <button id="converter-settings-close" type="button" class="icon-btn" aria-label="Close modal">×</button></header>
+            <select id="converter-settings-group" class="select" aria-label="Output format" hidden></select>
             <form id="converter-settings-form" class="flex flex-col flex-1 overflow-y-auto p-4 space-y-4">
               <!-- Video Settings Group -->
               <div id="converter-settings-video-group" class="space-y-3 hidden">
@@ -3349,6 +3308,7 @@
                     <select id="conv-i-resize" class="select">
                       <option value="none">Original Dimensions</option>
                       <option value="percent">Scale Percentage</option>
+                      <option value="custom">Custom dimensions</option>
                     </select>
                   </div>
                   <div class="field">
@@ -3380,6 +3340,10 @@
                     </select>
                   </div>
                   <div class="field justify-center">
+                    <div id="conv-dimensions">
+                      <label>Width (px)<input id="conv-width" type="number" min="1" max="16384" class="select" required /></label>
+                      <label>Height (px)<input id="conv-height" type="number" min="1" max="16384" class="select" required /></label>
+                    </div>
                     <label class="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
                       <input id="conv-i-aspect" type="checkbox" class="checkbox" checked />
                       <span>Maintain Aspect Ratio</span>
@@ -3419,12 +3383,13 @@
               </div>
 
               <div class="flex justify-end gap-2 pt-4 border-t border-white/10">
-                <button type="button" class="btn-ghost" onclick="this.closest('#converter-settings-modal').classList.add('hidden')">Cancel</button>
-                <button type="submit" class="btn-primary py-2 text-xs">Apply Settings</button>
+                <button type="button" id="converter-reset" class="btn-ghost">Reset</button>
+                <button type="button" id="converter-cancel-settings" class="btn-ghost">Cancel</button>
+                <button type="submit" class="btn-primary">Apply Settings</button>
               </div>
             </form>
           </div>
-        </div>
+        </dialog>
       </div>
 
       <footer class="app-footer">
