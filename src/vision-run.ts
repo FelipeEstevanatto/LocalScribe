@@ -25,6 +25,7 @@ type LoadedPipeline = ((
 ) => Promise<unknown>) & { dispose?: () => Promise<void> | void };
 
 export interface VisionSelection {
+  signal?: AbortSignal;
   task: VisionTaskId;
   model: string;
   device: VisionDevice;
@@ -64,6 +65,7 @@ function humanBytes(bytes: number): string {
 }
 
 async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline> {
+  selection.signal?.throwIfAborted();
   const { task, model, device, precision = 'fp32', onProgress } = selection;
   const key = visionModelKey(selection);
   const cached = pipelineCache.get(key);
@@ -123,7 +125,7 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
         const { loadMirage } = await import('./cactus');
         const mirage = await loadMirage((loaded, total) => onProgress?.({
           phase: 'loading', text: 'Downloading Mirage', percent: (loaded / total) * 100, loaded, total,
-        }));
+        }), selection.signal);
         const describe = async (image: RawImage) => mirage.describe(image.data as Uint8ClampedArray, image.width, image.height, image.channels);
         return describe as unknown as LoadedPipeline;
       }
@@ -292,7 +294,7 @@ export async function runVision(options: RunVisionOptions): Promise<VisionResult
   try {
     return await runOnce(options);
   } catch (error) {
-    if (options.device !== 'webgpu' || options.task === 'ocr' || options.task === 'ocr-vl' || options.task === 'describe-scene') throw error;
+    if (options.signal?.aborted || options.device !== 'webgpu' || options.task === 'ocr' || options.task === 'ocr-vl' || options.task === 'describe-scene') throw error;
     console.warn('WebGPU vision run failed; retrying on WASM.', error);
     options.onProgress?.({ phase: 'loading', text: 'WebGPU failed; retrying on the CPU/WASM backend…' });
     await evictPipeline(options);
@@ -305,6 +307,7 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
   const { task, image, onProgress } = options;
   onProgress?.({ phase: 'loading', text: 'Preparing the vision model…' });
   const pipe = await loadPipeline(options);
+  options.signal?.throwIfAborted();
 
   onProgress?.({
     phase: 'running',

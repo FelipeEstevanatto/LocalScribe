@@ -3260,6 +3260,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       status.textContent = 'Add media before exporting a project.';
       return;
     }
+    const job = options.trackJob?.('Packaging project');
+    const controller = new AbortController();
+    job?.onCancel(() => controller.abort());
     try {
       const data = projectData();
       const files = new Map<string, Blob>();
@@ -3326,17 +3329,26 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         })),
       };
       files.set('project.json', new Blob([JSON.stringify(portable)], { type: 'application/json' }));
-      const archive = await createZip([...files].map(([name, blob]) => ({ name, blob })));
+      job?.context(portable.name, 'ZIP · ' + mediaPaths.size + ' files');
+      const archive = await createZip([...files].map(([name, blob]) => ({ name, blob })), new Date(), controller.signal);
+      controller.signal.throwIfAborted();
       options.download(archive, `${safeArchiveName(portable.name)}.localscribe.zip`);
       status.textContent = `Exported ${portable.name} with ${mediaPaths.size} media file${mediaPaths.size === 1 ? '' : 's'}.`;
+      job?.finish(status.textContent);
     } catch (error) {
-      status.textContent = errorMessage(error);
+      status.textContent = controller.signal.aborted ? 'Cancelled.' : errorMessage(error);
+      job?.finish(status.textContent, false);
     }
   }
 
   async function importProjectArchive(file: File): Promise<void> {
+    const job = options.trackJob?.('Importing project');
+    const controller = new AbortController();
+    job?.context(file.name);
+    job?.onCancel(() => controller.abort());
     try {
-      const entries = await readZip(file);
+      const entries = await readZip(file, controller.signal);
+      controller.signal.throwIfAborted();
       const blobs = new Map(entries.map((entry) => [entry.name, entry.blob]));
       const json = entries.find((entry) => /(^|\/)project\.json$/i.test(entry.name)) ?? entries.find((entry) => /\.json$/i.test(entry.name));
       if (!json) throw new Error('The archive has no project.json.');
@@ -3456,12 +3468,16 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
         bytes: estimateProjectBytes(projectDataValue),
         data: projectDataValue,
       };
+      controller.signal.throwIfAborted();
+      job?.onCancel(null);
       await saveVideoProject(project);
       await refreshProjectList();
       await openSavedProject(id);
       status.textContent = `Imported “${name}”. Media and preview proxies were restored from the archive.`;
+      job?.finish(status.textContent);
     } catch (error) {
-      status.textContent = errorMessage(error);
+      status.textContent = controller.signal.aborted ? 'Cancelled.' : errorMessage(error);
+      job?.finish(status.textContent, false);
     }
   }
 
@@ -5538,7 +5554,9 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   const transfer = new TransferMeter();
   const work = new WorkMeter();
   let kind: 'bytes' | 'work' | 'none' = 'none';
+  let videoJob: import('./jobs').JobHandle | undefined;
   function bar(percent: number | null): void {
+    if (percent !== null) videoJob?.update(percent / 100, progressLabel.textContent ?? '');
     progressBar.classList.toggle('progress-indeterminate', percent === null);
     progressBar.style.width = (percent ?? 100) + '%';
     progressBar.setAttribute('aria-valuenow', String(Math.round(percent ?? 0)));
@@ -5567,20 +5585,29 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     bar((loaded / total) * 100);
   });
 
-  async function run(label: string, action: (signal: AbortSignal) => Promise<void>): Promise<void> {
-    if (operation) return;
+  async function run(label: string, action: (signal: AbortSignal) => Promise<void>, existing?: import('./jobs').JobHandle): Promise<void> {
+    if (operation) {
+      existing?.finish('Another operation is running.', false);
+      return;
+    }
     cancelAutoProxy();
     const controller = new AbortController();
     operation = controller;
+    videoJob = existing ?? options.trackJob?.(label.replace(/…$/, ''));
+    videoJob?.onCancel(() => controller.abort());
     status.textContent = '';
     jobLabel = label;
     showProgress(label);
     update();
     try {
       await action(controller.signal);
+      controller.signal.throwIfAborted();
+      videoJob?.finish(status.textContent || 'Done.');
     } catch (error) {
-      status.textContent = isAbortError(error) ? 'Cancelled.' : errorMessage(error);
+      status.textContent = controller.signal.aborted || isAbortError(error) ? 'Cancelled.' : errorMessage(error);
+      videoJob?.finish(status.textContent, false);
     } finally {
+      videoJob = undefined;
       operation = null;
       progressBox.classList.add('hidden');
       update();
@@ -5617,6 +5644,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       prefetchProbe(0);
       prefetchProbe(1);
       for (const [i, file] of files.entries()) {
+        videoJob?.context(file.name);
         progressLabel.textContent = `Reading ${file.name}`;
         progressDetail.textContent = `${i + 1} of ${files.length}`;
         const url = URL.createObjectURL(file);
@@ -5704,12 +5732,19 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
   }
 
   async function addImages(files: File[]): Promise<void> {
-    await run('Reading images…', async () => {
+    await run('Reading images…', async (signal) => {
       const wasEmpty = !videos.length && !audios.length;
       let nextStart = totalVideo();
       for (const file of files) {
+        signal.throwIfAborted();
+        videoJob?.context(file.name);
         const url = URL.createObjectURL(file);
         const bitmap = await createImageBitmap(file).catch(() => null);
+        if (signal.aborted) {
+          bitmap?.close();
+          URL.revokeObjectURL(url);
+          signal.throwIfAborted();
+        }
         if (!bitmap) {
           URL.revokeObjectURL(url);
           throw new Error(`${file.name} is not an image this browser can read.`);
@@ -5891,6 +5926,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     await run('Reading audio…', async (signal) => {
       const wasEmpty = !videos.length && !audios.length;
       for (const [i, file] of files.entries()) {
+        videoJob?.context(file.name);
         progressLabel.textContent = `Reading ${file.name}`;
         progressDetail.textContent = `${i + 1} of ${files.length}`;
         const url = URL.createObjectURL(file);
@@ -12468,17 +12504,23 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     const controller = new AbortController();
     const engine = new AudioFfmpeg({ singleThread: true });
     subtitleTask = { file, controller, label };
+    const job = options.trackJob?.(label);
+    job?.context(file.name);
+    job?.onCancel(() => controller.abort());
     subtitleMessages.delete(file);
     if (!operation) status.textContent = label;
     renderInspector();
     try {
       const message = await action(engine, controller.signal);
+      controller.signal.throwIfAborted();
+      job?.finish(message || 'Done.');
       if (message) {
         subtitleMessages.set(file, { text: message, tone: 'success' });
         if (!operation) status.textContent = message;
       }
     } catch (error) {
       const message = controller.signal.aborted ? 'Subtitle operation cancelled.' : errorMessage(error);
+      job?.finish(message, false);
       subtitleMessages.set(file, { text: message, tone: controller.signal.aborted ? 'neutral' : 'error' });
       if (!operation) status.textContent = message;
     } finally {
@@ -18579,9 +18621,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     updateAiConnection();
   }
 
-  async function aiRunToolCalls(calls: readonly AiToolCall[]): Promise<number> {
+  async function aiRunToolCalls(calls: readonly AiToolCall[], signal?: AbortSignal): Promise<number> {
     let failures = 0;
     for (const call of calls) {
+      if (signal?.aborted) {
+        aiProviderHistory.push({ role: 'tool', toolCallId: call.id, name: call.name, content: 'Cancelled.' });
+        continue;
+      }
       aiLog('tool', `Running ${call.name}…`);
       const result = await aiExecuteTool(call);
       if (result.startsWith('Error:')) failures += 1;
@@ -18658,15 +18704,23 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     aiSend.disabled = true;
     aiClear.disabled = true;
     aiStep.textContent = 'Thinking…';
+    const job = options.trackJob?.('AI editor');
+    const controller = new AbortController();
+    job?.context('', aiSettings.model);
+    job?.onCancel(() => controller.abort());
     try {
       for (let step = 0; step < 6; step += 1) {
+        controller.signal.throwIfAborted();
+        job?.update(null, 'Thinking…');
         const result = await callAiProvider({
+          signal: controller.signal,
           settings: aiSettings,
           apiKey: aiSessionKeys[aiSettings.provider] ?? '',
           system: aiSystemPrompt(),
           messages: aiProviderHistory,
           tools: aiToolSpecs,
         });
+        controller.signal.throwIfAborted();
         if (result.text) aiLog('assistant', result.text);
         if (!result.toolCalls.length) {
           aiProviderHistory.push({ role: 'assistant', content: result.text });
@@ -18678,7 +18732,7 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           const edits = result.toolCalls.filter((call) => !AI_READ_ONLY_TOOLS.has(call.name));
           if (!edits.length) {
             aiProviderHistory.push({ role: 'assistant', content: result.text, toolCalls: inspect });
-            await aiRunToolCalls(inspect);
+            await aiRunToolCalls(inspect, controller.signal);
             continue;
           }
           aiProviderHistory.push({
@@ -18686,16 +18740,19 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
             content: result.text || 'I prepared these timeline edits.',
             toolCalls: result.toolCalls,
           });
-          if (inspect.length) await aiRunToolCalls(inspect);
+          if (inspect.length) await aiRunToolCalls(inspect, controller.signal);
           aiPendingCalls = edits;
           aiLog('system', 'Review the proposed edits below, then apply or cancel them.');
           aiShowPending();
           break;
         }
         aiProviderHistory.push({ role: 'assistant', content: result.text, toolCalls: result.toolCalls });
-        await aiRunToolCalls(result.toolCalls);
+        await aiRunToolCalls(result.toolCalls, controller.signal);
       }
+      controller.signal.throwIfAborted();
+      job?.finish('Response ready.');
     } catch (error) {
+      job?.finish(controller.signal.aborted ? 'Cancelled.' : errorMessage(error), false);
       if (aiProviderHistory[aiProviderHistory.length - 1]?.role === 'user') aiProviderHistory.pop();
       const message = error instanceof Error ? error.message : String(error);
       aiLog('error', message);
@@ -18781,6 +18838,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
       recordLevel.style.width = `${Math.max(2, Math.round(level * 100))}%`;
     }, 'speech').then(() => {
       if (!recording) return;
+      voiceJob = options.trackJob?.('Recording voiceover');
+      voiceJob?.onCancel(stopVoiceover, 'Stop');
       status.textContent = 'Recording voiceover. Press Stop when you are done.';
       update();
     }).catch((error) => {
@@ -18791,19 +18850,19 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     });
   }
 
+  let voiceJob: import('./jobs').JobHandle | undefined;
   function stopVoiceover(): void {
     const capture = recording;
     if (!capture) return;
     recording = null;
     recordPanel.classList.add('hidden');
     update();
-    const job = options.trackJob?.('Recording voiceover');
+    voiceJob?.finish('Recording stopped.');
+    voiceJob = undefined;
     void run('Finishing the voiceover…', async (signal) => {
       const file = await recorder.stop();
+      signal.throwIfAborted();
       await addRecordedVoice(file, capture.at, signal);
-    }).then(() => {
-      if (status.textContent.startsWith('Voiceover added')) job?.finish(status.textContent);
-      else job?.finish(status.textContent || 'Voiceover failed.', false);
     });
   }
 
@@ -18812,6 +18871,8 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
     recorder.cancel();
     recording = null;
     recordPanel.classList.add('hidden');
+    voiceJob?.finish('Voiceover cancelled.', false);
+    voiceJob = undefined;
     status.textContent = 'Voiceover cancelled.';
     update();
   }
@@ -19445,11 +19506,10 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           },
         });
       }
+      signal.throwIfAborted();
       options.download(blob, name);
       status.textContent = `Saved ${name} (${(blob.size / 1_000_000).toFixed(1)} MB · audio only${copied ? ' · stream copied' : ''}).`;
-      job?.finish(status.textContent);
-    }).catch(() => undefined);
-    if (status.textContent && !status.textContent.startsWith('Saved')) job?.finish(status.textContent, false);
+    }, job);
   }
 
   async function runExport(
@@ -19528,14 +19588,13 @@ export function setupVideoMerge(root: HTMLElement, options: MergeOptions) {
           job?.update(fraction, label);
         },
       });
+      signal.throwIfAborted();
       if (result.blob) options.download(result.blob, name);
       const how = result.engine === 'webcodecs'
         ? `${result.copied ? 'video copied' : 'browser encoder'} · ${result.audioCopied ? 'sound copied' : 'sound mixed'}`
         : `${result.copied ? 'video copied' : 'FFmpeg encoder'} · sound mixed`;
       status.textContent = `Saved ${name} (${(result.bytes / 1_000_000).toFixed(1)} MB · ${how}).`;
-      job?.finish(status.textContent);
-    }).catch(() => undefined);
-    if (status.textContent && !status.textContent.startsWith('Saved')) job?.finish(status.textContent, false);
+    }, job);
   }
 
   function quickExport(key: string): void {

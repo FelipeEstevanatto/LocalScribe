@@ -77,7 +77,7 @@ export function adler32Hex(bytes: Uint8Array): string {
 
 export type ChecksumMode = 'all' | 'sha256' | 'crc32';
 
-export async function fingerprint(file: Blob, mode: ChecksumMode): Promise<FileChecksums | string> {
+export async function fingerprint(file: Blob, mode: ChecksumMode, signal?: AbortSignal): Promise<FileChecksums | string> {
   const wasm = await import('hash-wasm');
   const algorithms = mode === 'all'
     ? [wasm.createMD5, wasm.createSHA1, wasm.createSHA256, wasm.createSHA512, wasm.createCRC32, wasm.createAdler32]
@@ -86,6 +86,7 @@ export async function fingerprint(file: Blob, mode: ChecksumMode): Promise<FileC
   const reader = file.stream().getReader();
   try {
     for (;;) {
+      signal?.throwIfAborted();
       const { value, done } = await reader.read();
       if (done) break;
       for (const hasher of hashers) hasher.update(value);

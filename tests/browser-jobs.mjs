@@ -10,6 +10,7 @@ try {
     await page.addInitScript(() => {
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (data, ...args) {
+        if (data?.type === 'load' && data?.selection?.task) return;
         if (data?.task !== 'stems') return send.call(this, data, ...args);
         this.dispatchEvent(new MessageEvent('message', { data: {
           type: 'progress', stage: 'separate', fraction: 0.2,
@@ -43,12 +44,26 @@ try {
         ? page.evaluate(() => location.reload())
         : page.context().newCDPSession(page).then(client => client.send('Page.close'))]);
     }
-    await page.click('#studio-cancel');
-    await page.waitForSelector('.job-failed');
-    expect(await guarded()).toBe(false);
-    expect(await page.locator('#sidebar .sidebar-footer').count()).toBe(0);
+    const vision = page.locator('.job').filter({ hasText: 'Loading model' });
+    if (method === 'close') {
+      await page.click('#sidebar [data-view-link="vision"]');
+      await page.click('#vision-load');
+      await vision.waitFor();
+    }
     await page.click('#sidebar [data-view-link="settings"]');
     await page.waitForSelector('#webgpu-status');
+    await job.locator('.job-cancel').click();
+    expect(await page.isVisible('#webgpu-status')).toBe(true);
+    await job.locator('.job-cancel').waitFor({state: 'hidden'});
+    await page.waitForSelector('.job-failed');
+    if (method === 'close') {
+      expect(await guarded()).toBe(true);
+      await vision.locator('.job-cancel').click();
+      await vision.locator('.job-cancel').waitFor({ state: 'hidden' });
+      expect(await page.isVisible('#webgpu-status')).toBe(true);
+    }
+    expect(await guarded()).toBe(false);
+    expect(await page.locator('#sidebar .sidebar-footer').count()).toBe(0);
     expect(await page.isVisible('#build-info')).toBe(true);
     await page.close();
   }

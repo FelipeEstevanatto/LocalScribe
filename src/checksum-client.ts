@@ -27,11 +27,14 @@ function checksumWorker(): Worker {
   return created;
 }
 
-async function fingerprintOffThread(file: Blob, mode: ChecksumMode): Promise<FileChecksums | string> {
-  if (typeof Worker === 'undefined') return fingerprint(file, mode);
+async function fingerprintOffThread(file: Blob, mode: ChecksumMode, signal?: AbortSignal): Promise<FileChecksums | string> {
+  signal?.throwIfAborted();
+  if (typeof Worker === 'undefined') return fingerprint(file, mode, signal);
   const target = checksumWorker();
   const id = ++nextId;
-  return new Promise((resolve, reject) => {
+  const cancel = () => target.postMessage({ id, cancel: true });
+  signal?.addEventListener('abort', cancel, { once: true });
+  return new Promise<FileChecksums | string>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
       target.postMessage({ id, file, mode });
@@ -39,17 +42,17 @@ async function fingerprintOffThread(file: Blob, mode: ChecksumMode): Promise<Fil
       pending.delete(id);
       reject(error);
     }
-  });
+  }).finally(() => signal?.removeEventListener('abort', cancel));
 }
 
-export async function checksumsOffThread(file: Blob): Promise<FileChecksums> {
-  return await fingerprintOffThread(file, 'all') as FileChecksums;
+export async function checksumsOffThread(file: Blob, signal?: AbortSignal): Promise<FileChecksums> {
+  return await fingerprintOffThread(file, 'all', signal) as FileChecksums;
 }
 
-export async function sha256OffThread(file: Blob): Promise<string> {
-  return await fingerprintOffThread(file, 'sha256') as string;
+export async function sha256OffThread(file: Blob, signal?: AbortSignal): Promise<string> {
+  return await fingerprintOffThread(file, 'sha256', signal) as string;
 }
 
-export async function crc32OffThread(file: Blob): Promise<number> {
-  return Number.parseInt(await fingerprintOffThread(file, 'crc32') as string, 16);
+export async function crc32OffThread(file: Blob, signal?: AbortSignal): Promise<number> {
+  return Number.parseInt(await fingerprintOffThread(file, 'crc32', signal) as string, 16);
 }

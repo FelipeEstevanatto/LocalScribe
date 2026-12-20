@@ -372,6 +372,7 @@ export type VisionResult =
   | { kind: 'select'; cutout: RawImage; mask: Uint8Array; width: number; height: number; score: number; points: SelectPoint[] };
 
 export interface VisionSelection {
+  signal?: AbortSignal;
   task: VisionTaskId;
   model: string;
   device: VisionDevice;
@@ -498,12 +499,23 @@ function onCpu<T extends VisionSelection>(selection: T): T {
 }
 
 async function withWasmFallback<T, S extends VisionSelection>(selection: S, run: (selection: S) => Promise<T>): Promise<T> {
+  selection.signal?.throwIfAborted();
+  const abort = () => restartWorker();
+  selection.signal?.addEventListener('abort', abort, { once: true });
+  try {
+    return await runWithFallback(selection, run);
+  } finally {
+    selection.signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function runWithFallback<T, S extends VisionSelection>(selection: S, run: (selection: S) => Promise<T>): Promise<T> {
   if (selection.task === 'ocr-vl') return run(selection);
   if (webgpuFailed) return run(onCpu(selection));
   try {
     return await run(selection);
   } catch (error) {
-    if (selection.device !== 'webgpu') throw error;
+    if (selection.signal?.aborted || selection.device !== 'webgpu') throw error;
     console.warn('WebGPU vision failed; retrying on WASM in a fresh worker.', error);
     webgpuFailed = true;
     selection.onProgress?.({ phase: 'loading', text: 'WebGPU failed; retrying on the CPU/WASM backend…' });

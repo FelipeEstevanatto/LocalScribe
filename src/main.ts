@@ -717,7 +717,8 @@ let documentStudioPromise: Promise<DocumentStudio> | null = null;
 
 function loadDocumentStudio(): Promise<DocumentStudio> {
   return documentStudioPromise ??= import('./document-studio').then(({ setupDocumentStudio: setup }) => {
-    documentStudio = setup(els.viewDocuments, { download: saveBlob, onTool: id => setPage('documents', id) });
+    documentStudio = setup(els.viewDocuments, {
+      trackJob: label => startJob(label, 'documents'), download: saveBlob, onTool: id => setPage('documents', id) });
     return documentStudio;
   }).catch((error) => {
     documentStudioPromise = null;
@@ -732,6 +733,7 @@ let recordStudioPromise: Promise<RecordStudio> | null = null;
 function loadRecordStudio(): Promise<RecordStudio> {
   return recordStudioPromise ??= import('./recorder-studio').then(({ setupRecordStudio: setup }) => {
     recordStudio = setup(els.viewRecord, {
+      trackJob: label => startJob(label, 'record'),
       download: saveBlob,
       openInEditor(file) {
         navigate('video');
@@ -755,6 +757,7 @@ let quickToolsPromise: Promise<ReturnType<typeof setupQuickTools>> | null = null
 function loadQuickTools(): Promise<ReturnType<typeof setupQuickTools>> {
   return quickToolsPromise ??= import('./quick-tools').then(({ setupQuickTools }) => {
     quickTools = setupQuickTools(els.viewTools, {
+      trackJob: label => startJob(label, 'tools'),
       onTool: id => setPage('tools', id),
       download: saveBlob,
       open(file, studio) {
@@ -777,6 +780,7 @@ let converterStudioPromise: Promise<ReturnType<typeof setupConverterStudio>> | n
 function loadConverterStudio(): Promise<ReturnType<typeof setupConverterStudio>> {
   return converterStudioPromise ??= import('./converter-studio').then(({ setupConverterStudio }) => {
     converterStudio = setupConverterStudio(els.viewConverter, {
+      trackJob: label => startJob(label, 'converter'),
       download: saveBlob,
       open(file, studio) {
         navigate(studio);
@@ -2393,6 +2397,12 @@ async function handleFile(file: File): Promise<'cancelled' | void> {
   const controller = new AbortController();
   state.controller = controller;
   setBusy('decoding');
+  const opening = startJob('Opening audio', 'transcribe');
+  opening.context(file.name);
+  opening.onCancel(() => {
+    if (queueRunning) queuePauseRequested = true;
+    controller.abort();
+  });
 
   try {
     const source = await openWaveSource(file);
@@ -2423,7 +2433,9 @@ async function handleFile(file: File): Promise<'cancelled' | void> {
     els.transcribeBtn.disabled = false;
     setStatus(`Ready to transcribe ${formatDuration(decoded.duration)} of audio on this device.`);
     if (streamed) startSourceWaveOverview(streamed);
+    opening.finish('Audio ready.');
   } catch (error) {
+    opening.finish(controller.signal.aborted ? 'Cancelled.' : 'Could not open audio.', false);
     resetAudio();
     if (controller.signal.aborted) {
       setStatus('Audio import cancelled.');
@@ -2491,6 +2503,7 @@ async function loadSample(): Promise<void> {
   }
 }
 
+let micJob: JobHandle | undefined;
 async function startRecording(): Promise<void> {
   if (state.busy !== 'idle' || recording) return;
 
@@ -2510,6 +2523,10 @@ async function startRecording(): Promise<void> {
       els.recordTime.textContent = formatDuration(elapsed);
       els.recordLevel.style.width = `${Math.max(2, Math.round(level * 100))}%`;
     });
+    if (!recording) return;
+    micJob = startJob('Recording microphone', 'transcribe');
+    micJob.context('', 'Stop and transcribe · ' + currentModel().name);
+    micJob.onCancel(() => els.recordStop.click(), 'Stop');
     setStatus('Recording. Press Stop and transcribe when you are done.');
   } catch (error) {
     recording = false;
@@ -2523,6 +2540,8 @@ async function stopRecording(): Promise<void> {
   if (!recording) return;
 
   els.recordStop.disabled = true;
+  micJob?.finish('Recording stopped.');
+  micJob = undefined;
   els.recordStop.textContent = 'Finishing…';
 
   try {
@@ -2547,6 +2566,8 @@ async function stopRecording(): Promise<void> {
 function cancelRecording(): void {
   if (!recording) return;
   recorder.cancel();
+  micJob?.finish('Recording cancelled.', false);
+  micJob = undefined;
   recording = false;
   els.recordPanel.classList.add('hidden');
   els.recordLevel.style.width = '0%';
@@ -3094,6 +3115,8 @@ async function runBenchmark(): Promise<void> {
 
   state.controller = controller;
   setBusy('benchmarking');
+  const benchmark = startJob('Benchmarking', currentView);
+  benchmark.onCancel(() => controller.abort());
   els.benchmarkResult.classList.remove('hidden');
   els.benchmarkResult.textContent = 'Reference · ' + SAMPLE_TRANSCRIPT;
   els.benchmarkStatus.textContent = 'Loading the sample clip…';
@@ -3107,6 +3130,8 @@ async function runBenchmark(): Promise<void> {
 
     for (const job of jobs) {
       signal.throwIfAborted();
+      benchmark.context('jfk.wav', job.label);
+      benchmark.update(jobs.indexOf(job) / jobs.length, 'Loading…');
       els.benchmarkStatus.textContent = `${job.label} · loading…`;
       const engine = new AsrClient(job.options);
       try {
@@ -3122,6 +3147,7 @@ async function runBenchmark(): Promise<void> {
         const result = await engine.transcribe(decoded.samples, { signal });
         const timings = [];
         for (let pass = 0; pass < 3; pass += 1) {
+          benchmark.update((jobs.indexOf(job) + pass / 3) / jobs.length, 'Pass ' + (pass + 1) + ' of 3');
           const start = performance.now();
           await engine.transcribe(decoded.samples, { signal });
           timings.push(performance.now() - start);
@@ -3142,8 +3168,10 @@ async function runBenchmark(): Promise<void> {
       ? 'Benchmark finished with errors. See results below.'
       : 'Benchmark complete. Load time includes any required downloads.';
   } catch (error) {
+    failures++;
     els.benchmarkStatus.textContent = signal.aborted ? 'Benchmark cancelled.' : describeError(error);
   } finally {
+    benchmark.finish(els.benchmarkStatus.textContent ?? '', !failures && !signal.aborted);
     state.controller = null;
     setBusy('idle');
     void refreshCacheStatus();
@@ -3377,6 +3405,12 @@ async function previewVoice(id: string): Promise<void> {
     return;
   }
 
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const job = startJob('Voice preview', 'tts');
+  job.context('', ttsModelId + ' · ' + id);
+  job.onCancel(() => controller.abort());
+  let ready = false;
   previewBusy = true;
   els.ttsModel.disabled = true;
   els.ttsKokoroDevice.disabled = true;
@@ -3389,8 +3423,10 @@ async function previewVoice(id: string): Promise<void> {
     if (plugin) {
       await plugin.load((progress) => {
         els.ttsStatus.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
-      });
+      }, signal);
+      signal.throwIfAborted();
       const audio = await plugin.speak({
+        signal,
         text: plugin.languages ? previewTextFor(ttsLanguage || plugin.defaultLanguage || 'en') : PREVIEW_TEXT,
         voice: id,
         speed: 1,
@@ -3402,7 +3438,7 @@ async function previewVoice(id: string): Promise<void> {
       await kokoroEngine.load((progress) => {
         els.ttsStatus.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
       });
-      result = await kokoroEngine.speak(PREVIEW_TEXT, id, 1);
+      result = await kokoroEngine.speak(PREVIEW_TEXT, id, 1, undefined, () => signal.aborted, signal);
     } else if (ttsModelId === 'woof') {
       if (!woofEngine) woofEngine = new WoofTtsEngine();
       await woofEngine.load((progress) => {
@@ -3414,7 +3450,7 @@ async function previewVoice(id: string): Promise<void> {
         els.ttsStatus.textContent = woofProgressText(progress);
       });
     } else if (ttsModelId === 'reverb') {
-      const voice = reverbVoice ?? (await buildReverbVoice());
+      const voice = reverbVoice ?? (await buildReverbVoice(signal));
       if (!voice || !reverbEngine) {
         els.ttsStatus.textContent =
           'Add a reference clip and transcript to preview the cloned voice.';
@@ -3427,9 +3463,14 @@ async function previewVoice(id: string): Promise<void> {
       await ttsEngine.load((progress) => {
         els.ttsStatus.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
       });
-      result = await ttsEngine.speak(PREVIEW_TEXT, Number(id), 1);
+      result = await ttsEngine.speak(PREVIEW_TEXT, Number(id), 1, undefined, () => signal.aborted);
     }
 
+    if (signal.aborted) {
+      URL.revokeObjectURL(result.url);
+      signal.throwIfAborted();
+    }
+    ready = true;
     previewUrls.set(key, result.url);
     els.ttsPreviewAudio.src = result.url;
     els.ttsPreviewAudio.classList.remove('hidden');
@@ -3437,8 +3478,9 @@ async function previewVoice(id: string): Promise<void> {
     els.ttsStatus.textContent =
       'Preview ready. Pick another voice or generate the full text.';
   } catch (error) {
-    els.ttsStatus.textContent = describeError(error);
+    els.ttsStatus.textContent = signal.aborted ? 'Preview cancelled.' : describeError(error);
   } finally {
+    job.finish(els.ttsStatus.textContent ?? '', ready);
     previewBusy = false;
     els.ttsModel.disabled = ttsBusy;
     els.ttsKokoroDevice.disabled = ttsBusy;
@@ -3505,12 +3547,18 @@ async function loadReverbClip(file = els.ttsReverbClip.files?.[0]): Promise<bool
     return false;
   }
 
+  const job = startJob('Reading voice clip', 'tts');
+  const controller = new AbortController();
+  job.context(file.name, 'Reverb-TTS');
+  job.onCancel(() => controller.abort());
   els.ttsReverbClipStatus.textContent = `Decoding ${file.name}…`;
 
   try {
     const decoded = await decodeAudioFile(file, {
+      signal: controller.signal,
       onFallback: (message) => { els.ttsReverbClipStatus.textContent = `${file.name} · ${message}`; },
     });
+    controller.signal.throwIfAborted();
     if (request !== reverbBuildToken) return false;
     // Reverb needs 3-20 s of one speaker. Shorter clips give a poor voice and
     // longer ones exceed what the reference encoder was built for.
@@ -3537,7 +3585,10 @@ async function loadReverbClip(file = els.ttsReverbClip.files?.[0]): Promise<bool
     if (request !== reverbBuildToken) return false;
     els.ttsReverbClipStatus.textContent =
       error instanceof Error ? error.message : 'Could not decode that clip.';
-    els.ttsStatus.textContent = 'Could not decode the reference clip.';
+    els.ttsStatus.textContent = controller.signal.aborted ? 'Cancelled.' : 'Could not decode the reference clip.';
+  } finally {
+    const ready = request === reverbBuildToken && Boolean(reverbClip);
+    job.finish(ready ? 'Reference clip ready.' : controller.signal.aborted ? 'Cancelled.' : 'Clip unavailable.', ready);
   }
 
   updateReverbUi();
@@ -3568,6 +3619,11 @@ async function buildReverbVoice(
     return null;
   }
 
+  const controller = new AbortController();
+  const job = signal ? undefined : startJob('Building voice', 'tts');
+  signal ??= controller.signal;
+  job?.context(reverbClip.name, 'Reverb-TTS');
+  job?.onCancel(() => controller.abort());
   const token = ++reverbBuildToken;
   reverbBusy = true;
   updateReverbUi();
@@ -3586,6 +3642,7 @@ async function buildReverbVoice(
               ? 10 + (progress.loaded ?? 0) / progress.total * 80
               : 30;
       const text = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
+      job?.update(percent / 100, text);
       els.ttsReverbVoiceStatus.textContent = text;
       if (onProgress) onProgress({ ...progress, text });
       else {
@@ -3597,6 +3654,7 @@ async function buildReverbVoice(
       }
     }, signal);
 
+    signal.throwIfAborted();
     if (token !== reverbBuildToken) return null;
 
     els.ttsReverbVoiceStatus.textContent = 'Encoding the reference voice…';
@@ -3607,6 +3665,7 @@ async function buildReverbVoice(
       reverbLanguage,
     );
 
+    signal.throwIfAborted();
     if (token !== reverbBuildToken) return null;
 
     reverbVoice = voice;
@@ -3624,6 +3683,8 @@ async function buildReverbVoice(
     }
     return null;
   } finally {
+    const ready = token === reverbBuildToken && Boolean(reverbVoice) && !signal.aborted;
+    job?.finish(ready ? 'Voice ready.' : signal.aborted ? 'Cancelled.' : 'Voice unavailable.', ready);
     if (token === reverbBuildToken) {
       reverbBusy = false;
       updateReverbUi();
@@ -3801,6 +3862,10 @@ async function loadVisionImage(file: File): Promise<void> {
   }
 
   els.visionStatus.textContent = `Decoding ${file.name}…`;
+  const job = startJob('Opening image', 'vision');
+  const controller = new AbortController();
+  job.context(file.name);
+  job.onCancel(() => controller.abort());
   visionImageLoading = true;
   els.visionRun.disabled = true;
   els.visionLoad.disabled = true;
@@ -3809,6 +3874,7 @@ async function loadVisionImage(file: File): Promise<void> {
   try {
     const { RawImage } = await import('@huggingface/transformers');
     const image = await RawImage.fromBlob(file);
+    controller.signal.throwIfAborted();
 
     if (visionSourceUrl) URL.revokeObjectURL(visionSourceUrl);
     visionSourceUrl = URL.createObjectURL(file);
@@ -3824,7 +3890,13 @@ async function loadVisionImage(file: File): Promise<void> {
 
     clearVisionResult();
     els.visionStatus.textContent = 'Image ready.';
+    job.finish('Image ready.');
   } catch (error) {
+    job.finish(controller.signal.aborted ? 'Cancelled.' : 'Could not open image.', false);
+    if (controller.signal.aborted) {
+      els.visionStatus.textContent = 'Cancelled.';
+      return;
+    }
     // Drop the previous image so Run cannot silently process a picture the
     // user just tried to replace.
     if (visionSourceUrl) URL.revokeObjectURL(visionSourceUrl);
@@ -4324,6 +4396,10 @@ async function runVisionTask(loadOnly = false): Promise<void> {
   const model = visionModelByTask.get(task.id) ?? task.defaultModel;
   const image = visionSource;
 
+  const controller = new AbortController();
+  const job = startJob(loadOnly ? 'Loading model' : task.title, 'vision');
+  job.onCancel(() => controller.abort());
+  let success = false;
   visionBusy = true;
   visionDeviceTouched = true;
   if (!loadOnly) clearVisionResult();
@@ -4339,6 +4415,7 @@ async function runVisionTask(loadOnly = false): Promise<void> {
 
   try {
     const options = {
+      signal: controller.signal,
       task: task.id,
       model,
       device: task.id === 'ocr-vl' ? 'webgpu' as const : task.id === 'page-layout' ? 'wasm' as const : visionDevice,
@@ -4350,26 +4427,32 @@ async function runVisionTask(loadOnly = false): Promise<void> {
           ? `Downloading the model · ${visionMeter.describe(progress.loaded, progress.total)}`
           : progress.text;
         els.visionProgressDetail.textContent = `${Math.round(percent)}%`;
+        job.update(percent / 100, progress.text);
         setBar(els.visionProgressBar, percent);
       },
     };
+    job.context(loadOnly ? '' : visionSourceFile?.name ?? '', [getVisionModel(task, model).label, options.device, options.precision].join(' · '));
     if (loadOnly) {
       await preloadVisionModel(options);
+      controller.signal.throwIfAborted();
+      success = true;
       els.visionStatus.textContent = image ? 'Model ready. Run the task on your image.' : 'Model ready. Add an image when you’re ready.';
       return;
     }
     if (!image) return;
     const result = await runVision({ ...options, image, points: visionTaskId === 'select-object' ? visionPoints : undefined });
 
+    controller.signal.throwIfAborted();
     await drawVisionResult(result);
+    success = true;
     els.visionStatus.textContent = 'Result ready.';
     els.visionProgressDetail.textContent = '100%';
     setBar(els.visionProgressBar, 100);
   } catch (error) {
-    console.error('[LocalScribe vision]', error);
-    els.visionStatus.textContent = `The vision task failed: ${describeError(error)}`;
+    els.visionStatus.textContent = controller.signal.aborted ? 'Cancelled.' : `The vision task failed: ${describeError(error)}`;
     els.visionProgress.classList.add('hidden');
   } finally {
+    job.finish(els.visionStatus.textContent ?? '', success);
     visionBusy = false;
     els.visionProgress.classList.add('hidden');
     renderVisionTask();
@@ -4554,6 +4637,7 @@ async function detectSpeakers(): Promise<void> {
   setButtonLabel(els.speakersBtn, 'Detecting…');
   els.speakersStatus.classList.remove('hidden');
   const job = startJob('Detecting speakers', 'transcribe');
+  job.onCancel(() => controller.abort());
   job.context(state.file?.name ?? '', 'Nemotron 3 Diarization');
   const meter = new TransferMeter();
   const controller = new AbortController();
@@ -4594,6 +4678,7 @@ async function detectSpeakers(): Promise<void> {
       }));
       speakerProbCache = { audio, webgpu, shaderF16, probs, frames };
     }
+    controller.signal.throwIfAborted();
     const turns = speakerTurns(probs, frames);
     const words = wordsFromSegments(state.segments, turns);
     reviewDecisions = [];
@@ -4609,7 +4694,7 @@ async function detectSpeakers(): Promise<void> {
     job.finish(`${count} speaker${count === 1 ? '' : 's'} found.`);
   } catch (error) {
     els.speakersStatus.textContent = describeError(error);
-    job.finish('Speaker detection failed.', false);
+    job.finish(controller.signal.aborted ? 'Cancelled.' : 'Speaker detection failed.', false);
   } finally {
     diarizing = false;
     setButtonLabel(els.speakersBtn, 'Detect speakers');
@@ -4935,6 +5020,7 @@ function setInferenceDevice(cpu: boolean): void {
   );
 }
 
+let loadingJob: JobHandle | undefined;
 async function preloadModel(): Promise<void> {
   if (state.busy !== 'idle') return;
 
@@ -4957,6 +5043,11 @@ async function preloadModel(): Promise<void> {
   clearError();
   state.controller = new AbortController();
   setBusy('loading');
+  const downloadController = state.controller;
+  const downloadJob = startJob('Loading model', currentView);
+  loadingJob = downloadJob;
+  downloadJob.context('', [model.name, variant.id].join(' · '));
+  downloadJob.onCancel(() => downloadController.abort());
   resetProgressBars();
   els.downloadProgress.classList.remove('hidden');
   els.progressStatus.textContent = 'Preparing the model…';
@@ -4975,9 +5066,12 @@ async function preloadModel(): Promise<void> {
 
   try {
     await ensureEngine(state.controller.signal);
+    downloadController.signal.throwIfAborted();
+    downloadJob.finish('Model ready.');
     setStatus('Model loaded and ready. Select an audio file to transcribe.');
     showToast('Model ready.');
   } catch (error) {
+    downloadJob.finish(isAbortError(error) ? 'Cancelled.' : describeError(error), false);
     if (isAbortError(error)) {
       setStatus('Model download cancelled. Completed chunks are kept for next time.');
     } else {
@@ -4985,6 +5079,7 @@ async function preloadModel(): Promise<void> {
     }
   } finally {
     state.controller = null;
+    loadingJob = undefined;
     setBusy('idle');
     els.sessionProgress.classList.add('hidden');
     els.sessionCancel.classList.add('hidden');
@@ -5183,6 +5278,11 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
   stopSourceWaveOverview();
   setBusy('transcribing');
   transcribeJob = startJob('Transcribing', 'transcribe');
+  const transcriptionController = state.controller;
+  transcribeJob.onCancel(() => {
+    if (queueRunning) queuePauseRequested = true;
+    transcriptionController.abort();
+  });
   transcribeJob.context(state.file?.name ?? '', [currentModel().name, currentVariant().id, modelRunsOnCpu() ? 'CPU' : 'WebGPU', state.language].filter(Boolean).join(' · '));
   // What the job tray reports when this run ends. Each exit path sets it.
   let jobOutcome: { message: string; ok: boolean } = { message: 'Stopped.', ok: false };
@@ -5536,6 +5636,7 @@ function renderLoadProgress(progress: {
   );
 
   els.sessionProgress.classList.remove('hidden');
+  (loadingJob ?? transcribeJob)?.update(percent / 100, progress.message);
   els.sessionProgressLabel.textContent = progress.message;
   els.sessionProgressDetail.textContent = `${Math.round(percent)}%`;
   setBar(els.sessionProgressBar, percent);
@@ -7023,6 +7124,7 @@ async function generateSpeech(): Promise<void> {
   setBar(els.ttsProgressBar, 0);
 
   const speechJob = startJob('Generating speech', 'tts');
+  speechJob.onCancel(() => els.ttsCancelBtn.click());
   speechJob.context('', [els.ttsModel.selectedOptions[0]?.text || ttsModelId, els.ttsVoice.value, ttsFormatId.toUpperCase()].filter(Boolean).join(' · '));
   const speechProgress = (percent: number) => {
     setBar(els.ttsProgressBar, percent);
@@ -7191,11 +7293,14 @@ async function generateSpeech(): Promise<void> {
     els.ttsProgressDetail.textContent = '100%';
     speechProgress(100);
 
+    ttsAbort.signal.throwIfAborted();
     const generated = result;
     const output = await convertTtsResult(generated, format, (status) => {
       els.ttsProgressLabel.textContent = status;
     });
 
+    if (ttsAbort.signal.aborted && output.url !== generated.url) URL.revokeObjectURL(output.url);
+    ttsAbort.signal.throwIfAborted();
     if (output.url !== generated.url) URL.revokeObjectURL(generated.url);
     result = null;
 

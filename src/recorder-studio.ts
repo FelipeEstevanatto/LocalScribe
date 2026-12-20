@@ -7,6 +7,7 @@
  */
 
 interface RecordOptions {
+  trackJob?: import('./jobs').TrackJob;
   download: (blob: Blob, name: string) => void;
   openInEditor: (file: File) => void;
   transcribe: (file: File) => void;
@@ -246,6 +247,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
   let pausedAt = 0;
   let pausedTotal = 0;
   let ticker: ReturnType<typeof setInterval> | null = null;
+  let recordingJob: import('./jobs').JobHandle | undefined;
   let busy = false;
   let beginToken = 0;
   let compositor: { stream: MediaStream; cancel: () => void } | null = null;
@@ -479,6 +481,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     }
     const elapsed = (recorder?.state === 'paused' ? pausedAt : Date.now()) - startedAt - pausedTotal;
     timer.textContent = clockDuration(elapsed / 1000);
+    recordingJob?.update(null, (recorder?.state === 'paused' ? 'Paused · ' : '') + timer.textContent);
   }
 
   function clearTicker(): void {
@@ -876,6 +879,9 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
         if (recorder && recorder.state !== 'inactive') stopRecording();
       });
       recorder.start(1000);
+      recordingJob = options.trackJob?.(mode === 'camera' ? 'Recording camera' : 'Recording screen');
+      recordingJob?.context('', [format.label, targetFps + ' fps', quality.selectedOptions[0]?.text].join(' · '));
+      recordingJob?.onCancel(stopRecording, 'Stop');
       startedAt = Date.now();
       pausedAt = 0;
       pausedTotal = 0;
@@ -907,6 +913,8 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
       setStatus('Recording locally. Use Stop when you are done.', 'good');
     } catch (error) {
       aborted = true;
+      recordingJob?.finish('Recording stopped.', false);
+      recordingJob = undefined;
       setStatus(error instanceof Error ? error.message : String(error), 'error');
       stopSources();
       recorder = null;
@@ -929,6 +937,10 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
   }
 
   async function finish(mime: string): Promise<void> {
+    const job = recordingJob;
+    recordingJob = undefined;
+    job?.onCancel(null);
+    job?.update(null, 'Finalizing recording…');
     let blob = new Blob(chunks, { type: mime });
     const duration = startedAt ? Math.max(0, (Date.now() - startedAt - pausedTotal) / 1000) : 0;
     chunks = [];
@@ -939,6 +951,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     setTimer();
     updateButtons();
     if (!blob.size) {
+      job?.finish('No recording data was produced.', false);
       setStatus('No recording data was produced.', 'error');
       return;
     }
@@ -954,6 +967,7 @@ export function setupRecordStudio(root: HTMLElement, options: RecordOptions) {
     const type = blob.type || mime;
     resultBlob = blob;
     resultFile = new File([blob], recordingName(new Date(), type), { type });
+    job?.finish('Recording ready.');
     resultUrl = URL.createObjectURL(blob);
     result.src = resultUrl;
     resultBox.classList.remove('hidden');

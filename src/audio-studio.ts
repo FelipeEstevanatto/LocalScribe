@@ -395,6 +395,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   }
 
   let activeJob: JobHandle | null = null;
+  let recordingJob: JobHandle | undefined;
   const progress = {
     show(label: string, sub = ''): void {
       activeJob?.update(0, label);
@@ -482,6 +483,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     operation = controller;
     say('');
     activeJob = options.trackJob?.(label === 'Opening the file…' ? 'Opening a file' : label.replace(/…$/, '')) ?? null;
+    activeJob?.onCancel(() => controller.abort());
     if (label !== 'Opening the file…' && current()) activeJob?.context(name);
     progress.show(label);
     cancel.disabled = false;
@@ -489,6 +491,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     let ok = true;
     try {
       await action(controller.signal);
+      controller.signal.throwIfAborted();
     } catch (error) {
       ok = false;
       say(isAbortError(error) ? 'Cancelled.' : errorMessage(error));
@@ -1636,7 +1639,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const capture = { backing, offset: 0 };
     recording = capture;
     take = null;
-    void run('Opening the microphone…', async () => {
+    void run('Opening the microphone…', async (signal) => {
       try {
         let elapsed = 0;
         player.pause();
@@ -1644,14 +1647,20 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         await recorder.start((state) => {
           elapsed = state.elapsed;
           recordTime.textContent = formatClock(state.elapsed);
+          recordingJob?.update(null, recordTime.textContent);
           recordLevel.style.width = `${Math.min(100, state.level * 140)}%`;
         }, 'music');
+        signal.throwIfAborted();
         if (backing) {
           player.range = null;
           player.seek(0);
           await player.play();
           capture.offset = player.currentTime - elapsed;
         }
+        signal.throwIfAborted();
+        recordingJob = options.trackJob?.('Recording audio');
+        recordingJob?.context(backing ? name : '', backing ? 'Karaoke' : 'Microphone');
+        recordingJob?.onCancel(() => recordStop.click(), 'Stop');
         say(backing ? 'Recording over the studio track. Press Stop when you are done.' : 'Recording. Press Stop when you are done.');
       } catch (error) {
         recording = null;
@@ -1669,6 +1678,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   recordStop.addEventListener('click', () => {
     const capture = recording;
     if (!capture) return;
+    recordingJob?.finish('Recording stopped.');
+    recordingJob = undefined;
     void run('Finishing the recording…', async (signal) => {
       player.pause();
       try {
@@ -1688,6 +1699,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     });
   });
   recordCancel.addEventListener('click', () => {
+    recordingJob?.finish('Recording cancelled.', false);
+    recordingJob = undefined;
     recorder.cancel();
     player.pause();
     recording = null;
@@ -1853,7 +1866,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         files.push({ name: `${baseName()}-${stem.name.toLowerCase()}.${selected}`, blob: encoded });
       }
       progress.show('Writing the ZIP file');
-      options.download(await createZip(files), `${baseName()}-stems.zip`);
+      options.download(await createZip(files, new Date(), signal), `${baseName()}-stems.zip`);
       say(`Saved ${files.length} stems in ${baseName()}-stems.zip.`);
     });
   });
@@ -2166,8 +2179,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   });
   batchZip.addEventListener('click', () => {
     const files = batchItems.filter((item) => item.result).map((item) => ({ name: item.name, blob: item.result! }));
-    void run('Writing the ZIP file…', async () => {
-      options.download(await createZip(files), `localscribe-batch-${new Date().toISOString().slice(0, 10)}.zip`);
+    void run('Writing the ZIP file…', async (signal) => {
+      options.download(await createZip(files, new Date(), signal), `localscribe-batch-${new Date().toISOString().slice(0, 10)}.zip`);
       say(`Saved ${files.length} files in one ZIP.`);
     });
   });

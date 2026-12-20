@@ -13,6 +13,7 @@ import { COMPRESS_CODECS, COMPRESS_FORMATS, defaultCodec, describePlan, encodabl
 import { EtaEstimator, formatDuration } from './transfer';
 
 interface QuickOptions {
+  trackJob?: import('./jobs').TrackJob;
   onTool?(id: string): void;
   download(blob: Blob, name: string): void;
   open(file: File, studio: 'vision' | 'video' | 'audio'): void;
@@ -75,6 +76,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   let source: Source | null = null;
   let logo: ImageBitmap | undefined;
   let initialMask: ImageBitmap | undefined;
+  let trayJob: import('./jobs').JobHandle | undefined;
   let working: AbortController | null = null;
   let layers: Layer[] = [];
   /** Compressor batch: every file to compress with the same settings (the first is the source shown). */
@@ -896,8 +898,11 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     if (files.length > 1) {
       button('Download ZIP', () => {
         const zipName = tool === 'extract-frames' ? (source ? nameOf(source.file) : 'media') + '-frames.zip' : tool + '.zip';
-        void createZip(files).then(zip => options.download(zip, zipName))
-          .catch(error => setStatus(error instanceof Error ? error.message : String(error)));
+        void perform('Packaging ZIP…', async signal => {
+          trayJob?.context(zipName, files.length + ' files');
+          options.download(await createZip(files, new Date(), signal), zipName);
+          setStatus('ZIP ready.');
+        });
       }, actions);
     }
     const list = document.createElement('ul');
@@ -1008,6 +1013,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   function progressUpdate(ratio: number | null, time: number | null = null): void {
     progressBox.hidden = false;
     lastProgress = { ratio, time };
+    if (ratio !== null) trayJob?.update(ratio, status.textContent ?? '');
     if (ratio === null) progress.removeAttribute('value');
     else progress.value = clamp(ratio, 0, 1);
     renderProgress();
@@ -1036,6 +1042,9 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     if (working) return;
     const operation = new AbortController();
     working = operation;
+    trayJob = options.trackJob?.(QUICK_TOOLS.find(([id]) => id === tool)?.[1] ?? message);
+    trayJob?.onCancel(() => operation.abort());
+    let ok = false;
     estimator = new EtaEstimator();
     window.clearTimeout(measureTimer);
     measuring?.abort();
@@ -1043,9 +1052,13 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
     progressTimer = window.setInterval(renderProgress, 500);
     try {
       await action(operation.signal);
+      operation.signal.throwIfAborted();
+      ok = true;
     } catch (error) {
       setStatus(isAbortError(error) ? 'Cancelled.' : error instanceof Error ? error.message : String(error));
     } finally {
+      trayJob?.finish(status.textContent || (ok ? 'Done.' : 'Stopped.'), ok);
+      trayJob = undefined;
       working = null;
       window.clearInterval(progressTimer);
       progressBox.hidden = true;
@@ -1056,6 +1069,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   async function loadFiles(files: File[], duplicate?: Layer, seeded?: Blob): Promise<void> {
     if (!files.length) return;
     await perform('Opening media…', async (signal) => {
+      trayJob?.context(files[0].name, 'Opening media');
       pause();
       if (isCollage()) {
         const max = isImage() ? 12 : 4;
@@ -1134,6 +1148,9 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
   async function exportCurrent(currentFrame = false, disk?: FileSystemFileHandle): Promise<void> {
     if ((!isCollage() && !source) || (isCollage() && !layers.length) || !form.reportValidity()) return;
     await perform('Processing on this device…', async (signal) => {
+      const target = currentFrame ? 'PNG' : isImage() ? value('image-format', 'png') :
+        tool === 'video-compressor' ? compressFormat() : value('audio-format') || value('video-format');
+      trayJob?.context(source?.file.name ?? layers[0]?.file.name ?? '', target.toUpperCase());
       pause();
       setResult();
       const report = ({ ratio, time }: { ratio: number | null; time?: number | null }) => progressUpdate(ratio, time ?? null);
@@ -1179,6 +1196,7 @@ export function setupQuickTools(root: HTMLElement, options: QuickOptions) {
         const results: ToolFile[] = [];
         const failures: string[] = [];
         for (const [index, file] of batch.entries()) {
+          trayJob?.context(file.name, target.toUpperCase());
           signal.throwIfAborted();
           setStatus(`${t('File')} ${index + 1} / ${batch.length} · ${file.name}`);
           try {

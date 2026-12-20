@@ -52,7 +52,8 @@ function zip64Extra(values: number[]): DataView<ArrayBuffer> {
   return view;
 }
 
-export async function createZip(files: { name: string; blob: Blob }[], now = new Date()): Promise<Blob> {
+export async function createZip(files: { name: string; blob: Blob }[], now = new Date(), signal?: AbortSignal): Promise<Blob> {
+  signal?.throwIfAborted();
   const encoder = new TextEncoder();
   const { time, date } = dosTime(now);
   const parts: BlobPart[] = [];
@@ -71,7 +72,9 @@ export async function createZip(files: { name: string; blob: Blob }[], now = new
     const localExtra = zip64Extra(sizes64);
     const centralExtra = zip64Extra(distant ? [...sizes64, offset] : sizes64);
     const size32 = Math.min(MAX_U32, blob.size);
-    const crc = await crc32OffThread(blob);
+    signal?.throwIfAborted();
+    const crc = await crc32OffThread(blob, signal);
+    signal?.throwIfAborted();
 
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
@@ -201,7 +204,8 @@ function zipEntryLocation(header: DataView, extra: DataView) {
 }
 
 /** Read stored or deflated ZIP entries. Read only the tail, directory and local headers. */
-export async function readZip(archive: Blob): Promise<ZipEntry[]> {
+export async function readZip(archive: Blob, signal?: AbortSignal): Promise<ZipEntry[]> {
+  signal?.throwIfAborted();
   const directory = await zipDirectory(archive);
   const end = directory.offset + directory.size;
   if (end > directory.limit || directory.count > Math.floor(directory.size / 46)) {
@@ -221,6 +225,7 @@ export async function readZip(archive: Blob): Promise<ZipEntry[]> {
   }
   let cursor = directory.offset;
   for (let index = 0; index < directory.count; index += 1) {
+    signal?.throwIfAborted();
     const header = await directoryBytes(cursor, 46);
     if (header.getUint32(0, true) !== 0x02014b50) throw new Error('The ZIP directory entry is invalid.');
     const method = header.getUint16(10, true);

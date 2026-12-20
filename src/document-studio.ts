@@ -15,6 +15,7 @@ import type { PdfMetadataResult, PdfPageImage } from './pdf-doc';
 import { createZip, uniqueNames } from './zip';
 
 interface DocumentOptions {
+  trackJob?: import('./jobs').TrackJob;
   onTool?(id: string): void;
   download: (blob: Blob, name: string) => void;
 }
@@ -411,6 +412,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   let pdfFile: File | null = null;
   /** Pages in the PDF; only the first MAX_PDF_PAGES are opened. */
   let pdfPageCount = 0;
+  function documentJob(label: string, file: string, settings = '') {
+    const controller = new AbortController();
+    const job = options.trackJob?.(label);
+    job?.context(file, settings);
+    job?.onCancel(() => controller.abort());
+    return { signal: controller.signal, job };
+  }
+
   let busy = false;
 
   /** "first 30 of 200 pages" when the PDF was cut to MAX_PDF_PAGES, else ''. */
@@ -575,6 +584,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (busy) return;
     busy = true;
     updateButtons();
+    const { signal, job } = documentJob('Opening document', file.name);
     try {
       pages = [];
       index = 0;
@@ -598,7 +608,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         const { renderPdfPages } = await import('./pdf-doc');
         pdfPageCount = 0;
         const rendered = await renderPdfPages(file, {
-          maxPages: MAX_PDF_PAGES,
+          signal, maxPages: MAX_PDF_PAGES,
           firstPageOnly: true,
           onPageCount: (count) => { pdfPageCount = count; },
         });
@@ -616,7 +626,9 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         pages = [{ image: { blob: file, width, height }, lines: [], boxes: [] }];
         meta.textContent = `${file.name} · ${width} × ${height} · ${formatSize(file.size)}`;
       }
+      signal.throwIfAborted();
       await loadPage(0);
+      signal.throwIfAborted();
       const cap = pageCapNote();
       if (cap) {
         // Say it up front: OCR, PII selection and the redacted PDF cover only
@@ -625,12 +637,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       } else {
         setStatus(sourceKind === 'pdf' ? 'PDF ready. Run OCR or draw redaction boxes.' : 'Image ready. Run OCR or draw redaction boxes.', 'good');
       }
+      job?.finish(status.textContent || 'Done.');
     } catch (error) {
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
       pages = [];
       bitmap?.close();
       bitmap = null;
       updateButtons();
-      setStatus(error instanceof Error ? error.message : String(error), 'error');
+      setStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
       throw error;
     } finally {
       busy = false;
@@ -642,17 +656,20 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (!pages.length || busy) return;
     busy = true;
     updateButtons();
+    const { signal, job } = documentJob('Detecting text', pdfFile?.name ?? sourceName, 'PP-OCR · ' + pages.length + ' pages');
     try {
       setStatus('Loading the local OCR model…');
       // PP-OCR runs in a worker; the page stays responsive between pages.
       const { loadOcr, runOcr } = await import('./ocr-client');
       await loadOcr((loaded, total) => {
+        if (total) job?.update(loaded / total, 'Downloading OCR model');
         setStatus(`Downloading OCR model · ${Math.round((loaded / total) * 100)}%`);
-      });
+      }, signal);
       // Scan every page, not only the one on screen. Redaction is only
       // trustworthy when PII selection can see the whole document.
       let found = 0;
       for (const [pageIndex, page] of pages.entries()) {
+        signal.throwIfAborted();
         await ensurePageRendered(page, pageIndex);
         const source = canvasFor(page.image.width, page.image.height);
         const sourceContext = source.getContext('2d', { willReadFrequently: true });
@@ -665,13 +682,18 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         const pixels = sourceContext.getImageData(0, 0, source.width, source.height);
         const label = pages.length > 1 ? `Page ${pageIndex + 1} of ${pages.length} · ` : '';
         setStatus(`${label}Finding text…`);
-        page.lines = await runOcr(
+        const lines = await runOcr(
           { data: pixels.data, width: source.width, height: source.height, channels: 4 },
           {
-            maxSide: 1800,
-            onProgress: (fraction, text) => setStatus(`${label}${text} · ${Math.round(fraction * 100)}%`),
+            signal, maxSide: 1800,
+            onProgress: (fraction, text) => {
+              job?.update((pageIndex + fraction) / pages.length, label + text);
+              setStatus(`${label}${text} · ${Math.round(fraction * 100)}%`);
+            },
           },
         );
+        signal.throwIfAborted();
+        page.lines = lines;
         page.boxes = page.boxes.filter((box) => box.line === undefined);
         page.scanned = true;
         found += page.lines.length;
@@ -681,8 +703,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       const scope = pages.length > 1 ? ` across ${pages.length} pages` : '';
       setStatus(found ? `${found} line${found === 1 ? '' : 's'} found${scope}. Check the lines to redact, or draw boxes.` : `No text found${scope}.`, found ? 'good' : 'normal');
       updateButtons();
+      job?.finish(status.textContent || 'Done.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      setStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     } finally {
       busy = false;
       updateButtons();
@@ -808,12 +832,16 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   async function downloadPng(): Promise<void> {
     const page = currentPage();
     if (busy || !page?.boxes.length) return;
+    const { signal, job } = documentJob('Redacting PNG', sourceName);
     try {
       const output = await pageWithRedactions(page);
+      signal.throwIfAborted();
       options.download(output.blob, `${sourceName}-redacted.png`);
       setStatus('Redacted PNG downloaded.', 'good');
+      job?.finish(status.textContent || 'Done.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      setStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -821,11 +849,13 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (!pages.some((page) => page.boxes.length) || busy) return;
     busy = true;
     updateButtons();
+    const { signal, job } = documentJob('Redacting PDF', pdfFile?.name ?? sourceName);
     try {
       const missing = unscannedPages(pages);
       if (missing.length && pages.some((page) => page.scanned)) {
         const ok = window.confirm(`Page${missing.length === 1 ? '' : 's'} ${missing.join(', ')} ${missing.length === 1 ? 'has' : 'have'} not been scanned for text, so sensitive lines there are not selected. Export anyway?`);
         if (!ok) {
+          job?.finish('Cancelled.', false);
           setStatus('Export cancelled. Run Detect text to scan every page first.');
           return;
         }
@@ -833,9 +863,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       setStatus('Building the redacted PDF…');
       const { imagesToPdf } = await import('./pdf-doc');
       const rendered = [];
-      for (const page of pages) rendered.push(await pdfPageImage(await pageWithRedactions(page)));
-      const blob = await imagesToPdf(rendered);
+      for (const page of pages) {
+        signal.throwIfAborted();
+        job?.update(rendered.length / pages.length, 'Rendering pages…');
+        rendered.push(await pdfPageImage(await pageWithRedactions(page)));
+      }
+      const blob = await imagesToPdf(rendered, signal);
       const cap = pageCapNote();
+      signal.throwIfAborted();
       options.download(blob, cap ? `${sourceName}-redacted-pages-1-${pages.length}.pdf` : `${sourceName}-redacted.pdf`);
       const redacted = pages.filter((page) => page.boxes.length).length;
       setStatus(
@@ -843,8 +878,10 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
           (cap ? ` It holds only the ${cap}.` : ''),
         cap ? 'normal' : 'good',
       );
+      job?.finish(status.textContent || 'Done.');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      setStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     } finally {
       busy = false;
       updateButtons();
@@ -1095,11 +1132,13 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     renderMetadata();
     let previewUrl = '';
     let previewCaption = '';
+    const { signal, job } = documentJob('Reading metadata', file.name);
     try {
       const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
       const magic = magicType(head);
       const signature = `${magic} (${hexPreview(head.slice(0, 16))})`;
-      const checksums = await checksumsOffThread(file).catch(() => null);
+      const checksums = await checksumsOffThread(file, signal).catch(() => null);
+      signal.throwIfAborted();
       const groups: MetadataGroup[] = [];
       const tags: MetadataTag[] = [];
       addMetadataGroup(groups, 'File', [
@@ -1224,8 +1263,11 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         ['ASCII preview', asciiPreview(head)],
       ]);
 
+      signal.throwIfAborted();
       const fileText = await identifyFile(file, head, checksums);
+      signal.throwIfAborted();
       if (request !== metadataRequest) {
+        job?.finish('Document changed.', false);
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         return;
       }
@@ -1281,11 +1323,13 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         'good',
       );
       renderMetadata();
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       if (request !== metadataRequest) return;
       metadata = null;
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
       renderMetadata();
     }
   }
@@ -1326,6 +1370,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   async function imageVariant(kind: 'optimize' | 'invert' | 'flip' | 'rotate'): Promise<void> {
     if (!metadata || !isImageFile(metadata.file)) return;
     metadataSetStatus(`Creating ${kind} image…`);
+    const { signal, job } = documentJob('Processing image', metadata.file.name, kind);
     try {
       const bitmap = await createImageBitmap(metadata.file);
       const canvas = canvasFor(bitmap.width, bitmap.height);
@@ -1359,10 +1404,13 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       const type = kind === 'optimize' ? 'image/webp' : original === 'image/jpeg' || original === 'image/webp' ? original : 'image/png';
       const blob = await toBlob(canvas, type, kind === 'optimize' ? 0.85 : 0.94);
       const extension = type === 'image/jpeg' ? 'jpg' : type.split('/')[1];
+      signal.throwIfAborted();
       options.download(blob, `${baseName(metadata.file.name)}-${kind}.${extension}`);
       metadataSetStatus(`${kind[0].toUpperCase()}${kind.slice(1)} image downloaded.`, 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1370,31 +1418,39 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (!metadata || !/\.docx$/i.test(metadata.file.name)) return;
     const selected = metadata;
     metadataSetStatus('Extracting Word text locally…');
+    const { signal, job } = documentJob('Reading document', metadata.file.name);
     try {
       const mammoth = await import('mammoth') as unknown as {
         extractRawText: (input: { arrayBuffer: ArrayBuffer }) => Promise<{ value: string }>;
       };
       const result = await mammoth.extractRawText({ arrayBuffer: await selected.file.arrayBuffer() });
-      if (metadata !== selected) return;
+      signal.throwIfAborted();
+      if (metadata !== selected) { job?.finish('Document changed.', false); return; }
       selected.wordText = result.value.trim() || '(No text found in this DOCX.)';
       selectMetadataMode('word');
       metadataSetStatus('Word text extracted. Formatting is reduced to plain text.', 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      if (metadata === selected) metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      if (metadata === selected) metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
   async function flattenPdf(): Promise<void> {
     if (!metadata || !isPdfFile(metadata.file)) return;
     metadataSetStatus('Flattening PDF pages locally…');
+    const { signal, job } = documentJob('Flattening PDF', metadata.file.name);
     try {
       const pdf = await import('./pdf-doc');
-      const pages = await pdf.renderPdfPages(metadata.file, { maxPages: 60, maxSide: 2400 });
-      const blob = await pdf.imagesToPdf(pages);
+      const pages = await pdf.renderPdfPages(metadata.file, { signal, maxPages: 60, maxSide: 2400 });
+      const blob = await pdf.imagesToPdf(pages, signal);
+      signal.throwIfAborted();
       options.download(blob, `${baseName(metadata.file.name)}-flattened.pdf`);
       metadataSetStatus(`Flattened ${pages.length} page${pages.length === 1 ? '' : 's'}. Text layers and metadata are removed.`, 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1402,17 +1458,21 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (!metadata || !isPdfFile(metadata.file)) return;
     const sourceFile = metadata.file;
     metadataSetStatus('Rendering PDF pages…');
+    const { signal, job } = documentJob('Extracting pages', metadata.file.name, 'PNG · ZIP');
     try {
       const pdf = await import('./pdf-doc');
-      const pages = await pdf.renderPdfPages(sourceFile, { maxPages: 60, maxSide: 2400 });
+      const pages = await pdf.renderPdfPages(sourceFile, { signal, maxPages: 60, maxSide: 2400 });
       const blob = await createZip(pages.map((page, index) => ({
         name: `${baseName(sourceFile.name)}-page-${String(index + 1).padStart(3, '0')}.png`,
         blob: page.blob,
-      })));
+      })), new Date(), signal);
+      signal.throwIfAborted();
       options.download(blob, `${baseName(sourceFile.name)}-pages.zip`);
       metadataSetStatus(`${pages.length} page image${pages.length === 1 ? '' : 's'} extracted.`, 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1420,16 +1480,20 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     if (!metadata || !isPdfFile(metadata.file)) return;
     const sourceFile = metadata.file;
     metadataSetStatus('Reading PDF annotations…');
+    const { signal, job } = documentJob('Extracting links', metadata.file.name);
     try {
       const pdf = await import('./pdf-doc');
-      const links = await pdf.extractPdfLinks(sourceFile);
+      const links = await pdf.extractPdfLinks(sourceFile, signal);
       const body = links.length
         ? links.map((link) => `p.${link.page}\t${link.title ? `${link.title}\t` : ''}${link.url}`).join('\n')
         : 'No external links found.';
+      signal.throwIfAborted();
       options.download(new Blob([body + '\n'], { type: 'text/plain;charset=utf-8' }), `${baseName(sourceFile.name)}-links.txt`);
       metadataSetStatus(links.length ? `${links.length} link${links.length === 1 ? '' : 's'} extracted.` : 'No external links found.', links.length ? 'good' : 'normal');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1438,6 +1502,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     const sourceFile = metadata.file;
     const password = pdfPassword.value;
     metadataSetStatus('Unlocking PDF locally…');
+    const { signal, job } = documentJob('Opening PDF', metadata.file.name);
     try {
       const { PDFDocument, PDFDict, PDFInvalidObject, PDFName, PDFStream } = await import('@cantoo/pdf-lib');
       let document;
@@ -1465,11 +1530,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         if (isSecurityDict || isStaleTrailer) document.context.delete(ref);
       }
       const bytes = await document.save({ useObjectStreams: false });
+      signal.throwIfAborted();
       options.download(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${baseName(sourceFile.name)}-unlocked.pdf`);
       pdfPassword.value = '';
       metadataSetStatus('PDF saved without its open password or restrictions.', 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1482,6 +1550,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       return;
     }
     metadataSetStatus('Encrypting PDF locally…');
+    const { signal, job } = documentJob('Protecting PDF', metadata.file.name);
     try {
       const { PDFDocument } = await import('@cantoo/pdf-lib');
       const document = await PDFDocument.load(await sourceFile.arrayBuffer(), { password });
@@ -1492,11 +1561,14 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         permissions: { printing: 'highResolution', copying: false, modifying: false },
       });
       const bytes = await document.save({ useObjectStreams: false });
+      signal.throwIfAborted();
       options.download(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${baseName(sourceFile.name)}-locked.pdf`);
       pdfPassword.value = '';
       metadataSetStatus('PDF locked with AES-256 encryption. Keep the password safe; it cannot be recovered.', 'good');
+      job?.finish(metadataStatus.textContent || 'Done.');
     } catch (error) {
-      metadataSetStatus(error instanceof Error ? error.message : String(error), 'error');
+      job?.finish(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : 'Failed.', false);
+      metadataSetStatus(signal.aborted ? 'Cancelled.' : error instanceof Error ? error.message : String(error), 'error');
     }
   }
 
@@ -1607,7 +1679,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     return new File([blob], `${baseName(file.name)}-clean.pdf`, { type: 'application/pdf' });
   }
 
-  async function stripMedia(file: File): Promise<File> {
+  async function stripMedia(file: File, signal: AbortSignal): Promise<File> {
     const ext = extensionOf(file.name) || 'mp4';
     const mime = file.type || {
       mp4: 'video/mp4',
@@ -1632,7 +1704,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     args.push(out);
     let blob: Blob;
     try {
-      blob = await sharedFfmpeg().run(file, args, out, mime);
+      blob = await sharedFfmpeg().run(file, args, out, mime, signal);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Could not remove metadata from this media file without re-encoding it. (Details: ${detail.split('\n')[0].slice(0, 160)})`);
@@ -1641,11 +1713,11 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   }
 
   /** Strip metadata. `cleaned` is false for types this tool cannot clean. */
-  async function stripFile(file: File): Promise<{ file: File; cleaned: boolean }> {
+  async function stripFile(file: File, signal: AbortSignal): Promise<{ file: File; cleaned: boolean }> {
     if (isPdfFile(file)) return { file: await stripPdf(file), cleaned: true };
     if (isImageFile(file)) return { file: await stripImage(file), cleaned: true };
     if (file.type.startsWith('audio/') || file.type.startsWith('video/') || MEDIA_EXTENSIONS.has(extensionOf(file.name))) {
-      return { file: await stripMedia(file), cleaned: true };
+      return { file: await stripMedia(file, signal), cleaned: true };
     }
     return { file: new File([file], file.name, { type: file.type }), cleaned: false };
   }
@@ -1664,6 +1736,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     renderPrivacy();
     privacySetStatus('Processing locally…');
     const action = privacyAction.value;
+    const { signal, job } = documentJob('Processing files', privacyFiles[0].name, action);
     const includeChecksums = action === 'checksums' || action === 'all';
     const checksumManifest = 'checksums.txt';
     const pattern = privacyPattern.value || '{name}-clean';
@@ -1673,12 +1746,15 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     const uncleaned: string[] = [];
     try {
       for (const [position, file] of privacyFiles.entries()) {
+        signal.throwIfAborted();
+        job?.context(file.name, privacyAction.selectedOptions[0]?.text);
+        job?.update(position / privacyFiles.length, 'File ' + (position + 1) + ' of ' + privacyFiles.length);
         privacySetStatus(`Processing ${position + 1} of ${privacyFiles.length} · ${file.name}`);
         try {
           let output = new File([file], file.name, { type: file.type });
           let cleaned = true;
           if (action === 'strip' || action === 'all') {
-            const result = await stripFile(file);
+            const result = await stripFile(file, signal);
             output = result.file;
             cleaned = result.cleaned;
             if (!cleaned) uncleaned.push(file.name);
@@ -1688,6 +1764,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
           if (action === 'rename' || (action === 'all' && cleaned)) {
             output = new File([output], renamed(file, pattern, position), { type: output.type });
           }
+          signal.throwIfAborted();
           privacyOutputs.push({ name: output.name, blob: output });
         } catch (error) {
           failures.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -1700,13 +1777,16 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
       privacyOutputs = privacyOutputs.map((item, i) => ({ name: finalNames[i], blob: item.blob }));
       if (includeChecksums) {
         for (const item of privacyOutputs) {
+          signal.throwIfAborted();
+          job?.context(item.name, 'SHA-256');
           try {
-            checksums.push(`${await sha256OffThread(item.blob)}  ${item.name}`);
+            checksums.push(`${await sha256OffThread(item.blob, signal)}  ${item.name}`);
           } catch (error) {
             failures.push(`${item.name}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
       }
+      signal.throwIfAborted();
       if (checksums.length) {
         privacyOutputs.push({ name: checksumManifest, blob: new Blob([checksums.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }) });
       }
@@ -1719,6 +1799,12 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
           : `Ready: ${privacyFiles.length} file${privacyFiles.length === 1 ? '' : 's'} processed.${notCleaned}`,
         failures.length || uncleaned.length ? 'error' : 'good',
       );
+      job?.finish(privacyStatus.textContent ?? '', !failures.length);
+    } catch (error) {
+      privacyOutputs = [];
+      checksums = [];
+      privacySetStatus(signal.aborted ? 'Cancelled.' : String(error), 'error');
+      job?.finish(privacyStatus.textContent ?? '', false);
     } finally {
       privacyBusy = null;
       renderPrivacy();
@@ -1728,14 +1814,17 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   async function downloadPrivacyZip(): Promise<void> {
     if (!privacyOutputs.length || privacyBusy) return;
     privacyBusy = 'zip';
+    const { signal, job } = documentJob('Packaging ZIP', privacyOutputs[0].name, privacyOutputs.length + ' files');
     renderPrivacy();
     try {
       privacySetStatus('Building the ZIP…');
-      const zip = await createZip(privacyOutputs);
+      const zip = await createZip(privacyOutputs, new Date(), signal);
       options.download(zip, `${new Date().toISOString().slice(0, 10)}-privacy-clean.zip`);
       privacySetStatus(`ZIP ready (${formatSize(zip.size)}).`, 'good');
+      job?.finish('ZIP ready.');
     } catch (error) {
-      privacySetStatus(error instanceof Error ? error.message : String(error), 'error');
+      privacySetStatus(signal.aborted ? 'Cancelled.' : String(error), 'error');
+      job?.finish(privacyStatus.textContent ?? '', false);
     } finally {
       privacyBusy = null;
       renderPrivacy();

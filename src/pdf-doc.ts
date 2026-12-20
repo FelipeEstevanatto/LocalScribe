@@ -190,12 +190,13 @@ export interface PdfLink {
   title: string;
 }
 
-export async function extractPdfLinks(file: Blob): Promise<PdfLink[]> {
+export async function extractPdfLinks(file: Blob, signal?: AbortSignal): Promise<PdfLink[]> {
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
   const pdfDocument = await loadingTask.promise;
   const links: PdfLink[] = [];
   try {
     for (let number = 1; number <= pdfDocument.numPages; number += 1) {
+      signal?.throwIfAborted();
       const page = await pdfDocument.getPage(number);
       const annotations = await page.getAnnotations();
       for (const annotation of annotations) {
@@ -214,7 +215,7 @@ export async function extractPdfLinks(file: Blob): Promise<PdfLink[]> {
 }
 
 /** One page per image. JPEG pages are embedded as JPEG, everything else as PNG. */
-export async function imagesToPdf(pages: PdfPageImage[]): Promise<Blob> {
+export async function imagesToPdf(pages: PdfPageImage[], signal?: AbortSignal): Promise<Blob> {
   const document = await PDFDocument.create();
   document.setTitle('');
   document.setAuthor('');
@@ -223,6 +224,7 @@ export async function imagesToPdf(pages: PdfPageImage[]): Promise<Blob> {
   document.setProducer('LocalScribe');
   document.setCreator('LocalScribe');
   for (const page of pages) {
+    signal?.throwIfAborted();
     const bytes = await page.blob.arrayBuffer();
     const image = page.blob.type === 'image/jpeg' ? await document.embedJpg(bytes) : await document.embedPng(bytes);
     const output = document.addPage([page.width, page.height]);

@@ -197,3 +197,10 @@ test('float WAV reader and format lists', () => {
   expect(isSupportedFile(new File([], 'call.amr'))).toBe(true);
   expect(isSupportedFile(new File([], 'notes.txt'))).toBe(false);
 });
+
+test('cancelled ZIP jobs reject before reading or packaging files', async () => {
+  const signal = AbortSignal.abort();
+  const blob = new Blob(['sample']);
+  await expect(createZip([{ name: 'sample.txt', blob }], new Date(), signal)).rejects.toThrow();
+  await expect(readZip(blob, signal)).rejects.toMatchObject({ name: 'AbortError' });
+});

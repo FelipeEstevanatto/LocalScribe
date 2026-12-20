@@ -22,6 +22,7 @@ import { formatBytes } from './audio';
 import { createZip } from './zip';
 
 export interface ConverterStudioOptions {
+  trackJob?: import('./jobs').TrackJob;
   download: (blob: Blob, name: string) => void;
   open: (file: File, studio: 'vision' | 'video' | 'audio' | 'documents') => void;
 }
@@ -141,6 +142,10 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
   // Conversion Lifecycle
   // ---------------------------------------------------------------------------
 
+  let batchJob: import('./jobs').JobHandle | undefined;
+  let batchTotal = 0;
+  let batchDone = 0;
+
   async function convertSingleItem(item: QueueItem, inBatch = false, disk?: FileSystemFileHandle) {
     if (!item.targetExt || !queue.includes(item) || (!inBatch && (active.size || batch))) return;
     active.add(item);
@@ -150,6 +155,11 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
     item.stage = 'Initializing';
     item.error = undefined;
     item.abortController = new AbortController();
+    const job = inBatch ? batchJob : options.trackJob?.('Converting');
+    const controller = item.abortController;
+    if (!inBatch) job?.onCancel(() => controller.abort());
+    const target = item.targetExt.toUpperCase();
+    job?.context(item.file.name, target);
     renderItem(item);
 
     try {
@@ -161,6 +171,9 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
         (p) => {
           item.progress = Math.round(p.ratio * 100);
           item.stage = p.stage;
+          if (inBatch) job?.context(item.file.name, target);
+          const completed = inBatch ? batchDone + Array.from(active).reduce((sum, row) => sum + row.progress / 100, 0) : 0;
+          job?.update(inBatch ? completed / batchTotal : p.ratio, p.stage);
           renderItem(item);
         },
         disk,
@@ -185,6 +198,8 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
         item.error = err instanceof Error ? err.message : 'Conversion failed';
       }
     } finally {
+      if (inBatch) batchDone++;
+      else job?.finish(item.error ?? item.stage, item.status === 'done');
       item.abortController = undefined;
       active.delete(item);
       renderItem(item);
@@ -206,6 +221,10 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
 
     const controller = new AbortController();
     batch = controller;
+    batchTotal = pending.length;
+    batchDone = 0;
+    batchJob = options.trackJob?.('Converting ' + batchTotal + (batchTotal === 1 ? ' file' : ' files'));
+    batchJob?.onCancel(cancelAll);
     updateActionButtons();
     try {
       // Image to PNG, JPG or WebP is a browser decode and a canvas encode,
@@ -224,6 +243,9 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
         await convertSingleItem(item, true);
       }
     } finally {
+      const done = pending.filter(item => item.status === 'done').length;
+      batchJob?.finish((controller.signal.aborted ? 'Cancelled. ' : '') + done + ' of ' + batchTotal + ' converted.', done === batchTotal);
+      batchJob = undefined;
       batch = null;
       updateActionButtons();
     }
@@ -256,11 +278,20 @@ export function setupConverterStudio(root: HTMLElement, options: ConverterStudio
 
     downloadZipBtn.disabled = true;
     downloadZipBtn.textContent = 'Packaging ZIP...';
+    const job = options.trackJob?.('Packaging ZIP');
+    const controller = new AbortController();
+    job?.context(doneItems[0].resultName ?? '', doneItems.length + ' files');
+    job?.onCancel(() => controller.abort());
 
     try {
       const files = doneItems.map((q) => ({ name: q.resultName!, blob: q.resultBlob! }));
-      const zipBlob = await createZip(files);
+      const zipBlob = await createZip(files, new Date(), controller.signal);
+      controller.signal.throwIfAborted();
       options.download(zipBlob, `converted-files-${Date.now()}.zip`);
+      job?.finish('ZIP ready.');
+    } catch (error) {
+      job?.finish(controller.signal.aborted ? 'Cancelled.' : 'ZIP failed.', false);
+      if (!controller.signal.aborted) throw error;
     } finally {
       downloadZipBtn.disabled = false;
       downloadZipBtn.textContent = 'Download All (ZIP)';

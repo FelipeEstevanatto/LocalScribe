@@ -5,9 +5,12 @@
  * browser notification fires when a job ends while you are elsewhere.
  */
 
+export type TrackJob = (label: string) => JobHandle;
+
 export interface JobHandle {
+  onCancel: (action: (() => void) | null, label?: 'Cancel' | 'Stop') => void;
   context: (filename: string, settings?: string) => void;
-  update: (fraction: number, detail?: string) => void;
+  update: (fraction: number | null, detail?: string) => void;
   finish: (message: string, ok?: boolean) => void;
 }
 
@@ -24,6 +27,7 @@ interface Job {
   detailLine: HTMLElement;
   track: HTMLElement;
   open: HTMLButtonElement;
+  cancel: HTMLButtonElement;
 }
 
 /** Jobs shorter than this never appear, so quick actions stay quiet. */
@@ -105,7 +109,9 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
 
   function paint(job: Job): void {
     const { detailLine: detail, track, open } = job;
-    detail.textContent = job.done ? job.detail : `${job.fraction === null ? '' : Math.round(job.fraction * 100) + '% · '}${job.detail}`;
+    const percent = job.fraction === null ? '' : Math.round(job.fraction * 100) + '%';
+    detail.textContent = job.done ? job.detail : job.cancel.disabled ? 'Stopping…' : [percent, job.detail].filter(Boolean).join(' · ');
+    detail.title = detail.textContent;
     const bar = track.firstElementChild as HTMLElement;
     bar.style.width = `${job.done ? 100 : Math.round((job.fraction ?? 0) * 100)}%`;
     bar.classList.toggle('progress-indeterminate', !job.done && job.fraction === null);
@@ -142,12 +148,33 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
     open.className = 'job-open';
     open.textContent = `Open ${options.viewTitle(view)}`;
     open.addEventListener('click', () => options.navigate(view));
-    element.append(name, filename, settings, detail, track, open);
-    const job: Job = { id: ++nextId, label, view, fraction: null, detail: '', started: performance.now(), done: false, ok: true, element, detailLine: detail, track, open };
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'job-cancel';
+    cancel.hidden = true;
+    element.append(name, filename, settings, detail, cancel, track, open);
+    const job: Job = { id: ++nextId, label, view, fraction: null, detail: '', started: performance.now(), done: false, ok: true, element, detailLine: detail, track, open, cancel };
     jobs.push(job);
     rememberRunning();
     render();
     return {
+      onCancel(action, text = 'Cancel') {
+        if (job.done || cancel.disabled) return;
+        if (!action) {
+          cancel.onclick = null;
+          cancel.hidden = true;
+          return;
+        }
+        cancel.hidden = false;
+        cancel.textContent = text;
+        cancel.setAttribute('aria-label', text + ' ' + label);
+        cancel.onclick = () => {
+          if (job.done || cancel.disabled) return;
+          cancel.disabled = true;
+          paint(job);
+          action();
+        };
+      },
       context(file, config = '') {
         if (job.done) return;
         filename.textContent = filename.title = file;
@@ -155,7 +182,7 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
       },
       update(fraction, text) {
         if (job.done) return;
-        job.fraction = Math.max(0, Math.min(1, fraction));
+        job.fraction = fraction === null ? null : Math.max(0, Math.min(1, fraction));
         if (text) job.detail = text;
         if (visible(job)) paint(job);
       },
@@ -163,6 +190,8 @@ export function setupJobTray(options: { navigate: (view: string) => void; curren
         if (job.done) return;
         const wasVisible = visible(job);
         job.done = true;
+        cancel.hidden = true;
+        cancel.onclick = null;
         rememberRunning();
         job.ok = ok;
         job.detail = message;
