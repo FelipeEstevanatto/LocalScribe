@@ -1,5 +1,5 @@
 import { QUICK_TOOLS, isImageTool, toolIcon } from './quick-catalog';
-import { pageFor } from './app-pages';
+import { pageFor, pagePath } from './app-pages';
 import { VISION_TASKS } from './vision';
 import { translateUi } from './i18n';
 import { QUICK_LOCALE_EVENT } from './app-locale';
@@ -62,6 +62,7 @@ function catalog(): Record<string, Tool[]> {
 }
 
 export function setupDirectory(open: (view: Destination, id?: string) => void, home: () => void) {
+  const root = new URL(document.baseURI).pathname;
   const search = document.querySelector<HTMLInputElement>('#tool-search')!;
   const directory = document.querySelector<HTMLElement>('#tool-directory')!;
   const filters = document.querySelector<HTMLElement>('#tool-filters')!;
@@ -90,7 +91,9 @@ export function setupDirectory(open: (view: Destination, id?: string) => void, h
       card.className = 'directory-card';
       card.dataset.target = tool.view;
       const run = document.createElement('a');
-      run.href = './' + pageFor(tool.view, tool.id).slug + '/';
+      const destination = pageFor(tool.view, tool.id);
+      const updateLink = () => { run.href = pagePath(destination, root, location.search); };
+      updateLink();
       run.className = 'directory-open';
       const icon = document.createElement('span');
       icon.className = 'directory-icon';
@@ -104,7 +107,7 @@ export function setupDirectory(open: (view: Destination, id?: string) => void, h
       }
       run.append(icon, copy);
       run.onclick = event => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         search.blur();
         open(tool.view, tool.id);
@@ -127,7 +130,7 @@ export function setupDirectory(open: (view: Destination, id?: string) => void, h
       section.append(card);
       const category = categories[tool.view] || name;
       const terms = [category, tool.label, tool.hint, tool.keywords, tool.id, tool.view].join(' ').toLowerCase();
-      return { card, id, category, terms, copy, labelFavorite };
+      return { card, id, category, terms, copy, labelFavorite, updateLink };
     });
     return { section, entries };
   });
@@ -163,7 +166,10 @@ export function setupDirectory(open: (view: Destination, id?: string) => void, h
     empty.textContent = filter === 'Favorites' && !favorites.size ? 'Star a tool to save it here.' : 'No matching tools';
   }
   window.addEventListener(QUICK_LOCALE_EVENT, () => {
-    for (const group of groups) for (const entry of group.entries) entry.labelFavorite();
+    for (const group of groups) for (const entry of group.entries) {
+      entry.labelFavorite();
+      entry.updateLink();
+    }
     update();
   });
   search.oninput = update;

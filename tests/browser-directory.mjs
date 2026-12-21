@@ -11,19 +11,27 @@ try {
   await page.goto(new URL('?model=moonshine-base#/home', base).href);
   await page.waitForSelector('.directory-open');
   expect(page.url()).toBe(base);
-  const [tab] = await Promise.all([
-    page.context().waitForEvent('page'),
-    page.locator('.sidebar-link[data-view-link="vision"] .sidebar-icon').click({ button: 'middle' }),
-  ]);
-  await tab.waitForURL(new URL('vision-studio/', base).href);
-  expect(page.url()).toBe(base);
-  await tab.close();
+  async function middleClick(target, path) {
+    const original = page.url();
+    const [tab] = await Promise.all([
+      page.context().waitForEvent('page', { timeout: 5000 }),
+      target.click({ button: 'middle' }),
+    ]);
+    await tab.waitForURL(new URL(path, base).href);
+    expect(page.url()).toBe(original);
+    await tab.close();
+  }
+  await middleClick(page.locator('.sidebar-link[data-view-link="vision"] .sidebar-icon'), 'vision-studio/');
+  await middleClick(page.locator('.directory-card[data-target="transcribe"] .directory-open'), 'transcribe/');
 
   const search = page.locator('#tool-search');
   const home = page.locator('.sidebar-link[data-view-link="home"]');
   const results = page.locator('.directory-open:visible');
   await page.locator('[data-filter="Audio"]').click();
   await search.fill('audio cutter');
+  expect(await results.count()).toBe(1);
+  await middleClick(results.locator('.directory-icon svg'), 'audio-cutter/');
+  expect(await search.inputValue()).toBe('audio cutter');
   expect(await results.count()).toBe(1);
   await page.locator('.directory-star:visible').click();
   await page.reload();
