@@ -11,6 +11,14 @@ try {
   await page.goto(new URL('?model=moonshine-base#/home', base).href);
   await page.waitForSelector('.directory-open');
   expect(page.url()).toBe(base);
+  const [tab] = await Promise.all([
+    page.context().waitForEvent('page'),
+    page.locator('.sidebar-link[data-view-link="vision"] .sidebar-icon').click({ button: 'middle' }),
+  ]);
+  await tab.waitForURL(new URL('vision-studio/', base).href);
+  expect(page.url()).toBe(base);
+  await tab.close();
+
   const search = page.locator('#tool-search');
   const home = page.locator('.sidebar-link[data-view-link="home"]');
   const results = page.locator('.directory-open:visible');

@@ -1537,6 +1537,9 @@ function navigate(
   for (const link of document.querySelectorAll<HTMLElement>(
     '#sidebar [data-view-link]',
   )) {
+    if (link instanceof HTMLAnchorElement) {
+      link.href = pagePath(pageFor(link.dataset.viewLink as AppView), appRoot, location.search);
+    }
     if (link.dataset.viewLink === view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
