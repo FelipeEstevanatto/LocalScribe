@@ -20,6 +20,28 @@ try {
   expect(await page.inputValue('#model-select')).toBe('moonshine-base');
   await panel('att-extra');
   await page.waitForSelector('.map-row');
+  const measured = page.locator('[data-source="benchmark"]');
+  expect(await page.inputValue('[data-scope]')).toBe('benchmark');
+  expect(await measured.locator('.map-row').count()).toBe(20);
+  const numbers = column => measured.locator('.map-row summary > :nth-child(' + column + ')').evaluateAll(
+    elements => elements.map(element => parseFloat(element.textContent)));
+  const rates = await numbers(2);
+  expect(rates).toEqual([...rates].sort((a, b) => a - b));
+  await measured.locator('[data-sort="speed"]').click();
+  const speeds = await numbers(3);
+  expect(speeds).toEqual([...speeds].sort((a, b) => b - a));
+  await measured.locator('[data-sort="speed"]').click();
+  expect(await numbers(3)).toEqual([...speeds].reverse());
+  await measured.locator('[data-backend="wasm"]').click();
+  expect(await measured.locator('.bench-engine').count()).toBeGreaterThan(0);
+  expect((await measured.locator('.bench-engine').allTextContents()).every(text => text.startsWith('CPU'))).toBe(true);
+  await measured.locator('[data-backend="webgpu"]').click();
+  expect(await measured.locator('.bench-engine').count()).toBeGreaterThan(0);
+  expect((await measured.locator('.bench-engine').allTextContents()).every(text => text.startsWith('WebGPU'))).toBe(true);
+  await measured.locator('[data-backend="all"]').click();
+  await measured.locator('.bench-method summary').click();
+  expect(await measured.locator('.bench-method').innerText()).toContain('RTX 3060 Ti');
+  await page.selectOption('[data-scope]', 'reference');
   expect(await page.locator('.map-group').count()).toBe(4);
   expect(await page.locator('.map-row').count()).toBe(20);
   const board = page.locator('[data-source="leaderboard"]');
@@ -126,7 +148,8 @@ try {
   await page.setViewportSize({ width: 375, height: 812 });
   await panel('att-extra');
   await page.waitForSelector('.map-row');
-  await page.locator('[data-sort="size"]').first().click();
+  await page.selectOption('[data-scope]', 'benchmark');
+  await page.locator('[data-sort="speed"]').first().click();
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   await page.click('[data-dataset="music"]');
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);

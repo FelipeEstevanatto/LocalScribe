@@ -202,6 +202,38 @@ body:not([data-view="models"]) #model-nav,
   .map-details { padding: 10px; }
 }
 
+.map-benchmark { margin-top: 20px; }
+.bench-devices { display: flex; gap: 4px; font-size: 12px; color: #a8aabb; }
+.bench-devices button { padding: 6px 12px; border-radius: 6px; }
+.bench-devices button:hover { color: white; }
+.bench-devices [aria-pressed=true] { background: #37304f; color: #d4c9ff; }
+.bench-method { margin-top: 6px; font-size: 12px; color: #afb0bf; line-height: 1.6; }
+.bench-method summary, .bench-method a { color: #c0acff; cursor: pointer; width: fit-content; }
+.bench-method p { margin: 5px 0; max-width: 85ch; }
+.bench-value { text-align: right; min-width: 51px; }
+.bench-value small, .bench-engine { display: block; color: #a8aabb; font-size: 11px; font-weight: 400; margin-top: 3px; }
+.map-benchmark .bench-size, .map-benchmark .map-params { text-align: right; white-space: nowrap; }
+.map-benchmark [data-sort="size"] { text-align: right; justify-content: end; }
+.map-benchmark .map-details strong { color: #dedfea; font-weight: 500; }
+@container (min-width: 761px) {
+  .map-benchmark .map-columns, .map-benchmark .map-row summary {
+    grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr)) 115px 100px;
+    gap: clamp(12px, 2cqw, 24px);
+  }
+  .map-benchmark .map-row .map-track { max-width: none; }
+}
+@container (max-width: 760px) {
+  .map-benchmark .bench-size, .map-benchmark [data-sort="size"] { display: none; }
+}
+@container (max-width: 580px) {
+  .map-benchmark .map-caption { gap: 8px; }
+  .map-benchmark .map-caption h3 { font-size: 14px; }
+  .map-benchmark .map-name { flex-wrap: nowrap; }
+  .map-benchmark .map-name > span { min-width: 0; }
+  .map-benchmark .map-details { gap: 5px; }
+  .bench-value small, .bench-engine { font-size: 10px; }
+}
+
 .trial-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

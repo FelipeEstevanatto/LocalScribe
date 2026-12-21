@@ -18,6 +18,7 @@ import {
 import {
   RESEARCH_MODELS,
   SUPPORTED_MODELS,
+  WASM_ONLY_PIPELINES,
   STUDIO_WHISPER_MODEL_ID,
   STUDIO_WHISPER_VARIANT_ID,
   defaultSelection,
@@ -2671,8 +2672,6 @@ function modelRunsOnCpu(model = currentModel()): boolean {
   return !deviceChosen && model.preferCpu === true;
 }
 
-/** Pipelines whose engine always runs ONNX Runtime on WASM (transformers-asr.ts). */
-const WASM_ONLY_PIPELINES = new Set<string>(['moonshine', 'whisper', 'nemotron']);
 /** True once the user picked WebGPU or CPU; model defaults stop applying. */
 let deviceChosen = false;
 
@@ -3287,6 +3286,8 @@ async function clearAllHistory(): Promise<void> {
 }
 
 function showRunStats(stats: RunStats, modelName: string): void {
+  els.runStats.dataset.decodeMs = String(stats.runMs);
+  els.runStats.dataset.audioSeconds = String(stats.audioSeconds);
   const seconds = stats.runMs / 1000;
   const speed = seconds > 0 ? stats.audioSeconds / seconds : 0;
   els.runStats.classList.remove('hidden');
@@ -3314,7 +3315,7 @@ async function runBenchmark(): Promise<void> {
   const options = { modelId: model.id, variantId: variant.id, clean: currentClean(), language: state.language };
   const selected = `${model.name} · ${variant.id}`;
   if (state.webgpu.supported && !modelNeedsWebGpu(model, state.webgpu) &&
-      !['moonshine', 'whisper', 'omnilingual', 'cactus'].includes(model.pipeline)) {
+      !WASM_ONLY_PIPELINES.has(model.pipeline)) {
     jobs.push({ label: `${selected} · WebGPU requested`, options: { ...options, useWebGPU: true } });
   }
   if (!model.requiresWebGPU) {
@@ -5731,6 +5732,9 @@ async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'done' |
       showToast('Transcript ready.');
       jobOutcome = { message: 'Transcript ready.', ok: true };
     } else {
+      // Keep empty decodes measurable too. A missed utterance counts against WER.
+      els.runStats.dataset.decodeMs = String(decodeSeconds * 1000);
+      els.runStats.dataset.audioSeconds = String(audio.duration);
       setStatus('No speech was detected. Try a clearer recording or a different file.');
       jobOutcome = { message: 'No speech detected.', ok: false };
     }

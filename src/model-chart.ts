@@ -1,3 +1,4 @@
+import { compareMeasuredModels, measuredModels, suite, type Measure } from './asr-benchmarks';
 import { browserTrials } from './browser-trials';
 import { separationTrials } from './separation-trials';
 import { MUSIC_MODEL_VARIANTS, type SpectralModel } from './music-model';
@@ -31,8 +32,9 @@ function parameters(point: ModelChartPoint): string {
   return point.paramsB < 1 ? Number((point.paramsB * 1000).toFixed(1)) + 'M' : point.paramsB + 'B';
 }
 
-function metric(value: string, fraction: number): string {
-  return `<span class="map-metric"><span class="map-track" aria-hidden="true"><i style="width:${fraction * 100}%"></i></span>${value}</span>`;
+function metric(value: string, fraction: number, detail?: string): string {
+  const label = detail ? `<span class="bench-value">${value}<small>${detail}</small></span>` : value;
+  return `<span class="map-metric"><span class="map-track" aria-hidden="true"><i style="width:${fraction * 100}%"></i></span>${label}</span>`;
 }
 
 function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
@@ -67,7 +69,8 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
   </section>`;
 }
 
-type Order = 'error' | 'size' | 'params';
+let benchmark = true;
+let hardware = 'all';
 let datasetId = 'asr';
 function separationMap(): string {
   const size = (key: keyof typeof MUSIC_MODEL_VARIANTS) =>
@@ -99,7 +102,7 @@ function separationMap(): string {
 }
 
 let includeExternal = false;
-let order: Order = 'error';
+let order: Measure = 'error';
 let descending = false;
 
 // Benchmark scores stay in their original test groups. The catalog supplies
@@ -116,10 +119,13 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       </div>
       <div class="map-filters">
         <select class="select" aria-label="Filter models" data-scope>
+          <option value="benchmark">Browser benchmark</option>
+          <option value="reference">Reference scores</option>
           <option value="app">In this app</option><option value="all">All models</option>
         </select>
         <select class="select" aria-label="Sort models" data-order>
           <option value="error">Lowest error</option><option value="error-desc">Highest error</option>
+          <option value="speed-desc">Fastest first</option><option value="speed">Slowest first</option>
           <option value="size">Smallest download</option><option value="size-desc">Largest download</option>
           <option value="params">Fewest parameters</option><option value="params-desc">Most parameters</option>
         </select>
@@ -129,7 +135,6 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
   const content = container.querySelector<HTMLElement>('.map-content')!;
   const scope = container.querySelector<HTMLSelectElement>('[data-scope]')!;
   const sort = container.querySelector<HTMLSelectElement>('[data-order]')!;
-  scope.value = includeExternal ? 'all' : 'app';
   const sortValue = () => order + (descending ? '-desc' : '');
   sort.value = sortValue();
   const buttons = container.querySelectorAll<HTMLButtonElement>('[data-dataset]');
@@ -139,9 +144,13 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       draw();
     };
   }
-  scope.onchange = () => { includeExternal = scope.value === 'all'; draw(); };
+  scope.onchange = () => {
+    if (datasetId === 'asr') benchmark = scope.value === 'benchmark';
+    includeExternal = scope.value === 'all';
+    draw();
+  };
   sort.onchange = () => {
-    order = sort.value.split('-')[0] as Order;
+    order = sort.value.split('-')[0] as Measure;
     descending = sort.value.endsWith('-desc');
     draw();
   };
@@ -176,6 +185,18 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
     const data = MODEL_CHART_DATASETS.find(entry => entry.id === datasetId)!;
     const speech = data.id === 'asr';
+    const measured = speech && benchmark;
+    for (const option of scope.options) {
+      option.hidden = option.value === 'app' ? speech : !speech && option.value !== 'all';
+      option.disabled = option.hidden;
+    }
+    scope.value = measured ? 'benchmark' : includeExternal ? 'all' : speech ? 'reference' : 'app';
+    for (const option of sort.options) {
+      option.hidden = !measured && option.value.startsWith('speed');
+      option.disabled = option.hidden;
+    }
+    if (!measured && order === 'speed') { order = 'error'; descending = false; }
+    sort.value = sortValue();
     const current = speech ? options.selectedModelId : options.selectedVoiceId;
     const appId = (point: ModelChartPoint) => speech ? point.catalogModelId : voiceIds[point.id];
     const points = data.points.filter(point => includeExternal || appId(point));
@@ -214,7 +235,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       </details>`;
     }
 
-    function column(key: Order, title: string) {
+    function column(key: Measure, title: string) {
       const active = key === order;
       const direction = active ? (descending ? 'descending' : 'ascending') : 'none';
       const icon = !active ? 'M8 20V4m-5 5 5-5 5 5m3-5v16m-5-5 5 5 5-5'
@@ -223,6 +244,47 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         <span>${title}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>
         ${active ? '<span class="sr-only">' + direction + '</span>' : ''}
       </button>`;
+    }
+
+    function benchmarkTable() {
+      const rows = compareMeasuredModels(order, descending, hardware);
+      const maxError = Math.max(...measuredModels.map(row => row.error), 1);
+      const maxSpeed = Math.max(...measuredModels.map(row => row.speed));
+      const helpOpen = content.querySelector('.bench-method[open]') ? ' open' : '';
+      return `<section class="map-group map-benchmark" data-source="benchmark">
+        <div class="map-caption">
+          <h3>${suite.clips} <span>English clips</span> · ${suite.seconds.toFixed(2)} s · ${suite.words} <span>words</span></h3>
+          <div class="bench-devices" role="group" aria-label="Compute">
+            ${['all', 'wasm', 'webgpu'].map(device => `<button type="button" data-backend="${device}" aria-pressed="${hardware === device}">${device === 'all' ? 'All' : device === 'wasm' ? 'CPU' : 'WebGPU'}</button>`).join('')}
+          </div>
+        </div>
+        <p class="map-guide">Lower error is better. Speed is measured against real time.</p>
+        <details class="bench-method"${helpOpen}><summary>How we tested</summary>
+          <p>${suite.browser} · ${suite.cpu} · ${suite.gpu}</p>
+          <p>Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.</p>
+          <p>Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.</p>
+          <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>
+        </details>
+        <div class="map-columns"><span>Model</span>${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}</div>
+        ${rows.map(run => `<details class="map-row" data-point="${run.point.id}"${expanded.has(run.point.id) ? ' open' : ''}>
+          <summary>
+            <span class="map-name"><span>${run.name}${run.id === current ? ' <small>Selected</small>' : ''}
+              <span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}</span>
+            </span></span>
+            ${metric(run.error.toFixed(2) + '%', run.error / maxError, run.errors + ' / ' + suite.words)}
+            ${metric(run.speed.toFixed(2) + '×', run.speed / maxSpeed, run.seconds.toFixed(2) + ' s')}
+            <span class="bench-size">${formatBytes(run.size)}</span>
+            <span class="map-params">${parameters(run.point)}</span>
+          </summary>
+          <div class="map-details">
+            <div>
+              <p><strong>${run.errors} <span>word errors</span></strong> · ${run.seconds.toFixed(2)} <span>s decode</span></p>
+              <p>${formatBytes(run.size)} · ${parameters(run.point)} parameters · ${run.point.license ?? ''}</p>
+            </div>
+            <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${run.variant}"><span>Select model</span> →</button>
+          </div>
+        </details>`).join('')}
+      </section>`;
     }
 
     function group(source: ModelChartPoint['source'], heading: string, guide: string, url?: string, label?: string) {
@@ -247,7 +309,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
 
     const comparison = !speech ? '' : includeExternal ? releaseComparison('asr')
       : '<button class="map-compare" type="button">Cohere Transcribe 2.0 &amp; Nano · Show all models →</button>';
-    content.innerHTML = comparison +
+    content.innerHTML = measured ? benchmarkTable() : comparison +
       group('leaderboard', speech ? 'English word error rate' : 'English speech error rate',
         'Lower is better. Expand a row for details and model selection.', data.sourceUrl, data.sourceLabel + ' · Dec 2026') +
       group('whisper', 'Whisper · LibriSpeech test-clean', 'English word error rate with beam search. Original models.',
@@ -256,11 +318,18 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       group('publisher', 'Publisher results', 'Different test sets. Scores cannot be ranked together.') +
       group('clarity', 'Speech clarity', 'Share of words flagged as unclear by forced alignment. This is a different metric from word error rate.') +
       group('archive', 'Earlier leaderboard results', 'November evaluation. Compare within this group only.', data.sourceUrl, data.sourceLabel + ' · Nov 2026');
+    for (const button of content.querySelectorAll<HTMLButtonElement>('.bench-devices button')) {
+      button.onclick = () => {
+        hardware = button.dataset.backend!;
+        draw();
+        content.querySelector<HTMLButtonElement>('.bench-devices [aria-pressed="true"]')?.focus({ preventScroll: true });
+      };
+    }
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-sort]')) {
       button.onclick = () => {
-        const key = button.dataset.sort as Order;
+        const key = button.dataset.sort as Measure;
         const source = button.closest<HTMLElement>('[data-source]')!.dataset.source;
-        descending = key === order && !descending;
+        descending = key === order ? !descending : key === 'speed';
         order = key;
         sort.value = sortValue();
         draw();
@@ -276,7 +345,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-use]')) {
       button.onclick = () => {
         const id = button.dataset.use!;
-        if (speech) options.onSelectModel(id, points.find(point => point.catalogModelId === id)?.variant);
+        if (speech) options.onSelectModel(id, button.dataset.variant ?? points.find(point => point.catalogModelId === id)?.variant);
         else options.onSelectVoice(id);
       };
     }

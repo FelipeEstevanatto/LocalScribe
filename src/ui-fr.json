@@ -1261,5 +1261,18 @@
   "Mots peu clairs",
   "Clarté de la parole",
   "Résultats précédents",
-  "Tests dans le navigateur · Anglais"
+  "Tests dans le navigateur · Anglais",
+  "Test du navigateur",
+  "Scores de référence",
+  "Plus rapides",
+  "Plus lents",
+  "Méthode",
+  "extraits en anglais",
+  "mots",
+  "erreurs de mots",
+  "s de décodage",
+  "Vitesse",
+  "Moins d’erreurs, c’est mieux. La vitesse est relative au temps réel.",
+  "Mêmes enregistrements anglais de FLEURS dans le même ordre, avec détection automatique de la langue si possible. Un échauffement, puis un passage par extrait. Téléchargement et chargement du modèle exclus.",
+  "Le taux d’erreur compte les substitutions, insertions et suppressions sur l’ensemble des mots de référence. Casse et ponctuation ignorées. À 2×, une minute d’audio prend 30 secondes."
 ]

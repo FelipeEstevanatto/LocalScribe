@@ -31,6 +31,7 @@ const lengths = opt('lengths', '30s,5min,30min').split(',');
 const cpu = Number(opt('cpu', '1'));
 const GPU_ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
 const fixture = (length) => resolve(`temp/perf/fixtures/speech-${length}.wav`);
+const warmup = argv.includes('--warmup');
 const corpusPath = opt('corpus', '');
 const metrics = { wer: wordErrorRate, cer: characterErrorRate };
 const corpus = corpusPath === 'jfk'
@@ -75,7 +76,10 @@ async function transcribe(page, file) {
       error: (await page.locator('#error-banner').innerText()).trim().slice(0, 300) };
   }
   await page.evaluate(() => {
-    document.getElementById('run-stats').textContent = '';
+    const stats = document.getElementById('run-stats');
+    stats.textContent = '';
+    delete stats.dataset.decodeMs;
+    delete stats.dataset.audioSeconds;
     window.__lt = [];
     window.__phase.downloadFirst = window.__phase.downloadLast = window.__phase.inferenceFirst = window.__phase.inferenceLast = null;
     window.__phase.t0 = performance.now();
@@ -91,7 +95,7 @@ async function transcribe(page, file) {
     return !document.getElementById('transcribe-btn').disabled
       && ((!stats.classList.contains('hidden') && stats.textContent.trim())
       || !error.classList.contains('hidden') || status.textContent.startsWith('No speech was detected.'));
-  }, null, { timeout: 3 * 3600_000, polling: 100 });
+  }, null, { timeout: warmup ? 900_000 : 3 * 3600_000, polling: 100 });
   const wallMs = Date.now() - start;
   return page.evaluate(async (wallMs) => {
     const text = document.getElementById('transcript').value ?? '';
@@ -101,6 +105,8 @@ async function transcribe(page, file) {
     const tasks = window.__lt ?? [];
     return {
       wallMs,
+      decodeMs: Number(document.getElementById('run-stats').dataset.decodeMs),
+      audioSeconds: Number(document.getElementById('run-stats').dataset.audioSeconds),
       stats: document.getElementById('run-stats').textContent.trim(),
       backend: /webgpu/i.test(backendLabel) ? 'webgpu' : /wasm/i.test(backendLabel) ? 'wasm' : null,
       error: error && !error.classList.contains('hidden') ? error.textContent.trim().slice(0, 300) : null,
@@ -128,6 +134,7 @@ for (const device of devices) {
   const profile = mkdtempSync(join(tmpdir(), 'ls-stt-'));
   const context = await chromium.launchPersistentContext(profile, { channel: process.env.BENCH_CHANNEL, headless: true, args: GPU_ARGS, viewport: { width: 1440, height: 1000 } });
   try {
+    if (warmup) await context.routeWebSocket('**/*', () => {}); // Ignore dev server reloads during the suite.
     await context.addInitScript(POLL);
     await context.addInitScript(() => {
       window.__lt = [];
@@ -168,6 +175,12 @@ for (const device of devices) {
       return sample;
     };
     if (corpus) {
+      if (warmup) {
+        const sample = await record('warmup', 'jfk', {
+          file: resolve('public/samples/jfk.wav'), reference: SAMPLE_TRANSCRIPT, metric: 'wer',
+        });
+        if (sample.error) throw new Error(sample.error);
+      }
       for (const clip of corpus) {
         if (clip.language !== undefined) {
           await page.selectOption('#language-select', clip.language, { force: true });
@@ -195,6 +208,6 @@ for (const device of devices) {
 }
 
 mkdirSync('temp/perf/results', { recursive: true });
-const name = `temp/perf/results/stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
+const name = `temp/perf/results/${warmup ? 'warm-' : ''}stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
 writeFileSync(name, JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
 console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));

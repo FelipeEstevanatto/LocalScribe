@@ -1261,5 +1261,18 @@
   "Unclear words",
   "Speech clarity",
   "Earlier leaderboard results",
-  "Browser trials · English"
+  "Browser trials · English",
+  "Browser benchmark",
+  "Reference scores",
+  "Fastest first",
+  "Slowest first",
+  "How we tested",
+  "English clips",
+  "words",
+  "word errors",
+  "s decode",
+  "Speed",
+  "Lower error is better. Speed is measured against real time.",
+  "Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.",
+  "Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds."
 ]

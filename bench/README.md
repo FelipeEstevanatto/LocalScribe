@@ -1,5 +1,38 @@
 # Performance benchmarks
 
+## Model map comparison
+
+Run the app on port 5174. Set `BENCH_URL` to its origin and `BENCH_CHANNEL` to
+`msedge` for Edge. Set `BENCH_CPU` and `BENCH_GPU` to the actual device names
+before generating the report. Use the same machine, browser and power settings
+for all runs. Each model gets a fresh profile and downloads its own weights.
+The complete suite downloads roughly 14 GB.
+
+```sh
+bun bench/model-map.mjs prepare
+bun bench/model-map.mjs run
+bun bench/model-map.mjs report
+```
+
+The first command prepares 12 distinct [FLEURS](https://huggingface.co/datasets/google/fleurs)
+English validation recordings. The fixed rows come from the first 24 entries,
+keeping the first recording per sentence between 4 and 16 seconds. The suite
+uses the raw transcriptions, automatic language selection when supported,
+and a separate JFK warm-up before each model. It runs the clips sequentially
+through the Transcribe page. Use `bun bench/model-map.mjs run whistle` to retry
+one model. Check the raw reports in `temp/perf/results/warm-stt-*.json` for
+errors or backend changes before publishing.
+
+The report writes `src/asr-benchmarks.json` with clip IDs, word counts, durations,
+edit counts and timings. Word error rate is the sum of edit distances divided
+by the total reference word count. A missed clip counts as deletions. Speed is
+total audio seconds divided by total processing seconds. The app timer starts
+after model loading and includes segmentation, recognition and transcript
+assembly. Downloads, model initialization, file import and warm-up are excluded.
+The map shows the backend reported by the app. WebGPU engines may also use
+CPU stages. These short English recordings cannot establish performance for
+long audio, other languages or other devices.
+
 ## Speech-to-text accuracy
 
 Start the dev server and run a model on the bundled JFK sample or on a corpus

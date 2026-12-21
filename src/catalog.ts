@@ -53,6 +53,11 @@ export type ModelPipeline =
   | 'granite-speech'
   | 'cactus';
 
+/** Browser engines without a WebGPU execution path. */
+export const WASM_ONLY_PIPELINES = new Set<ModelPipeline>([
+  'moonshine', 'whisper', 'nemotron', 'omnilingual', 'cactus',
+]);
+
 const WHISPER_LANGUAGES = [
   'Afrikaans', 'Albanian', 'Amharic', 'Arabic', 'Armenian', 'Assamese', 'Azerbaijani',
   'Bashkir', 'Basque', 'Belarusian', 'Bengali', 'Bosnian', 'Breton', 'Bulgarian',

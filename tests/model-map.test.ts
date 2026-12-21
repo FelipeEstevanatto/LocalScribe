@@ -2,6 +2,41 @@ import { expect, test } from 'bun:test';
 import { getModel, resolveModelFiles, SUPPORTED_MODELS } from '../src/catalog';
 import { modelNeedsWebGpu } from '../src/capabilities';
 import { MODEL_CHART_DATASETS } from '../src/model-chart-data';
+import { compareMeasuredModels, measuredModels, suite } from '../src/asr-benchmarks';
+import snapshot from '../src/asr-benchmarks.json';
+
+test('browser results cover the same complete set of English clips for every recognizer', () => {
+  expect(measuredModels.map(row => row.id).sort()).toEqual(SUPPORTED_MODELS.map(model => model.id).sort());
+  expect(new Set(snapshot.clipIds).size).toBe(12);
+  expect(suite.seconds).toBeCloseTo(86.18, 5);
+  expect(suite.words).toBe(203);
+  for (const row of snapshot.rows) {
+    const model = SUPPORTED_MODELS.find(entry => entry.id === row.id)!;
+    expect(model.variants.some(v => v.id === row.variant)).toBe(true);
+    expect(row.errors).toHaveLength(suite.clips);
+    expect(row.ms).toHaveLength(suite.clips);
+    expect(row.ms.every(ms => Number.isFinite(ms) && ms > 0)).toBe(true);
+    expect(row.errors.every(errors => Number.isInteger(errors) && errors >= 0)).toBe(true);
+    expect(['wasm', 'webgpu']).toContain(row.backend);
+    const result = measuredModels.find(item => item.id === row.id)!;
+    expect(result.error).toBeCloseTo(100 * row.errors.reduce((a, b) => a + b) / 203, 6);
+    expect(result.speed).toBeCloseTo(86180 / row.ms.reduce((a, b) => a + b), 6);
+  }
+});
+
+test('device filters partition the browser results and sort numeric measurements both ways', () => {
+  for (const key of ['error', 'speed', 'size', 'params'] as const) {
+    const ascending = compareMeasuredModels(key, false, 'all').map(row => row[key]);
+    expect(ascending).toEqual([...ascending].sort((a, b) => a - b));
+    expect(compareMeasuredModels(key, true, 'all').map(row => row[key])).toEqual([...ascending].reverse());
+  }
+  for (const backend of ['webgpu', 'wasm']) {
+    const rows = compareMeasuredModels('error', false, backend);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(row => row.backend === backend)).toBe(true);
+    expect(rows).toEqual(compareMeasuredModels('error', false, 'all').filter(row => row.backend === backend));
+  }
+});
 
 test('every supported recognizer has exactly one scored row and a valid variant', () => {
   const rows = MODEL_CHART_DATASETS.find(data => data.id === 'asr')!.points;

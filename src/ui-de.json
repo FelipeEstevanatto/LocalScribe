@@ -1261,5 +1261,18 @@
   "Unklare Wörter",
   "Sprachverständlichkeit",
   "Frühere Rangliste",
-  "Browsertests · Englisch"
+  "Browsertests · Englisch",
+  "Browsertest",
+  "Referenzwerte",
+  "Schnellste zuerst",
+  "Langsamste zuerst",
+  "Testverfahren",
+  "englische Clips",
+  "Wörter",
+  "Wortfehler",
+  "s Dekodierzeit",
+  "Tempo",
+  "Weniger Fehler sind besser. Das Tempo ist relativ zur Echtzeit.",
+  "Dieselben englischen FLEURS-Aufnahmen in derselben Reihenfolge, wenn möglich mit automatischer Spracherkennung. Ein Aufwärmlauf, dann ein Durchlauf pro Clip. Download und Laden des Modells zählen nicht mit.",
+  "Die Wortfehlerrate erfasst Ersetzungen, Einfügungen und Auslassungen bezogen auf alle Referenzwörter. Großschreibung und Satzzeichen werden ignoriert. Bei 2× dauert eine Minute Audio 30 Sekunden."
 ]

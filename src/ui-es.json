@@ -1261,5 +1261,18 @@
   "Palabras poco claras",
   "Claridad del habla",
   "Resultados anteriores",
-  "Pruebas en el navegador · Inglés"
+  "Pruebas en el navegador · Inglés",
+  "Prueba en navegador",
+  "Resultados de referencia",
+  "Más rápidos",
+  "Más lentos",
+  "Cómo probamos",
+  "clips en inglés",
+  "palabras",
+  "errores de palabras",
+  "s de procesamiento",
+  "Velocidad",
+  "Menos errores es mejor. La velocidad se mide respecto al tiempo real.",
+  "Las mismas grabaciones en inglés de FLEURS en el mismo orden, con detección automática de idioma cuando está disponible. Un calentamiento y una pasada por clip. Se excluyen descargas y carga del modelo.",
+  "La tasa de error cuenta sustituciones, inserciones y eliminaciones respecto al total de palabras de referencia. Se ignoran las mayúsculas y la puntuación. A 2×, un minuto de audio tarda 30 segundos."
 ]
