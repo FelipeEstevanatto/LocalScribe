@@ -1274,5 +1274,9 @@
   "Vitesse",
   "Moins d’erreurs, c’est mieux. La vitesse est relative au temps réel.",
   "Mêmes enregistrements anglais de FLEURS dans le même ordre, avec détection automatique de la langue si possible. Un échauffement, puis un passage par extrait. Téléchargement et chargement du modèle exclus.",
-  "Le taux d’erreur compte les substitutions, insertions et suppressions sur l’ensemble des mots de référence. Casse et ponctuation ignorées. À 2×, une minute d’audio prend 30 secondes."
+  "Le taux d’erreur compte les substitutions, insertions et suppressions sur l’ensemble des mots de référence. Casse et ponctuation ignorées. À 2×, une minute d’audio prend 30 secondes.",
+  "Langue du test",
+  "Portugais du Brésil",
+  "extraits",
+  "Mêmes extraits FLEURS en portugais du Brésil dans le même ordre. PT indique le portugais sélectionné et Auto la détection automatique. Un échauffement puis une mesure par extrait. Téléchargement et chargement exclus."
 ]

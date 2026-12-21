@@ -14,7 +14,40 @@ bun bench/model-map.mjs run
 bun bench/model-map.mjs report
 ```
 
-The first command prepares 12 distinct [FLEURS](https://huggingface.co/datasets/google/fleurs)
+For Brazilian Portuguese, use the same environment and run the following.
+
+```sh
+bun bench/model-map.mjs prepare --pt-br
+bun bench/model-map.mjs run --pt-br
+bun bench/model-map.mjs report --pt-br
+```
+
+This selects the 15 Portuguese-capable models and 12 fixed FLEURS `pt_br`
+validation recordings (140.76 seconds, 267 words). The runner selects
+Portuguese wherever Transcribe exposes it. Other models use automatic
+recognition. The report checks each clip's language setting and writes
+`src/asr-benchmarks-pt-br.json` from `pt-br-warm-stt-*-quality.json`.
+Both suites use a separate JFK warm-up. Compare models within a language.
+The two sets have different speakers, sentences and durations. One edit
+moves Portuguese WER by 0.37 percentage points.
+
+### Interpreting the results
+
+Omnilingual 300M FP32 originally produced 132 word edits in 203 English
+words (65.02% WER). The quietest inputs accounted for many errors. Matching
+[Meta's waveform normalization](https://github.com/facebookresearch/omnilingual-asr/blob/main/src/omnilingual_asr/datasets/utils/audio.py#L21-L23)
+before ONNX inference reduced this to 19 edits (9.36%) with the same model,
+backend and recordings. Nine clips improved and three were unchanged.
+The earlier three-clip INT8 trial predates this fix.
+
+In automatic mode Whisper Tiny and Base sometimes produced English text
+for Portuguese speech. Selecting Portuguese reduced their WER from 143.07%
+and 99.25% to 26.59% and 13.86%, respectively. Insertions can push WER
+above 100%. Only the explicit Portuguese runs enter the comparison.
+
+### English benchmark
+
+The first English command prepares 12 distinct [FLEURS](https://huggingface.co/datasets/google/fleurs)
 English validation recordings. The fixed rows come from the first 24 entries,
 keeping the first recording per sentence between 4 and 16 seconds. The suite
 uses the raw transcriptions, automatic language selection when supported,

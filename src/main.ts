@@ -6439,11 +6439,12 @@ function renderPerformanceChart(): void {
         els.ttsModel.value = id;
         els.ttsModel.dispatchEvent(new Event('change'));
       },
-      onSelectModel: (modelId, variant) => {
+      onSelectModel: (modelId, variant, language) => {
         if (state.busy !== 'idle') return;
         const model = getModel(modelId as ModelId);
         state.modelId = model.id;
         state.variantId = variant ?? model.defaultVariant;
+        if (language !== undefined) state.language = language;
         renderModelPicker();
         handleModelSettingsChange();
         revealModelSection('model-inspector');

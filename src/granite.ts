@@ -6,6 +6,8 @@
  * runtime cache are managed by Transformers.js itself (`transformers-cache`).
  */
 
+import { alignGraniteAudio } from './granite-audio';
+
 // Transformers.js pins its own onnxruntime-web build. Import that exact
 // runtime's WASM assets so the model executes with a matching ABI and no CDN.
 import ortFactoryUrl from '../node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url';
@@ -174,7 +176,7 @@ export class GraniteEngine {
       [{ role: 'user', content: PROMPT }],
       { add_generation_prompt: true, tokenize: false },
     );
-    const inputs = await processor(text, samples);
+    const inputs = await processor(text, alignGraniteAudio(samples));
     const inputIds = inputs.input_ids as { dims?: number[] } | undefined;
     const promptLength = Number(inputIds?.dims?.at(-1) ?? 0);
 

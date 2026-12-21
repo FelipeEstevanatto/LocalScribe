@@ -1157,7 +1157,7 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     languages: '1,600+ languages',
     languagesDetail: ['1,600+ languages (see the model card)'],
     languageCount: 1600,
-    wer: '29.13% mean WER on three English clips (LocalScribe, INT8 only)',
+    wer: '9.36% English WER, 16.48% Brazilian Portuguese WER (LocalScribe, FP32, 12 FLEURS clips each)',
     release: '2025-11-10',
     license: 'Apache 2.0',
     licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',

@@ -1274,5 +1274,9 @@
   "Velocidad",
   "Menos errores es mejor. La velocidad se mide respecto al tiempo real.",
   "Las mismas grabaciones en inglés de FLEURS en el mismo orden, con detección automática de idioma cuando está disponible. Un calentamiento y una pasada por clip. Se excluyen descargas y carga del modelo.",
-  "La tasa de error cuenta sustituciones, inserciones y eliminaciones respecto al total de palabras de referencia. Se ignoran las mayúsculas y la puntuación. A 2×, un minuto de audio tarda 30 segundos."
+  "La tasa de error cuenta sustituciones, inserciones y eliminaciones respecto al total de palabras de referencia. Se ignoran las mayúsculas y la puntuación. A 2×, un minuto de audio tarda 30 segundos.",
+  "Idioma de la prueba",
+  "Portugués de Brasil",
+  "clips",
+  "Mismos clips de FLEURS en portugués de Brasil y en el mismo orden. PT indica portugués seleccionado y Auto, detección automática. Un calentamiento y una medición por clip. Sin descargas ni carga del modelo."
 ]

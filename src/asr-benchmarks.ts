@@ -1,26 +1,19 @@
-import snapshot from './asr-benchmarks.json';
+import english from './asr-benchmarks.json';
+import portuguese from './asr-benchmarks-pt-br.json';
 import { findModel, getVariant } from './catalog';
 import { MODEL_CHART_DATASETS } from './model-chart-data';
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const points = MODEL_CHART_DATASETS.find(dataset => dataset.id === 'asr')!.points;
-export const suite = {
-  clips: snapshot.clipIds.length,
-  words: sum(snapshot.words),
-  seconds: sum(snapshot.seconds),
-  browser: snapshot.browser,
-  cpu: snapshot.cpu,
-  gpu: snapshot.gpu,
-};
-
-// Sum first: a one-word mistake counts equally on a short and a long clip.
-// Similarly, throughput is audio duration / decode time across the entire set.
 const formats: Record<string, string> = {
   'fp32-decoder': 'FP32 decoder', w4a8: 'W4A8', compact: 'INT8', exact2x2: '2-bit + INT8',
   cq4: '4-bit', default: '',
 };
 
-export const measuredModels = snapshot.rows.map(run => {
+type Run = typeof english.rows[number] & { language?: string };
+
+// Aggregate the full set before calculating WER and throughput.
+function measure(run: Run, words: number, audioSeconds: number) {
   const model = findModel(run.id)!;
   const point = points.find(entry => entry.catalogModelId === run.id)!;
   const errors = sum(run.errors);
@@ -32,17 +25,30 @@ export const measuredModels = snapshot.rows.map(run => {
     format: formats[run.variant] ?? run.variant.toUpperCase(),
     errors,
     seconds,
-    error: 100 * errors / suite.words,
-    speed: suite.seconds / seconds,
+    error: 100 * errors / words,
+    speed: audioSeconds / seconds,
     size: getVariant(model, run.variant).approxBytes,
     params: point.paramsB,
   };
-});
+}
+
+function summarize(snapshot: typeof english) {
+  const words = sum(snapshot.words);
+  const seconds = sum(snapshot.seconds);
+  return {
+    clips: snapshot.clipIds.length, words, seconds,
+    browser: snapshot.browser, cpu: snapshot.cpu, gpu: snapshot.gpu,
+    models: snapshot.rows.map(run => measure(run, words, seconds)),
+  };
+}
+
+export const benchmarks = { en: summarize(english), 'pt-BR': summarize(portuguese) };
+export type BenchmarkLanguage = keyof typeof benchmarks;
 
 export type Measure = 'error' | 'speed' | 'size' | 'params';
 
-export function compareMeasuredModels(order: Measure, descending: boolean, backend: string) {
-  return measuredModels
+export function compareMeasuredModels(language: BenchmarkLanguage, order: Measure, descending: boolean, backend: string) {
+  return benchmarks[language].models
     .filter(row => backend === 'all' || row.backend === backend)
     .sort((a, b) => (descending ? b[order] - a[order] : a[order] - b[order])
       || a.errors - b.errors || a.seconds - b.seconds);

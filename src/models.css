@@ -203,6 +203,9 @@ body:not([data-view="models"]) #model-nav,
 }
 
 .map-benchmark { margin-top: 20px; }
+.map-benchmark .map-caption, .bench-corpus { flex-wrap: wrap; }
+.bench-corpus { display: flex; align-items: center; gap: 8px 14px; }
+.bench-corpus .select { width: auto; max-width: 100%; font-size: 14px; padding-block: 6px; }
 .bench-devices { display: flex; gap: 4px; font-size: 12px; color: #a8aabb; }
 .bench-devices button { padding: 6px 12px; border-radius: 6px; }
 .bench-devices button:hover { color: white; }

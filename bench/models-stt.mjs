@@ -32,6 +32,7 @@ const cpu = Number(opt('cpu', '1'));
 const GPU_ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
 const fixture = (length) => resolve(`temp/perf/fixtures/speech-${length}.wav`);
 const warmup = argv.includes('--warmup');
+const portuguese = argv.includes('--pt-br');
 const corpusPath = opt('corpus', '');
 const metrics = { wer: wordErrorRate, cer: characterErrorRate };
 const corpus = corpusPath === 'jfk'
@@ -175,17 +176,20 @@ for (const device of devices) {
       return sample;
     };
     if (corpus) {
+      const language = portuguese && await page.locator('#language-select option[value="Portuguese"]').count()
+        ? 'Portuguese' : undefined;
+      if (language) await page.selectOption('#language-select', language, { force: true });
       if (warmup) {
         const sample = await record('warmup', 'jfk', {
           file: resolve('public/samples/jfk.wav'), reference: SAMPLE_TRANSCRIPT, metric: 'wer',
         });
         if (sample.error) throw new Error(sample.error);
       }
-      for (const clip of corpus) {
-        if (clip.language !== undefined) {
-          await page.selectOption('#language-select', clip.language, { force: true });
-        } else if (await page.locator('#language-select option').count()) {
-          await page.selectOption('#language-select', '', { force: true });
+      for (const item of corpus) {
+        const clip = language ? { ...item, language } : item;
+        if ((clip.language !== undefined || await page.locator('#language-select option').count()) &&
+            await page.inputValue('#language-select') !== (clip.language ?? '')) {
+          await page.selectOption('#language-select', clip.language ?? '', { force: true });
         }
         for (let run = 0; run < runs; run += 1) await record('quality', clip.file, clip);
       }
@@ -208,6 +212,6 @@ for (const device of devices) {
 }
 
 mkdirSync('temp/perf/results', { recursive: true });
-const name = `temp/perf/results/${warmup ? 'warm-' : ''}stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
+const name = `temp/perf/results/${portuguese ? 'pt-br-' : ''}${warmup ? 'warm-' : ''}stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
 writeFileSync(name, JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
 console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));

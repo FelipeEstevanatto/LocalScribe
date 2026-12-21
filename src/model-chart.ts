@@ -1,4 +1,4 @@
-import { compareMeasuredModels, measuredModels, suite, type Measure } from './asr-benchmarks';
+import { compareMeasuredModels, benchmarks, type BenchmarkLanguage, type Measure } from './asr-benchmarks';
 import { browserTrials } from './browser-trials';
 import { separationTrials } from './separation-trials';
 import { MUSIC_MODEL_VARIANTS, type SpectralModel } from './music-model';
@@ -13,7 +13,7 @@ interface ModelChartOptions {
   onOpenOcr(): void;
   onSeparate(mode: string, engine?: 'demucs' | SpectralModel): void;
   onTrial(id: string): void;
-  onSelectModel(id: string, variant?: string): void;
+  onSelectModel(id: string, variant?: string, language?: string): void;
   onSelectVoice(id: string): void;
 }
 
@@ -70,6 +70,7 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
 }
 
 let benchmark = true;
+let benchmarkLanguage: BenchmarkLanguage = 'en';
 let hardware = 'all';
 let datasetId = 'asr';
 function separationMap(): string {
@@ -247,13 +248,21 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
 
     function benchmarkTable() {
-      const rows = compareMeasuredModels(order, descending, hardware);
+      const suite = benchmarks[benchmarkLanguage];
+      const measuredModels = suite.models;
+      const rows = compareMeasuredModels(benchmarkLanguage, order, descending, hardware);
       const maxError = Math.max(...measuredModels.map(row => row.error), 1);
       const maxSpeed = Math.max(...measuredModels.map(row => row.speed));
       const helpOpen = content.querySelector('.bench-method[open]') ? ' open' : '';
       return `<section class="map-group map-benchmark" data-source="benchmark">
         <div class="map-caption">
-          <h3>${suite.clips} <span>English clips</span> · ${suite.seconds.toFixed(2)} s · ${suite.words} <span>words</span></h3>
+          <div class="bench-corpus">
+            <select class="select" aria-label="Benchmark language" data-benchmark-language>
+              <option value="en">English</option>
+              <option value="pt-BR">Brazilian Portuguese</option>
+            </select>
+            <h3>${suite.clips} <span>clips</span> · ${suite.seconds.toFixed(2)} s · ${suite.words} <span>words</span></h3>
+          </div>
           <div class="bench-devices" role="group" aria-label="Compute">
             ${['all', 'wasm', 'webgpu'].map(device => `<button type="button" data-backend="${device}" aria-pressed="${hardware === device}">${device === 'all' ? 'All' : device === 'wasm' ? 'CPU' : 'WebGPU'}</button>`).join('')}
           </div>
@@ -261,7 +270,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         <p class="map-guide">Lower error is better. Speed is measured against real time.</p>
         <details class="bench-method"${helpOpen}><summary>How we tested</summary>
           <p>${suite.browser} · ${suite.cpu} · ${suite.gpu}</p>
-          <p>Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.</p>
+          <p>${benchmarkLanguage === 'pt-BR' ? 'Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded.' : 'Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.'}</p>
           <p>Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.</p>
           <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>
         </details>
@@ -269,7 +278,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         ${rows.map(run => `<details class="map-row" data-point="${run.point.id}"${expanded.has(run.point.id) ? ' open' : ''}>
           <summary>
             <span class="map-name"><span>${run.name}${run.id === current ? ' <small>Selected</small>' : ''}
-              <span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}</span>
+              <span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}${benchmarkLanguage === 'pt-BR' ? run.language ? ' · PT' : ' · Auto' : ''}</span>
             </span></span>
             ${metric(run.error.toFixed(2) + '%', run.error / maxError, run.errors + ' / ' + suite.words)}
             ${metric(run.speed.toFixed(2) + '×', run.speed / maxSpeed, run.seconds.toFixed(2) + ' s')}
@@ -281,7 +290,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
               <p><strong>${run.errors} <span>word errors</span></strong> · ${run.seconds.toFixed(2)} <span>s decode</span></p>
               <p>${formatBytes(run.size)} · ${parameters(run.point)} parameters · ${run.point.license ?? ''}</p>
             </div>
-            <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${run.variant}"><span>Select model</span> →</button>
+            <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${run.variant}" data-language="${run.language ?? ''}"><span>Select model</span> →</button>
           </div>
         </details>`).join('')}
       </section>`;
@@ -318,6 +327,15 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       group('publisher', 'Publisher results', 'Different test sets. Scores cannot be ranked together.') +
       group('clarity', 'Speech clarity', 'Share of words flagged as unclear by forced alignment. This is a different metric from word error rate.') +
       group('archive', 'Earlier leaderboard results', 'November evaluation. Compare within this group only.', data.sourceUrl, data.sourceLabel + ' · Nov 2026');
+    const language = content.querySelector<HTMLSelectElement>('[data-benchmark-language]');
+    if (language) {
+      language.value = benchmarkLanguage;
+      language.onchange = () => {
+        benchmarkLanguage = language.value === 'pt-BR' ? 'pt-BR' : 'en';
+        draw();
+        content.querySelector<HTMLSelectElement>('[data-benchmark-language]')?.focus({ preventScroll: true });
+      };
+    }
     for (const button of content.querySelectorAll<HTMLButtonElement>('.bench-devices button')) {
       button.onclick = () => {
         hardware = button.dataset.backend!;
@@ -345,7 +363,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-use]')) {
       button.onclick = () => {
         const id = button.dataset.use!;
-        if (speech) options.onSelectModel(id, button.dataset.variant ?? points.find(point => point.catalogModelId === id)?.variant);
+        if (speech) options.onSelectModel(id, button.dataset.variant ?? points.find(point => point.catalogModelId === id)?.variant, button.dataset.language);
         else options.onSelectVoice(id);
       };
     }

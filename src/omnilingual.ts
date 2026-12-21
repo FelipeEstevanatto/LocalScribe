@@ -1,10 +1,27 @@
 /**
  * Omnilingual ASR CTC tokenizer and greedy decoder.
  *
- * The OpenVoiceOS ONNX export takes raw 16 kHz samples and returns
+ * The OpenVoiceOS ONNX export takes normalized 16 kHz samples and returns
  * [1, frames, 10288] logits. Token 0 is the CTC blank; the vocabulary is a
  * character-level table in tokens.txt (`symbol id` per line).
  */
+
+/** Match Meta's apply_audio_normalization (layer_norm over the whole utterance). */
+export function normalizeOmnilingualAudio(samples: Float32Array): Float32Array {
+  const waveform = new Float32Array(samples.length);
+  if (!samples.length) return waveform;
+  let mean = 0;
+  for (let i = 0; i < samples.length; i++) mean += samples[i];
+  mean /= samples.length;
+  let variance = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const centered = samples[i] - mean;
+    variance += centered * centered;
+  }
+  const scale = 1 / Math.sqrt(variance / samples.length + 1e-5);
+  for (let i = 0; i < samples.length; i++) waveform[i] = (samples[i] - mean) * scale;
+  return waveform;
+}
 
 export interface OmnilingualTokens {
   byId: Map<number, string>;

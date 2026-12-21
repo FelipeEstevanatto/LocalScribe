@@ -15,6 +15,7 @@ import { CactusModel, WHISTLE_LANGUAGES } from './cactus';
 import { TransformersAsrEngine, type SpeechProgressEvent, type WordTiming } from './transformers-asr';
 import {
   decodeOmnilingualLogits,
+  normalizeOmnilingualAudio,
   parseOmnilingualTokens,
   type OmnilingualTokens,
 } from './omnilingual';
@@ -2739,7 +2740,7 @@ export class AsrEngine {
     if (options.signal?.aborted) throw abortError();
     await yieldToUi();
 
-    const input = new ort.Tensor('float32', samples, [1, samples.length]);
+    const input = new ort.Tensor('float32', normalizeOmnilingualAudio(samples), [1, samples.length]);
     options.onProgress?.({ framesDone: 1, framesTotal: 4 });
 
     try {

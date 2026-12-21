@@ -1274,5 +1274,9 @@
   "Speed",
   "Lower error is better. Speed is measured against real time.",
   "Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.",
-  "Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds."
+  "Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.",
+  "Benchmark language",
+  "Brazilian Portuguese",
+  "clips",
+  "Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded."
 ]

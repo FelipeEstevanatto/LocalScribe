@@ -32,9 +32,19 @@ try {
   expect(speeds).toEqual([...speeds].sort((a, b) => b - a));
   await measured.locator('[data-sort="speed"]').click();
   expect(await numbers(3)).toEqual([...speeds].reverse());
+  const language = measured.locator('[data-benchmark-language]');
+  await language.selectOption('pt-BR');
+  expect(await measured.locator('.map-row').count()).toBe(15);
+  expect(await measured.locator('.bench-corpus').innerText()).toContain('267');
+  expect(await measured.locator('[data-use="whistle"]').count()).toBe(0);
+  expect(await measured.locator('[data-use="whisper-tiny-timestamped"]').getAttribute('data-language')).toBe('Portuguese');
+  const portugueseSpeeds = await numbers(3);
+  expect(portugueseSpeeds).toEqual([...portugueseSpeeds].sort((a, b) => a - b));
   await measured.locator('[data-backend="wasm"]').click();
   expect(await measured.locator('.bench-engine').count()).toBeGreaterThan(0);
   expect((await measured.locator('.bench-engine').allTextContents()).every(text => text.startsWith('CPU'))).toBe(true);
+  await language.selectOption('en');
+  expect(await measured.locator('[data-backend="wasm"]').getAttribute('aria-pressed')).toBe('true');
   await measured.locator('[data-backend="webgpu"]').click();
   expect(await measured.locator('.bench-engine').count()).toBeGreaterThan(0);
   expect((await measured.locator('.bench-engine').allTextContents()).every(text => text.startsWith('WebGPU'))).toBe(true);
@@ -149,6 +159,7 @@ try {
   await panel('att-extra');
   await page.waitForSelector('.map-row');
   await page.selectOption('[data-scope]', 'benchmark');
+  await language.selectOption('pt-BR');
   await page.locator('[data-sort="speed"]').first().click();
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   await page.click('[data-dataset="music"]');
