@@ -1,17 +1,36 @@
 # Browser model trials, December 2026
 
-## Cohere Transcribe 2.0 Nano
+## Model map review, December 21
+
+The map uses the December 18 [Open ASR](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) and [Open TTS](https://huggingface.co/spaces/hf-audio/open_tts_leaderboard) English tables. Entries only present in the November snapshot stay separate. TTS uses the six default English test suites, with the F2 row for tiny-voca. Leaderboard throughput is measured on the benchmark hardware.
+
+| Candidate | Evidence | Decision |
+| --- | --- | --- |
+| [Cohere Transcribe 2.0](https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/tree/03597dd031704c6ca168d70cfe7026176dd952b5) | Apache 2.0. The original 2B model scored 4.97% WER against Nano's 5.77% on nine sets. [Cohere's seven public sets](https://cohere.com/blog/transcribe-2) give 4.39% and 5.22%. | Added the 1.62 GB Q4F16 export for WebGPU with shader-f16. It uses segment timestamps, like Nano. |
+| [Fish Realtime1-Mini](https://fish.audio/realtime1-mini/) | 84.9 on the speech-to-speech index. Community license, 35B total parameters. | Keep under voice agents. It targets full-duplex conversation on server hardware. |
+| [Fluid Speech Pico](https://fluidvoice.com/labs) | Listed in the Mac app. No public browser weights or license found in the [publisher catalog](https://huggingface.co/FluidVoice-Labs). | Revisit when a redistributable export is available. |
+| [MOSS](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize) | Apache 2.0, 6.91% Open ASR WER. The [INT4 trial](model-radar-2026-11.md) matched existing speaker labels on six turns and transcribed silence. | Hold until silence handling and speaker accuracy improve. |
+| [Oruk Fourier 2B](https://huggingface.co/oruk/oruk-fourier-2b) | 5.52% Open ASR WER. The separate noisy CPU trial yielded 41.2% on four clips. | CC BY-NC. Both the 2.19 GB browser model and 2.41 GB INT8 package exceed the picker limit. |
+
+The four Whisper rows use [OpenAI Table 9](https://cdn.openai.com/papers/whisper.pdf#page=22), LibriSpeech test-clean with beam search. The JFK sample alone produced zero normalized errors on all four. [Kale](https://huggingface.co/KaleComputer/kale-tts-1-tiny) reports an unclear-word rate based on forced alignment. Its approximate 7.22% comes from 5.82% plus 1.4 percentage points. Keep this outside TTS error rankings.
+
+The three-clip English trials use the bundled JFK clip and FLEURS en_us rows 0 and 2. Average the three normalized WERs equally. Whistle CQ4 averaged 9.84% and Omnilingual INT8 averaged 29.13% on CPU. Both Cohere models averaged 3.17% on WebGPU. Decode time totaled 15.0 seconds for full and 9.5 seconds for Nano. Results on these short clips are sensitive to a single error.
+
+The 24-clip run used the same files, reference strings and automatic language detection as the Nano test below. All 24 full-model runs returned transcripts on NVIDIA Ampere WebGPU. The Q4F16 run loaded pinned weights locally, so its loading time is excluded. A separate three-clip run tested the normal download path.
+
+## Cohere Transcribe 2.0 and Nano
 
 **Keep Nano as an option for multilingual dictation.** Nano produced slightly fewer errors in the Transcribe page trial. Parakeet Ultra finished much faster. This small sample cannot establish which model wins across all languages.
 
-The [original model](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) supports 14 languages. LocalScribe uses the [pinned Q4 ONNX conversion](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797), about 546 MB. The [browser decoder](../src/cohere-nano.ts) supports automatic or manual language selection and verbatim or clean output. It returns segment timestamps. The model's separate word alignment outputs are unused.
+The [original model](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) supports 14 languages. LocalScribe uses the [pinned Q4 ONNX conversion](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797), about 546 MB. The [browser decoder](../src/cohere-asr.ts) supports automatic or manual language selection and verbatim or clean output. It returns segment timestamps. The model's separate word alignment outputs are unused.
 
 ### Transcribe page comparison
 
-I ran [the app benchmark](../bench/models-stt.mjs) in headless Edge with WebGPU on the same NVIDIA Ampere device. Each model transcribed the same 24 clean FLEURS clips once with automatic language detection. All 48 runs returned transcripts on the requested backend. The two language columns show the mean word error rate per clip.
+I ran [the app benchmark](../bench/models-stt.mjs) in headless Edge with WebGPU on the same NVIDIA Ampere device. Each model transcribed the same 24 clean FLEURS clips once with automatic language detection. All 72 runs returned transcripts on the requested backend. The two language columns show the mean word error rate per clip.
 
 | Model | English | Brazilian Portuguese | Decode time for 226.94 s of audio | Initial model load |
 | --- | ---: | ---: | ---: | ---: |
+| Cohere 2 Q4F16 | 2.07% | 2.77% | 122.7 s | Local files |
 | Cohere Nano Q4 | 3.20% | 4.21% | 65.9 s | 67.9 s |
 | Parakeet Ultra W4A8 | 4.03% | 4.97% | 3.9 s | 49.9 s |
 

@@ -2,10 +2,10 @@ import { CohereAsrFeatureExtractor, CohereAsrTokenizer } from '@huggingface/tran
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import type { TranscribeOptions, TranscriptionResult } from './model';
 import type { OrtModule } from './ort-runtime';
-import { NANO_LANGUAGES } from './catalog';
+import { COHERE_LANGUAGES } from './catalog';
 
-/** Text-only inference for the pinned Nano Q4 export. The alignment heads are unused. */
-export class CohereNano {
+/** Cohere 2 Q4 and Q4F16 share the same prompt and tokenizer. Alignment heads are unused. */
+export class CohereAsr {
   private readonly processor: CohereAsrFeatureExtractor;
   private readonly tokenizer: CohereAsrTokenizer;
   private readonly prompt: number[];
@@ -18,9 +18,9 @@ export class CohereNano {
   ) {
     this.processor = new CohereAsrFeatureExtractor(JSON.parse(features));
     this.tokenizer = new CohereAsrTokenizer(JSON.parse(tokenizer), JSON.parse(config));
-    const code = NANO_LANGUAGES[language] ?? 'unklang';
+    const code = COHERE_LANGUAGES[language] ?? 'unklang';
     const token = this.tokenizer.encode('<|' + code + '|>', { add_special_tokens: false }).at(-1);
-    if (token == null) throw new Error('Missing Nano language token.');
+    if (token == null) throw new Error('Missing Cohere language token.');
     // Leading space, start of context, start of transcript, punctuation, style, language.
     this.prompt = [13764, 7, 4, 5, clean ? 222 : 221, token];
   }
@@ -53,8 +53,11 @@ export class CohereNano {
     const feeds: Record<string, Tensor> = { encoder_hidden_states: last_hidden_state };
     const caches = this.decoder.inputMetadata.filter(input => input.name.startsWith('past_key_values.'));
     for (const cache of caches) {
-      if (!cache.isTensor) throw new Error('Invalid Nano cache metadata.');
-      feeds[cache.name] = new Tensor('float32', new Float32Array(0), cache.shape.map(n => typeof n === 'number' ? n : 0));
+      if (!cache.isTensor) throw new Error('Invalid Cohere cache metadata.');
+      const shape = cache.shape.map(n => typeof n === 'number' ? n : 0);
+      feeds[cache.name] = cache.type === 'float16'
+        ? new Tensor('float16', new Uint16Array(0), shape)
+        : new Tensor('float32', new Float32Array(0), shape);
     }
     let ids = this.prompt;
     const out: number[] = [];
@@ -64,12 +67,22 @@ export class CohereNano {
       options.signal?.throwIfAborted();
       feeds.input_ids = new Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]);
       const result = await this.decoder.run(feeds);
-      const logits = result.logits.data as Float32Array;
+      const logits = result.logits.data as Float32Array | Uint16Array;
       const vocab = result.logits.dims.at(-1)!;
       const start = logits.length - vocab;
       let token = 0;
-      for (let i = 1; i < vocab; i++) {
-        if (logits[start + i] > logits[start + token]) token = i;
+      if (logits instanceof Uint16Array) {
+        // Binary16 magnitudes sort as integers, with reversed order for negative values.
+        let best = -Infinity;
+        for (let i = 0; i < vocab; i++) {
+          const bits = logits[start + i];
+          const value = bits & 0x8000 ? -(bits & 0x7fff) : bits;
+          if (value > best) { best = value; token = i; }
+        }
+      } else {
+        for (let i = 1; i < vocab; i++) {
+          if (logits[start + i] > logits[start + token]) token = i;
+        }
       }
       if (token === 3) break;
       out.push(token);

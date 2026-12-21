@@ -662,14 +662,15 @@
             Transcription models
           </summary>
           <div class="overflow-x-auto border-t border-white/10">
-            <table class="w-full min-w-[620px] border-collapse text-left text-[11px]">
+            <table class="model-reference w-full min-w-[620px] border-collapse text-left text-[11px]">
+              <caption class="px-3 py-2 text-left text-slate-400">Different test sets. Scores cannot be ranked together.</caption>
               <thead class="bg-white/5 text-[9px] uppercase tracking-[0.14em] text-slate-400">
                 <tr>
-                  <th class="px-3 py-2 font-semibold">Model</th>
-                  <th class="px-3 py-2 font-semibold">Languages (exact)</th>
-                  <th class="px-3 py-2 font-semibold">Size</th>
-                  <th class="px-3 py-2 font-semibold">Error rate</th>
-                  <th class="px-3 py-2 font-semibold">Released</th>
+                  <th class="px-3 py-2 font-semibold" scope="col"><button type="button" data-reference-sort="name">Model</button></th>
+                  <th class="px-3 py-2 font-semibold" scope="col"><button type="button" data-reference-sort="languages">Languages (exact)</button></th>
+                  <th class="px-3 py-2 font-semibold" scope="col"><button type="button" data-reference-sort="size">Size</button></th>
+                  <th class="px-3 py-2 font-semibold" scope="col"><button type="button" data-reference-sort="error">Error rate</button></th>
+                  <th class="px-3 py-2 font-semibold" scope="col"><button type="button" data-reference-sort="release">Released</button></th>
                 </tr>
               </thead>
               <tbody id="model-comparison" class="divide-y divide-white/5 text-slate-300"></tbody>

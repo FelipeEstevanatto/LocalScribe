@@ -1252,5 +1252,14 @@
   "Buscar herramientas y modelos",
   "Requiere WebGPU con shader-f16.",
   "No se encontraron modelos",
-  "Modelo listo"
+  "Modelo listo",
+  "Mayor error",
+  "Mayor descarga",
+  "Más parámetros",
+  "ascendente",
+  "descendente",
+  "Palabras poco claras",
+  "Claridad del habla",
+  "Resultados anteriores",
+  "Pruebas en el navegador · Inglés"
 ]

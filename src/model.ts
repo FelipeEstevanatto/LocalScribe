@@ -1948,6 +1948,7 @@ interface CreateSessionArgs {
   graph: ArrayBuffer | Uint8Array;
   data?: ModelData;
   dataName?: string;
+  secondShard?: { path: string; data: ModelData };
   label: string;
   preferWebGPU: boolean;
   webgpuOnly?: boolean;
@@ -1961,6 +1962,7 @@ async function createSession({
   graph,
   data,
   dataName,
+  secondShard,
   label,
   preferWebGPU,
   webgpuOnly,
@@ -1982,6 +1984,8 @@ async function createSession({
       externalData.push({ path, data });
     }
   }
+
+  if (secondShard) externalData.push(secondShard);
 
   const baseOptions: Record<string, unknown> = {
     executionProviders: webgpuOnly ? ['webgpu'] : preferWebGPU ? ['webgpu', 'wasm'] : ['wasm'],
@@ -2229,7 +2233,7 @@ export class AsrEngine {
   private decoder: OrtSession | null = null;
   private embedding: OrtSession | null = null;
   private nemotron: import('./nemotron').Nemotron | null = null;
-  private nano: import('./cohere-nano').CohereNano | null = null;
+  private cohere: import('./cohere-asr').CohereAsr | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
   private joint: OrtSession | null = null;
@@ -2291,7 +2295,7 @@ export class AsrEngine {
 
     if (this.model.pipeline === 'cactus') return Boolean(this.cactus);
     if (this.model.pipeline === 'nemotron') return Boolean(this.nemotron);
-    if (this.model.pipeline === 'cohere-nano') return Boolean(this.nano);
+    if (this.model.pipeline === 'cohere-asr') return Boolean(this.cohere);
     if (this.model.pipeline === 'qwen3-asr-webgpu') return Boolean(this.qwenWebGpu);
 
     if (!this.ort) return false;
@@ -2416,7 +2420,7 @@ export class AsrEngine {
     }
 
     if (this.nemotron) return this.nemotron.transcribe(samples, options);
-    if (this.nano) return this.nano.transcribe(samples, options);
+    if (this.cohere) return this.cohere.transcribe(samples, options);
     if (this.qwenWebGpu) return this.qwenWebGpu.transcribe(samples, options);
 
     if (this.model.pipeline === 'fluid-mini-tdt') {
@@ -3615,12 +3619,12 @@ export class AsrEngine {
         return;
       }
 
-      if (this.model.pipeline === 'qwen3-asr-webgpu') {
+      if (this.model.requiresWebGPU === 'shader-f16') {
         const gpu = this.useWebGPU ? await detectWebGPU() : null;
         if (!gpu?.supported || !gpu.shaderF16) {
-          throw new AppError('Qwen3-ASR 1.7B Preview requires WebGPU with shader-f16 support.', {
+          throw new AppError(this.model.name + ' requires WebGPU with shader-f16 support.', {
             code: 'WEBGPU_REQUIRED',
-            hint: 'Choose Qwen3-ASR 0.6B on this device.',
+            hint: this.model.pipeline === 'cohere-asr' ? 'Choose Cohere Transcribe 2.0 Nano on this device.' : 'Choose Qwen3-ASR 0.6B on this device.',
           });
         }
       }
@@ -3754,7 +3758,7 @@ export class AsrEngine {
         return;
       }
 
-      if (this.model.pipeline === 'qwen3-asr-webgpu' || this.model.pipeline === 'cohere-nano' || this.model.pipeline === 'nemotron') {
+      if (this.model.pipeline === 'qwen3-asr-webgpu' || this.model.pipeline === 'cohere-asr' || this.model.pipeline === 'nemotron') {
         await this.loadExternalAsrSessions(ort, blobs, specs, signal);
         this.emit({ phase: 'ready', message: 'Model ready.' });
         return;
@@ -4147,7 +4151,7 @@ export class AsrEngine {
     specs: ResolvedModelFile[],
     signal?: AbortSignal,
   ): Promise<void> {
-    const nano = this.model.pipeline === 'cohere-nano';
+    const cohere = this.model.pipeline === 'cohere-asr';
     const requireFile = (role: ModelFileRole): ModelData => {
       const data = blobs.get(role);
       if (data) return data;
@@ -4167,6 +4171,7 @@ export class AsrEngine {
     ) => {
       assertActive();
       const spec = specs.find((file) => file.role === dataRole);
+      const shard = graphRole === 'encoderGraph' && specs.find(file => file.role === 'encoderData2');
       this.emit({ phase: 'session', message: `Loading ${spec?.name ?? graphRole}…` });
       const { session, backend } = await createSession({
         ort,
@@ -4175,13 +4180,15 @@ export class AsrEngine {
         dataName: spec?.name.split('/').at(-1),
         label: this.model.name,
         preferWebGPU: this.useWebGPU,
-        webgpuOnly: this.model.pipeline === 'qwen3-asr-webgpu',
+        secondShard: shard ? { path: shard.name.split('/').at(-1)!, data: requireFile(shard.role) } : undefined,
+        webgpuOnly: Boolean(this.model.requiresWebGPU),
         preferredOutputLocation,
         onWarning: (message) => this.recordWarning(message),
       });
       if (graphRole === 'encoderGraph' || backend === 'wasm') this.backend = backend;
       blobs.delete(graphRole);
       blobs.delete(dataRole);
+      if (shard) blobs.delete(shard.role);
       return session;
     };
 
@@ -4196,15 +4203,15 @@ export class AsrEngine {
       return;
     }
 
-    if (nano) {
-      const { CohereNano } = await import('./cohere-nano');
+    if (cohere) {
+      const { CohereAsr } = await import('./cohere-asr');
       this.encoder = await open('encoderGraph', 'encoderData');
       this.decoder = await open('decoderGraph', 'decoderData');
       const features = await modelDataToText(requireFile('preprocessor'));
       const tokenizer = await modelDataToText(requireFile('tokenizer'));
       const config = await modelDataToText(requireFile('tokenizerConfig'));
       assertActive();
-      this.nano = new CohereNano(ort, this.encoder, this.decoder, features, tokenizer, config, this.language, this.clean);
+      this.cohere = new CohereAsr(ort, this.encoder, this.decoder, features, tokenizer, config, this.language, this.clean);
       return;
     }
 
@@ -4606,7 +4613,7 @@ export class AsrEngine {
     this.decoder = null;
     this.embedding = null;
     this.nemotron = null;
-    this.nano = null;
+    this.cohere = null;
     this.qwenWebGpu = null;
     this.frontend = null;
     this.joint = null;

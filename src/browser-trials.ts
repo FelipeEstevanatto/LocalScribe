@@ -2,12 +2,24 @@
 export function browserTrials() {
   return `
     <section class="map-group">
+      <div class="map-caption"><h3>Transcription · WebGPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/datasets/google/fleurs">FLEURS ↗</a></div>
+      <p class="map-guide">12 English and 12 Brazilian Portuguese clips in Edge. Mean word error per language and total decode time for 227 seconds of speech.</p>
+      <div class="trial-grid trial-languages">
+        <b>Model</b><b>EN</b><b>PT-BR</b><b>Decode</b>
+        <button data-trial="cohere-transcribe-2">Cohere 2 Q4F16 →</button><span>2.07%</span><span>2.77%</span><span>122.7 s</span>
+        <button data-trial="cohere-transcribe-2-nano">Nano Q4 →</button><span>3.20%</span><span>4.21%</span><span>65.9 s</span>
+        <button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>4.03%</span><span>4.97%</span><span>3.9 s</span>
+      </div>
+    </section>
+    <section class="map-group">
       <div class="map-caption"><h3>Transcription · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4">Nemotron model ↗</a></div>
       <p class="map-guide">Three English clips in Edge, including JFK. Lower word error and decode time are better. Downloads excluded.</p>
       <div class="trial-grid">
         <b>Model</b><b>Mean error</b><b>Decode</b>
         <button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>3.17%</span><span>4.3 s</span>
         <button data-trial="nemotron-streaming">Nemotron 3.5 →</button><span>7.62%</span><span>29.0 s</span>
+        <button data-trial="whistle">Whistle →</button><span>9.84%</span><span>2.9 s</span>
+        <button data-trial="omnilingual-300m" data-variant="int8">Omnilingual INT8 →</button><span>29.13%</span><span>9.8 s</span>
       </div>
     </section>
     <section class="map-group">

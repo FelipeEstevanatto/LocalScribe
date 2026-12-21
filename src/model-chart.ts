@@ -12,17 +12,18 @@ interface ModelChartOptions {
   onOpenOcr(): void;
   onSeparate(mode: string, engine?: 'demucs' | SpectralModel): void;
   onTrial(id: string): void;
-  onSelectModel(id: string): void;
+  onSelectModel(id: string, variant?: string): void;
   onSelectVoice(id: string): void;
 }
 
 const voiceIds: Record<string, string> = {
   'supertonic-3': 'supertonic', 'phonon-31m': 'phonon', kokoro: 'kokoro', 'tiny-voca': 'tiny-voca', woof: 'woof',
+  reverb: 'reverb', kale: 'kale',
 };
 
 function downloadSize(point: ModelChartPoint): number | undefined {
   const model = SUPPORTED_MODELS.find(entry => entry.id === point.catalogModelId);
-  if (model) return getVariant(model, model.defaultVariant).approxBytes;
+  if (model) return getVariant(model, point.variant ?? model.defaultVariant).approxBytes;
   return point.downloadMB === undefined ? undefined : point.downloadMB * 1_000_000;
 }
 
@@ -44,7 +45,7 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
     if (!row.id) return `<div class="map-ranking">${heading}</div>`;
     const details = local ? `
       <div><p>${local.description}</p><p>${local.family} · ${local.languages} · ${local.license}</p>
-      <p>Publisher score for the original model. The browser runs Q4.</p></div>
+      <p>Publisher score for the original model. The browser runs ${local.defaultVariant.toUpperCase()}.</p></div>
       <button type="button" class="btn-secondary" data-use="${local.id}">Select model →</button>` : model ? `
       <div><p>${model.reason}</p><p>${model.tags.join(' · ')} · ${model.license}</p>
       <a href="${model.url}" target="_blank" rel="noreferrer">Model details ↗</a></div>
@@ -99,6 +100,7 @@ function separationMap(): string {
 
 let includeExternal = false;
 let order: Order = 'error';
+let descending = false;
 
 // Benchmark scores stay in their original test groups. The catalog supplies
 // current download sizes, which can change separately from the reference model.
@@ -117,7 +119,9 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           <option value="app">In this app</option><option value="all">All models</option>
         </select>
         <select class="select" aria-label="Sort models" data-order>
-          <option value="error">Lowest error</option><option value="size">Smallest download</option><option value="params">Fewest parameters</option>
+          <option value="error">Lowest error</option><option value="error-desc">Highest error</option>
+          <option value="size">Smallest download</option><option value="size-desc">Largest download</option>
+          <option value="params">Fewest parameters</option><option value="params-desc">Most parameters</option>
         </select>
       </div>
     </div>
@@ -126,7 +130,8 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
   const scope = container.querySelector<HTMLSelectElement>('[data-scope]')!;
   const sort = container.querySelector<HTMLSelectElement>('[data-order]')!;
   scope.value = includeExternal ? 'all' : 'app';
-  sort.value = order;
+  const sortValue = () => order + (descending ? '-desc' : '');
+  sort.value = sortValue();
   const buttons = container.querySelectorAll<HTMLButtonElement>('[data-dataset]');
   for (const button of buttons) {
     button.onclick = () => {
@@ -135,7 +140,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     };
   }
   scope.onchange = () => { includeExternal = scope.value === 'all'; draw(); };
-  sort.onchange = () => { order = sort.value as Order; draw(); };
+  sort.onchange = () => {
+    order = sort.value.split('-')[0] as Order;
+    descending = sort.value.endsWith('-desc');
+    draw();
+  };
 
   function draw() {
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === datasetId));
@@ -154,7 +163,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         const id = button.dataset.trial!;
         button.onclick = () => {
           if (id === 'kale' || id === 'tiny-voca') options.onSelectVoice(id);
-          else if (id === 'nemotron-streaming' || id === 'parakeet-ultra') options.onSelectModel(id);
+          else if (SUPPORTED_MODELS.some(model => model.id === id)) options.onSelectModel(id, button.dataset.variant);
           else options.onTrial(id);
         };
       }
@@ -172,25 +181,22 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     const points = data.points.filter(point => includeExternal || appId(point));
 
     const sizeMax = Math.max(...points.map(point => downloadSize(point) ?? 0));
-    const errorMax = Math.max(...data.points.filter(point => point.source === 'leaderboard').map(point => point.score));
-    const value = (point: ModelChartPoint) => order === 'size' ? downloadSize(point) ?? Infinity
+    const expanded = new Set(Array.from(content.querySelectorAll<HTMLDetailsElement>('.map-row[open]'), el => el.dataset.point));
+    const value = (point: ModelChartPoint) => order === 'size' ? downloadSize(point)
       : order === 'params' ? point.paramsB : point.score;
-    const missing = speech
-      ? SUPPORTED_MODELS.filter(model => !points.some(point => appId(point) === model.id)).map(model => model.name)
-      : ['Reverb-TTS', 'Kale TTS 1 Tiny'];
 
-    function row(point: ModelChartPoint) {
+    function row(point: ModelChartPoint, errorMax: number) {
       const id = appId(point);
       const size = downloadSize(point);
-      const publisher = point.source === 'publisher';
-      const score = point.score.toFixed(2) + '%';
+      const publisher = point.source === 'publisher' || point.source === 'clarity';
+      const score = (point.source === 'clarity' ? '≈' : '') + point.score.toFixed(2) + '%';
       const stats = [
         point.languages && `${point.languages} languages`,
         point.license,
         point.rtfx && `Benchmark throughput ${point.rtfx}×`,
         point.utmos && `UTMOS ${point.utmos}`,
       ].filter(Boolean).join(' · ');
-      return `<details class="map-row" data-point="${point.id}">
+      return `<details class="map-row" data-point="${point.id}"${expanded.has(point.id) ? ' open' : ''}>
         <summary>
           <span class="map-name">${point.name}${id === current ? '<small>Selected</small>' : ''}</span>
           ${publisher ? `<span class="map-metric">${score}</span>` : metric(score, point.score / errorMax)}
@@ -208,31 +214,59 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       </details>`;
     }
 
-    function group(publisher: boolean) {
-      const rows = points.filter(point => {
-        if (speech && includeExternal && RELEASE_BENCHMARKS.asr.rows.some(row => row.id && row.id === appId(point))) {
-          return false;
-        }
-        return (point.source === 'publisher') === publisher;
-      });
+    function column(key: Order, title: string) {
+      const active = key === order;
+      const direction = active ? (descending ? 'descending' : 'ascending') : 'none';
+      const icon = !active ? 'M8 20V4m-5 5 5-5 5 5m3-5v16m-5-5 5 5 5-5'
+        : descending ? 'M12 4v16m-7-7 7 7 7-7' : 'M12 20V4m-7 7 7-7 7 7';
+      return `<button type="button" data-sort="${key}" data-direction="${direction}">
+        <span>${title}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>
+        ${active ? '<span class="sr-only">' + direction + '</span>' : ''}
+      </button>`;
+    }
+
+    function group(source: ModelChartPoint['source'], heading: string, guide: string, url?: string, label?: string) {
+      const rows = points.filter(point => point.source === source);
       if (!rows.length) return '';
-      if (!publisher || order !== 'error') rows.sort((a, b) => value(a) - value(b));
-      return `<section class="map-group">
-        <div class="map-caption">
-          <h3>${publisher ? 'Publisher results' : speech ? 'English word error rate' : 'English speech error rate'}</h3>
-          ${publisher ? '<p>Different test sets. Scores cannot be ranked together.</p>' :
-            `<a href="${data.sourceUrl}" target="_blank" rel="noreferrer">${data.sourceLabel} · Nov 2026 ↗</a>`}
+      const errorMax = Math.max(1, ...rows.map(point => point.score));
+      rows.sort((a, b) => {
+        const left = value(a), right = value(b);
+        if (left === undefined) return right === undefined ? 0 : 1;
+        if (right === undefined) return -1;
+        return descending ? right - left : left - right;
+      });
+      return `<section class="map-group" data-source="${source}">
+        <div class="map-caption"><h3>${heading}</h3>
+          ${url ? `<a href="${url}" target="_blank" rel="noreferrer">${label} ↗</a>` : ''}
         </div>
-        ${publisher ? '' : '<p class="map-guide">Lower is better. Expand a row for details and model selection.</p>'}
-        <div class="map-columns"><span>Model</span><span>Error rate</span><span>Download size</span><span>Parameters</span></div>
-        ${rows.map(row).join('')}
+        <p class="map-guide">${guide}</p>
+        <div class="map-columns"><span>Model</span>${column('error', source === 'clarity' ? 'Unclear words' : 'Error rate')}${column('size', 'Download size')}${column('params', 'Parameters')}</div>
+        ${rows.map(point => row(point, errorMax)).join('')}
       </section>`;
     }
 
     const comparison = !speech ? '' : includeExternal ? releaseComparison('asr')
       : '<button class="map-compare" type="button">Cohere Transcribe 2.0 &amp; Nano · Show all models →</button>';
-    content.innerHTML = comparison + group(false) + group(true) +
-      `<details class="map-missing"><summary><span>Without a benchmark score</span> (${missing.length})</summary><p>${missing.join(', ')}</p></details>`;
+    content.innerHTML = comparison +
+      group('leaderboard', speech ? 'English word error rate' : 'English speech error rate',
+        'Lower is better. Expand a row for details and model selection.', data.sourceUrl, data.sourceLabel + ' · Dec 2026') +
+      group('whisper', 'Whisper · LibriSpeech test-clean', 'English word error rate with beam search. Original models.',
+        'https://cdn.openai.com/papers/whisper.pdf#page=22', 'OpenAI · Table 9') +
+      group('browser', 'Browser trials · English', 'Mean word error on three short clips in Edge on CPU. Small sample. Sizes reflect the tested variants.') +
+      group('publisher', 'Publisher results', 'Different test sets. Scores cannot be ranked together.') +
+      group('clarity', 'Speech clarity', 'Share of words flagged as unclear by forced alignment. This is a different metric from word error rate.') +
+      group('archive', 'Earlier leaderboard results', 'November evaluation. Compare within this group only.', data.sourceUrl, data.sourceLabel + ' · Nov 2026');
+    for (const button of content.querySelectorAll<HTMLButtonElement>('[data-sort]')) {
+      button.onclick = () => {
+        const key = button.dataset.sort as Order;
+        const source = button.closest<HTMLElement>('[data-source]')!.dataset.source;
+        descending = key === order && !descending;
+        order = key;
+        sort.value = sortValue();
+        draw();
+        content.querySelector<HTMLButtonElement>(`[data-source="${source}"] [data-sort="${key}"]`)?.focus({ preventScroll: true });
+      };
+    }
     content.querySelector('.map-compare')?.addEventListener('click', () => {
       scope.value = 'all';
       includeExternal = true;
@@ -240,7 +274,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       content.querySelector<HTMLElement>('.map-release summary')?.focus();
     });
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-use]')) {
-      button.onclick = () => (speech ? options.onSelectModel : options.onSelectVoice)(button.dataset.use!);
+      button.onclick = () => {
+        const id = button.dataset.use!;
+        if (speech) options.onSelectModel(id, points.find(point => point.catalogModelId === id)?.variant);
+        else options.onSelectVoice(id);
+      };
     }
   }
   draw();

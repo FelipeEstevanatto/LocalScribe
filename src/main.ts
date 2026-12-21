@@ -1980,6 +1980,17 @@ function bindEvents(): void {
     void clearAllCache();
   });
 
+  const referenceHeaders = document.querySelectorAll<HTMLButtonElement>('[data-reference-sort]');
+  for (const button of referenceHeaders) {
+    button.onclick = () => {
+      const header = button.closest('th')!;
+      const descending = header.getAttribute('aria-sort') === 'ascending';
+      for (const other of referenceHeaders) other.closest('th')!.removeAttribute('aria-sort');
+      header.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+      sortModelReference();
+    };
+  }
+
   els.modelComparison.addEventListener('click', (event) => {
     if ((event.target as HTMLElement).closest('details')) return;
     if (state.busy !== 'idle') return;
@@ -6300,7 +6311,7 @@ function renderSelectedModelStatus(status?: CacheStatus): void {
 
   if (loaded) {
     setBadge(badge, 'Ready now', 'good');
-    const gpuLabel = model.pipeline === 'qwen3-asr-webgpu' ? 'WebGPU' : 'WebGPU + WASM';
+    const gpuLabel = model.requiresWebGPU === 'shader-f16' ? 'WebGPU' : 'WebGPU + WASM';
     const backend = state.engine?.backend === 'webgpu' ? gpuLabel : 'WASM CPU';
     detail.textContent = `Loaded and validated · ${backend}`;
     return;
@@ -6335,6 +6346,30 @@ function renderSelectedModelStatus(status?: CacheStatus): void {
   }
 }
 
+function sortModelReference(): void {
+  const header = document.querySelector('.model-reference th[aria-sort]');
+  if (!header) return;
+  const key = header.querySelector('button')!.dataset.referenceSort;
+  const multiplier = header.getAttribute('aria-sort') === 'descending' ? -1 : 1;
+  const value = (row: HTMLTableRowElement) => {
+    const model = getModel(row.dataset.modelId as ModelId);
+    switch (key) {
+      case 'languages': return model.languageCount;
+      case 'size': return getVariant(model, model.defaultVariant).approxBytes;
+      case 'error': return Number.parseFloat(model.wer);
+      case 'release': return model.release;
+      default: return model.name;
+    }
+  };
+  const rows = Array.from(els.modelComparison.rows);
+  rows.sort((a, b) => {
+    const left = value(a), right = value(b);
+    return multiplier * (typeof left === 'number' && typeof right === 'number'
+      ? left - right : String(left).localeCompare(String(right)));
+  });
+  els.modelComparison.append(...rows);
+}
+
 function renderModelComparison(): void {
   els.modelComparison.innerHTML = SUPPORTED_MODELS.map((model) => {
     const variant = getVariant(model, model.defaultVariant);
@@ -6360,6 +6395,7 @@ function renderModelComparison(): void {
     `;
   }).join('');
 
+  sortModelReference();
   if (currentView === 'models') renderPerformanceChart();
 }
 
@@ -6399,11 +6435,11 @@ function renderPerformanceChart(): void {
         els.ttsModel.value = id;
         els.ttsModel.dispatchEvent(new Event('change'));
       },
-      onSelectModel: (modelId) => {
+      onSelectModel: (modelId, variant) => {
         if (state.busy !== 'idle') return;
         const model = getModel(modelId as ModelId);
         state.modelId = model.id;
-        state.variantId = model.defaultVariant;
+        state.variantId = variant ?? model.defaultVariant;
         renderModelPicker();
         handleModelSettingsChange();
         revealModelSection('model-inspector');
@@ -6801,9 +6837,9 @@ function setBackend(backend: Backend | null): void {
   }
 
   if (backend === 'webgpu') {
-    const qwenPreview = currentModel().pipeline === 'qwen3-asr-webgpu';
-    setBadge(els.backendBadge, qwenPreview ? 'WebGPU' : 'WebGPU + WASM', 'good');
-    els.backendBadge.title = qwenPreview
+    const gpuOnly = currentModel().requiresWebGPU === 'shader-f16';
+    setBadge(els.backendBadge, gpuOnly ? 'WebGPU' : 'WebGPU + WASM', 'good');
+    els.backendBadge.title = gpuOnly
       ? 'The encoder and decoder run on WebGPU.'
       : 'The encoder initialized with WebGPU. The small TDT decoder runs on WASM to avoid per-token GPU round trips.';
   } else {

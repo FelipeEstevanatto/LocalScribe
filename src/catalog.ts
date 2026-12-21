@@ -19,6 +19,7 @@ import {
 
 export type ModelId =
   | 'nemotron-streaming'
+  | 'cohere-transcribe-2'
   | 'cohere-transcribe-2-nano'
   | 'fluid-mini'
   | 'moonshine-tiny'
@@ -40,7 +41,7 @@ export type ModelId =
 
 export type ModelPipeline =
   | 'nemotron'
-  | 'cohere-nano'
+  | 'cohere-asr'
   | 'fused-tdt'
   | 'projected-tdt'
   | 'fluid-mini-tdt'
@@ -71,6 +72,7 @@ const WHISPER_LANGUAGES = [
 export type ModelFileRole =
   | 'encoderGraph'
   | 'encoderData'
+  | 'encoderData2'
   | 'frontend'
   | 'convFrontend'
   | 'preprocessorGraph'
@@ -586,7 +588,7 @@ function whisperTimestamped(
     languageOptions: WHISPER_LANGUAGES,
     languageCount: WHISPER_LANGUAGES.length,
     timestamps: 'word',
-    wer: 'Benchmark locally to compare model variants.',
+    wer: `${{ tiny: 6.7, base: 4.9, small: 3.3 }[size]}% WER on LibriSpeech test-clean (OpenAI, beam search)`,
     release: '2022-09-21',
     license: 'Apache 2.0 (base model)',
     licenseUrl: `https://huggingface.co/openai/whisper-${size}`,
@@ -620,20 +622,33 @@ const tinyEnglishHybridFiles = tinyEnglishFull.files(false).map((file) =>
     : file,
 );
 
-export const NANO_LANGUAGES: Record<string, string> = {
+export const COHERE_LANGUAGES: Record<string, string> = {
   Arabic: 'ar', German: 'de', Greek: 'el', English: 'en', Spanish: 'es', French: 'fr',
   Italian: 'it', Japanese: 'ja', Korean: 'ko', Dutch: 'nl', Polish: 'pl', Portuguese: 'pt',
   Vietnamese: 'vi', Chinese: 'zh',
 };
+
+const COHERE_PROCESSOR_FILES: ModelFileSeed[] = [
+  { role: 'tokenizer', name: 'tokenizer.json', size: 1_816_684 },
+  { role: 'tokenizerConfig', name: 'tokenizer_config.json', size: 4_238 },
+  { role: 'preprocessor', name: 'preprocessor_config.json', size: 393 },
+];
 
 const NANO_FILES: ModelFileSeed[] = [
   { role: 'encoderGraph', name: 'onnx/encoder_model_q4.onnx', size: 963_817 },
   { role: 'encoderData', name: 'onnx/encoder_model_q4.onnx_data', size: 423_022_036 },
   { role: 'decoderGraph', name: 'onnx/decoder_model_merged_q4.onnx', size: 231_730 },
   { role: 'decoderData', name: 'onnx/decoder_model_merged_q4.onnx_data', size: 119_590_912 },
-  { role: 'tokenizer', name: 'tokenizer.json', size: 1_816_684 },
-  { role: 'tokenizerConfig', name: 'tokenizer_config.json', size: 4_238 },
-  { role: 'preprocessor', name: 'preprocessor_config.json', size: 393 },
+  ...COHERE_PROCESSOR_FILES,
+];
+
+const COHERE_FULL_FILES: ModelFileSeed[] = [
+  { role: 'encoderGraph', name: 'onnx/encoder_model_q4f16.onnx', size: 3_301_187 },
+  { role: 'encoderData', name: 'onnx/encoder_model_q4f16.onnx_data', size: 1_073_306_346 },
+  { role: 'encoderData2', name: 'onnx/encoder_model_q4f16.onnx_data_1', size: 421_171_200 },
+  { role: 'decoderGraph', name: 'onnx/decoder_model_merged_q4f16.onnx', size: 600_311 },
+  { role: 'decoderData', name: 'onnx/decoder_model_merged_q4f16.onnx_data', size: 118_489_088 },
+  ...COHERE_PROCESSOR_FILES,
 ];
 
 export const SUPPORTED_MODELS: SupportedModel[] = [
@@ -725,7 +740,7 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     languageOptions: Object.keys(WHISTLE_LANGUAGES),
     languageCount: 7,
     timestamps: 'word',
-    wer: 'Not published on the model card',
+    wer: '9.84% mean WER on three English clips (LocalScribe, CQ4)',
     release: '2026-09-30',
     license: 'Apache 2.0',
     licenseUrl: 'https://huggingface.co/Cactus-Compute/whistle/blob/main/LICENSE',
@@ -759,7 +774,7 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     languagesDetail: ['English'],
     languageCount: 1,
     timestamps: 'segment',
-    wer: 'Compare against the bundled reference in Settings.',
+    wer: '5.4% WER on LibriSpeech test-clean (OpenAI, beam search)',
     release: '2022-09-21',
     license: 'Apache 2.0 (base model)',
     licenseUrl: 'https://huggingface.co/openai/whisper-tiny.en',
@@ -977,7 +992,7 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     languages: '19 transcription-ready locales',
     languagesDetail: ['English', 'Spanish', 'French', 'Italian', 'Portuguese', 'Dutch', 'German', 'Turkish', 'Russian', 'Arabic', 'Hindi', 'Japanese', 'Korean', 'Vietnamese', 'Ukrainian'],
     languageCount: 15,
-    wer: 'See local browser trials in the model map.',
+    wer: '11.09% English WER on Open ASR (original model)',
     release: '2026-06-04',
     license: 'NVIDIA Open Model License',
     licenseUrl: 'https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/',
@@ -1000,16 +1015,46 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     }],
   },
   {
+    id: 'cohere-transcribe-2',
+    name: 'Cohere Transcribe 2.0',
+    family: 'Cohere Transcribe 2 · 2B',
+    pipeline: 'cohere-asr',
+    repo: 'onnx-community/cohere-transcribe-2.0-ONNX',
+    revision: '03597dd031704c6ca168d70cfe7026176dd952b5',
+    description: 'Lower English error than Nano on the original seven-set test. Automatic language detection, clean or verbatim text and segment timestamps. Requires WebGPU with shader-f16.',
+    languages: '14 languages',
+    languagesDetail: Object.keys(COHERE_LANGUAGES),
+    languageOptions: Object.keys(COHERE_LANGUAGES),
+    languageCount: 14,
+    wer: '4.39% English WER across 7 datasets (Cohere, original model)',
+    release: '2026-12-08',
+    license: 'Apache 2.0',
+    licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+    cleanMode: true,
+    timestamps: 'segment',
+    bestFor: 'Multilingual interviews on a desktop GPU',
+    requiresWebGPU: 'shader-f16',
+    chunkSeconds: 30,
+    defaultVariant: 'q4f16',
+    variants: [{
+      id: 'q4f16',
+      label: '4-bit · 1.62 GB',
+      approxBytes: COHERE_FULL_FILES.reduce((sum, file) => sum + file.size, 0),
+      note: 'Experimental. Use Nano on CPU or lower-memory devices.',
+      files: () => COHERE_FULL_FILES,
+    }],
+  },
+  {
     id: 'cohere-transcribe-2-nano',
     name: 'Cohere Transcribe 2.0 Nano',
     family: 'Cohere Transcribe 2 · 450M',
-    pipeline: 'cohere-nano',
+    pipeline: 'cohere-asr',
     repo: 'onnx-community/cohere-transcribe-2.0-nano-ONNX',
     revision: '772ddbc4c50b683b944afd58dc48e1bbc9040797',
     description: 'Detects the language or follows your selection. Keep hesitations for interviews or enable Clean mode for dictation. Segment timestamps only.',
     languages: '14 languages',
-    languagesDetail: Object.keys(NANO_LANGUAGES),
-    languageOptions: Object.keys(NANO_LANGUAGES),
+    languagesDetail: Object.keys(COHERE_LANGUAGES),
+    languageOptions: Object.keys(COHERE_LANGUAGES),
     languageCount: 14,
     wer: '5.22% English WER across 7 datasets (Cohere, original model)',
     release: '2026-12-07',
@@ -1107,7 +1152,7 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     languages: '1,600+ languages',
     languagesDetail: ['1,600+ languages (see the model card)'],
     languageCount: 1600,
-    wer: 'Meta: character error rate below 10 for 78% of 1,600+ languages',
+    wer: '29.13% mean WER on three English clips (LocalScribe, INT8 only)',
     release: '2025-11-10',
     license: 'Apache 2.0',
     licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
@@ -1179,19 +1224,10 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
 
 export const RESEARCH_MODELS: ResearchModel[] = [
   {
-    id: 'cohere-transcribe-2',
-    name: 'Cohere Transcribe 2.0',
-    status: 'research',
-    reason: 'Detects the language and timestamps individual words. Choose verbatim speech for interviews or clean text for dictation. The full model has the lower English error rate.',
-    url: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0',
-    license: 'Apache 2.0',
-    tags: ['2B', '14 languages', 'Word timestamps'],
-  },
-  {
     id: 'fish-realtime1-mini',
     name: 'Fish Audio Realtime1-Mini',
-    status: 'research',
-    reason: 'A voice agent that listens while speaking and responds to interruptions and background sounds. Evaluated on English calls. Self-hosting requires a GPU server. Commercial and hosted use have license conditions.',
+    status: 'wrong-task',
+    reason: '84.9 on the Artificial Analysis speech-to-speech index. A full-duplex voice agent for GPU servers. The community license limits commercial and hosted use.',
     url: 'https://huggingface.co/collections/fishaudio/fish-audio-realtime1-mini',
     license: 'Fish Audio Community License 1.1',
     tags: ['35B total', '3B active', 'Speech to speech'],
@@ -1199,20 +1235,16 @@ export const RESEARCH_MODELS: ResearchModel[] = [
   {
     id: 'fluid-pico',
     name: 'Fluid Speech Pico',
-    status: 'upcoming',
-    reason:
-      'Announced as a 159 MB English model with 4.64% WER, but the weights are not released yet.',
+    status: 'research',
+    reason: 'Available in FluidVoice for Mac. No public Pico weights or browser export found. Fluid Speech Mini is available here.',
     url: 'https://fluidvoice.com/labs',
-    size: '159 MB (announced)',
-    release: 'coming soon',
-    license: 'CC BY 4.0 (expected)',
-    tags: ['English', 'Not released'],
+    tags: ['Mac app', 'No public weights found'],
   },
   {
     id: 'moss-transcribe-diarize',
     name: 'MOSS-Transcribe-Diarize 0.9B',
     status: 'research',
-    reason: 'The INT4 prototype matched the current diarizer on six speaker turns and generated text on silence.',
+    reason: '6.91% English WER on Open ASR. Our INT4 trial matched the existing diarizer on six turns but generated text on silence.',
     url: 'https://huggingface.co/moonbox-dev/MOSS-Transcribe-Diarize-ONNX',
     size: '745 MB INT4',
     release: '2026-11-26',
@@ -1223,7 +1255,7 @@ export const RESEARCH_MODELS: ResearchModel[] = [
     id: 'oruk-fourier-2b',
     name: 'Oruk Fourier 2B',
     status: 'research',
-    reason: 'The INT8 model exceeds the model picker’s 2 GB limit and scored 41.2% WER on four noisy English clips in our native CPU test.',
+    reason: '41.2% WER on four noisy English clips in our native INT8 test. The publisher’s 2.19 GB browser download also exceeds the 2 GB picker limit.',
     url: 'https://huggingface.co/oruk/oruk-fourier-2b',
     size: '2.41 GB INT8',
     release: '2026-11-25',

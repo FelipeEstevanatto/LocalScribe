@@ -1252,5 +1252,14 @@
   "Search tools and models",
   "Requires WebGPU with shader-f16.",
   "No matching models",
-  "Model ready"
+  "Model ready",
+  "Highest error",
+  "Largest download",
+  "Most parameters",
+  "ascending",
+  "descending",
+  "Unclear words",
+  "Speech clarity",
+  "Earlier leaderboard results",
+  "Browser trials · English"
 ]

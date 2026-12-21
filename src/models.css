@@ -88,8 +88,13 @@ body:not([data-view="models"]) #model-nav,
 .model-actions .btn-secondary { min-height: 44px; }
 .model-actions #clear-cache-btn:disabled, .model-actions #backend-badge.badge-muted { display: none; }
 #model-operation #error-banner { margin-block: 14px 0; }
-.model-more, .map-missing { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; color: #c6c7d3; font-size: 13px; }
-.model-more p, .map-missing p { margin-top: 10px; line-height: 1.6; color: #a7acbc; }
+.model-reference button { display: flex; align-items: center; gap: 5px; text-transform: inherit; }
+.model-reference button::after { content: '⇅'; font-size: 14px; }
+.model-reference [aria-sort] button, .model-reference button:hover { color: #c0afff; }
+.model-reference [aria-sort="ascending"] button::after { content: '↑'; }
+.model-reference [aria-sort="descending"] button::after { content: '↓'; }
+.model-more { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; color: #c6c7d3; font-size: 13px; }
+.model-more p { margin-top: 10px; line-height: 1.6; color: #a7acbc; }
 .model-more a, .map-content a { color: #bcafff; }
 .model-more a:hover, .map-content a:hover { text-decoration: underline; }
 @container (min-width: 47rem) {
@@ -144,7 +149,7 @@ body:not([data-view="models"]) #model-nav,
 .map-row { border-bottom: 1px solid var(--line); }
 .map-columns, .map-row summary {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 80px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) 105px;
   gap: 24px;
   align-items: center;
   padding: 13px 12px;
@@ -152,7 +157,20 @@ body:not([data-view="models"]) #model-nav,
   font-variant-numeric: tabular-nums;
 }
 .map-columns { margin-top: 14px; background: #121318; border-radius: 7px; color: #afb0bf; padding-block: 9px; font-size: 12px; }
-.map-columns span:last-child, .map-params { text-align: right; }
+.map-columns button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+  min-height: 28px;
+  border-radius: 5px;
+}
+.map-columns button svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.map-columns button[data-direction="none"] svg { opacity: .65; }
+.map-columns button:not([data-direction="none"]) { color: #c0afff; }
+.map-columns button:is(:hover,:focus-visible) { color: white; background: #ffffff0d; }
+.map-columns button:last-child { justify-content: end; }
+.map-params { text-align: right; }
 .map-row summary::-webkit-details-marker { display: none; }
 .map-row summary:hover, .map-row[open] summary { background: #ffffff06; }
 .map-name { display: flex; align-items: center; gap: 9px; overflow-wrap: anywhere; font-weight: 550; }
@@ -170,7 +188,7 @@ body:not([data-view="models"]) #model-nav,
 #att-extra > details summary { font-size: 13px; color: #c6c7d3; padding: 14px; }
 @container (max-width: 760px) {
   .map-row summary, .map-columns { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  .map-params, .map-columns span:last-child { display: none; }
+  .map-params, .map-columns button:last-child { display: none; }
 }
 @container (max-width: 580px) {
   .map-datasets, .map-filters { width: 100%; }
@@ -178,7 +196,7 @@ body:not([data-view="models"]) #model-nav,
   .map-row summary, .map-columns { padding: 12px 4px; grid-template-columns: minmax(0, 1fr) 64px 78px; gap: 10px; font-size: 12px; }
   .map-name { flex-wrap: wrap; gap: 4px; }
   .map-name::before { width: 5px; height: 5px; }
-  .map-columns span:not(:first-child) { text-align: right; }
+  .map-columns button { text-align: right; justify-content: end; gap: 2px; font-size: 11px; overflow-wrap: anywhere; }
   .map-metric { flex-direction: column-reverse; align-items: end; gap: 5px; }
   .map-row .map-metric .map-track { width: 100%; max-width: none; flex: none; height: 4px; }
   .map-details { padding: 10px; }
@@ -193,6 +211,7 @@ body:not([data-view="models"]) #model-nav,
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.trial-languages { grid-template-columns: minmax(0, 1fr) repeat(3, auto); gap: 0 clamp(5px, 2cqw, 24px); }
 .trial-grid > * { padding-block: 9px; }
 .trial-grid b { color: #a8aabb; font-size: 12px; }
 .trial-grid b:first-child, .trial-grid button { text-align: left; }
