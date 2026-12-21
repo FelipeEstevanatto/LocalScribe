@@ -27,7 +27,8 @@ for (const language of ['en', 'pt-BR'] as const) {
       expect(row.errors.every(errors => Number.isInteger(errors) && errors >= 0)).toBe(true);
       expect(['wasm', 'webgpu']).toContain(row.backend);
       const result = measuredModels.find(item => item.id === row.id)!;
-      expect(result.language ?? '').toBe(language === 'pt-BR' && model.languageOptions?.includes('Portuguese') ? 'Portuguese' : '');
+      const prompt = model.pipeline === 'nemotron' ? 'Brazilian Portuguese' : 'Portuguese';
+      expect(result.language ?? '').toBe(language === 'pt-BR' && model.languageOptions?.includes(prompt) ? prompt : '');
       expect(result.error).toBeCloseTo(100 * row.errors.reduce((a, b) => a + b) / suite.words, 6);
       expect(result.speed).toBeCloseTo(suite.seconds * 1000 / row.ms.reduce((a, b) => a + b), 6);
     }

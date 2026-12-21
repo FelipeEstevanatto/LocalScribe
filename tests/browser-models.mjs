@@ -38,6 +38,7 @@ try {
   expect(await measured.locator('.bench-corpus').innerText()).toContain('267');
   expect(await measured.locator('[data-use="whistle"]').count()).toBe(0);
   expect(await measured.locator('[data-use="whisper-tiny-timestamped"]').getAttribute('data-language')).toBe('Portuguese');
+  expect(await measured.locator('[data-use="nemotron-streaming"]').getAttribute('data-language')).toBe('Brazilian Portuguese');
   const portugueseSpeeds = await numbers(3);
   expect(portugueseSpeeds).toEqual([...portugueseSpeeds].sort((a, b) => a - b));
   await measured.locator('[data-backend="wasm"]').click();

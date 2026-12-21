@@ -7,6 +7,7 @@
  * are not speech-to-text at all.
  */
 
+import { NEMOTRON_PROMPTS } from './nemotron-languages';
 import {
   CACTUS_SCRIPT_BYTES,
   CACTUS_SCRIPT_URL,
@@ -993,7 +994,8 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
     pipeline: 'nemotron',
     repo: 'onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4',
     revision: '8364d9e2dd9da23789b480bdbba9e423717e42ee',
-    description: 'Experimental CPU decoder. Shows partial text as it processes a recording in 560 ms steps. Tested on English audio.',
+    description: 'CPU streaming in 560 ms steps. Detect the language automatically or choose a locale.',
+    languageOptions: [...NEMOTRON_PROMPTS.keys()],
     languages: '19 transcription-ready locales',
     languagesDetail: ['English', 'Spanish', 'French', 'Italian', 'Portuguese', 'Dutch', 'German', 'Turkish', 'Russian', 'Arabic', 'Hindi', 'Japanese', 'Korean', 'Vietnamese', 'Ukrainian'],
     languageCount: 15,

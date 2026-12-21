@@ -59,15 +59,21 @@ async function report() {
   const rows = [];
   let environment;
   for (const model of models) {
-    const language = portuguese && model.languageOptions?.includes('Portuguese') ? 'Portuguese' : '';
+    const language = portuguese
+      ? ['Brazilian Portuguese', 'Portuguese'].find(name => model.languageOptions?.includes(name)) ?? ''
+      : '';
     const path = 'temp/perf/results/' + (portuguese ? 'pt-br-' : '') + 'warm-stt-' + model.id + '-default-quality.json';
     const raw = await Bun.file(path).json();
     const [run] = raw.results;
     const [warmup, ...cases] = run.cases;
     environment ??= run.env;
+    // A forced Portuguese prompt can suppress the English JFK warm-up.
+    // Require a completed decode even when no words were emitted.
+    const warmed = !warmup.error && warmup.decodeMs > 0 &&
+      (warmup.outcome === 'transcript' || (language && warmup.outcome === 'empty'));
     if (raw.results.length !== 1 || run.model !== model.id || run.cpuThrottle !== 1 ||
         JSON.stringify(run.env) !== JSON.stringify(environment) || warmup.label !== 'warmup' ||
-        warmup.outcome !== 'transcript' || cases.length !== clips.length ||
+        !warmed || cases.length !== clips.length ||
         !model.variants.some(v => v.id === run.variant)) throw new Error('Invalid run: ' + path);
     const errors = [], ms = [];
     for (const [i, sample] of cases.entries()) {

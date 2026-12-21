@@ -4200,7 +4200,7 @@ export class AsrEngine {
       this.joint = await open('jointGraph', 'jointData');
       const vocab = await modelDataToText(requireFile('vocab'));
       assertActive();
-      this.nemotron = new Nemotron(ort, this.encoder, this.decoder, this.joint, vocab);
+      this.nemotron = new Nemotron(ort, this.encoder, this.decoder, this.joint, vocab, this.language);
       return;
     }
 

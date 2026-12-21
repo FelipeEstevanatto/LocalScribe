@@ -33,6 +33,16 @@ moves Portuguese WER by 0.37 percentage points.
 
 ### Interpreting the results
 
+Nemotron 3.5 INT4 previously passed prompt 0 (US English) on every chunk.
+On the same 267 Portuguese words it made 110 edits (41.20%). Using the
+[NVIDIA prompt dictionary](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/blob/main/processor_config.json)
+reduced that to 23 with Brazilian Portuguese (12) and 22 with automatic
+detection (101). The map uses the explicit locale, consistent with the
+other configurable models. The English JFK warm-up completed inference but
+emitted no text with the Brazilian prompt. It is excluded from scoring.
+Nine edits in each corrected run came from one cricket report with names
+and numbers. Our scorer treats digits and spelled-out numbers differently.
+
 Omnilingual 300M FP32 originally produced 132 word edits in 203 English
 words (65.02% WER). The quietest inputs accounted for many errors. Matching
 [Meta's waveform normalization](https://github.com/facebookresearch/omnilingual-asr/blob/main/src/omnilingual_asr/datasets/utils/audio.py#L21-L23)

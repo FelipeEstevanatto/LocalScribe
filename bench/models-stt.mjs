@@ -176,8 +176,9 @@ for (const device of devices) {
       return sample;
     };
     if (corpus) {
-      const language = portuguese && await page.locator('#language-select option[value="Portuguese"]').count()
-        ? 'Portuguese' : undefined;
+      const language = portuguese ? await page.locator('#language-select').evaluate(select =>
+        ['Brazilian Portuguese', 'Portuguese'].find(name => Array.from(select.options).some(o => o.value === name))
+      ) : undefined;
       if (language) await page.selectOption('#language-select', language, { force: true });
       if (warmup) {
         const sample = await record('warmup', 'jfk', {

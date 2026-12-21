@@ -1,4 +1,5 @@
 import { computeNemoLogMel } from './mel';
+import { nemotronPrompt } from './nemotron-languages';
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
 import type { TranscribeOptions } from './model';
@@ -17,6 +18,7 @@ export class Nemotron {
     private readonly decoder: InferenceSession,
     private readonly joint: InferenceSession,
     vocabulary: string,
+    private readonly language: string,
   ) {
     this.vocab = vocabulary.split(/\r?\n/);
     if (this.vocab[BLANK] !== '<blank>') throw new Error('Invalid Nemotron vocabulary.');
@@ -37,6 +39,7 @@ export class Nemotron {
     let cell: Tensor = float([2, 1, 640]);
     let prediction: Record<string, Tensor> | null = null;
     let token = BLANK;
+    const langId = int(nemotronPrompt(this.language));
     const tokens: number[] = [];
     const transcript = () => tokens.map(id => this.vocab[id]).join('')
       .replace(/<(?:[a-z]{2,3}-[A-Z]{2}|unk)>/g, '').replaceAll('▁', ' ').trim();
@@ -48,7 +51,7 @@ export class Nemotron {
       chunk.set(data.subarray(Math.max(frame - LEFT, 0) * 128, (frame + STEP) * 128), frame ? 0 : LEFT * 128);
       const result = await this.encoder.run({
         audio_signal: float([1, LEFT + STEP, 128], chunk),
-        length: int(LEFT + STEP), lang_id: int(0),
+        length: int(LEFT + STEP), lang_id: langId,
         cache_last_channel: channel, cache_last_time: time, cache_last_channel_len: length,
       });
       channel = result.cache_last_channel_next;
