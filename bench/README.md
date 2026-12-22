@@ -16,7 +16,7 @@ bun bench/tts-map.mjs report
 Each model uses a fresh browser context, default voice and normal speed.
 Generate Supertonic before Reverb. Reverb uses the separate Supertonic F1
 warm-up in the same language as its synthetic voice reference. Kokoro uses
-desktop CPU FP32. Tiny-voca uses the fast phonemizer. The two multilingual
+WebGPU FP32 on the benchmark desktop. Tiny-voca uses the fast phonemizer. The two multilingual
 models use their Portuguese setting with Brazilian Portuguese text. Neither
 offers an accent selector here.
 
@@ -56,7 +56,9 @@ Runtime can still place individual operators on CPU. A first GPU pass
 without instrumentation took 9.03 s. Initial requests including downloads
 and setup took 41.67 s on CPU and 39.82 s on the verified GPU run.
 All durations matched. These automatic scores cannot establish perceptual
-equivalence. This comparison leaves the default CPU Model map row intact.
+equivalence. The Model map shows the verified WebGPU run with the matched CPU timing
+in the expanded row. Run the CPU comparison before generating the map
+report to include that timing.
 
 With the Vite dev server running, repeat for both devices in a POSIX shell.
 The worker instrumentation uses Vite source URLs.
@@ -457,10 +459,9 @@ mobile profile, a fresh install now selects:
 | Default | Before | After |
 | --- | ---: | ---: |
 | Speech model | Fluid Speech Mini, ~300 MB | Whisper Tiny multilingual Q8, ~44 MB |
-| Kokoro when selected | FP32, ~325 MB | Q8, ~88 MB |
+| Kokoro without WebGPU | FP32, ~325 MB | Q8, ~88 MB |
 
-A capable desktop with WebGPU still defaults to Fluid Speech Mini and Kokoro
-FP32. Saved user choices and URL `model`/`variant` parameters always win.
+Kokoro Auto uses WebGPU FP32 when available unless CPU-only mode is on. Saved user choices and URL `model`/`variant` parameters always win.
 
 ## ASR load, warmup, and cancellation
 

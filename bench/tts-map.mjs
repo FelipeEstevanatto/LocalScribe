@@ -121,7 +121,8 @@ async function generate(browser, id, locale) {
     await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
     await page.selectOption('#tts-model', id, { force: true });
     await page.selectOption('#tts-format', 'wav');
-    if (kokoro) await page.selectOption('#tts-kokoro-device', kokoro);
+    if (kokoro === 'wasm') await page.selectOption('#tts-kokoro-device', kokoro);
+    if (kokoro === 'webgpu' && await page.inputValue('#tts-kokoro-device') !== 'auto') throw Error('Kokoro must default to Auto');
     if (id === 'woof') await page.selectOption('#tts-woof-device', experimental ? 'webgpu' : process.env.WOOF_DEVICE ?? 'auto');
     const lang = locale === 'en' ? 'en' : 'pt';
     if (id === 'supertonic') await page.selectOption('#tts-language', lang);
@@ -136,11 +137,16 @@ async function generate(browser, id, locale) {
       [k, document.getElementById('tts-' + k)?.value])));
     console.log(key, settings);
     await speak(page, warmup[locale], key + '-warm.wav');
+    if (id === 'kokoro') console.log('Kokoro warm-up backend', await page.getAttribute('#tts-meta', 'data-backend'));
     const clips = [];
     for (const [i, text] of prompts[locale].entries()) {
       const before = submissions;
       clips.push(await speak(page, text, key + '-' + i + '.wav'));
-      if (kokoro && await page.getAttribute('#tts-meta', 'data-backend') !== kokoro) throw Error('Unexpected Kokoro backend for clip ' + i);
+      if (id === 'kokoro') {
+        const actual = await page.getAttribute('#tts-meta', 'data-backend');
+        if (actual !== (kokoro ?? 'webgpu')) throw Error('Unexpected Kokoro backend for clip ' + i);
+        settings.backend = actual === 'webgpu' ? 'WebGPU' : 'CPU';
+      }
       if (kokoro === 'webgpu' && submissions === before) throw Error('No GPU submission for clip ' + i);
     }
     if (id === 'woof') {
@@ -209,7 +215,7 @@ async function score(report) {
     const run = await Bun.file(root + '/' + id + '-' + locale + '.json').json();
     if (run.settings.model !== id || run.locale !== locale || run.clips.length !== prompts[locale].length ||
         run.settings.speed !== '1' || (runs.length && runs[0].browser !== run.browser) ||
-        (id === 'kokoro' && run.settings['kokoro-device'] !== 'wasm') ||
+        (id === 'kokoro' && (run.settings.backend !== 'WebGPU' || !['auto', 'webgpu'].includes(run.settings['kokoro-device']))) ||
         run.clips.some((c, i) => c.reference !== prompts[locale][i] || c.file !== id + '-' + locale + '-' + i + '.wav' ||
           !(c.ms > 0 && c.seconds > 0))) throw Error('Invalid synthesis run: ' + id);
     runs.push(run);
@@ -229,11 +235,16 @@ async function score(report) {
       throw Error('Missing or stale UTMOS result: ' + file);
     }
   }
-  const baseline = Bun.file(root + '/woof-cpu.json');
-  const cpu = await baseline.exists() ? await baseline.json() : null;
+  const baselines = new Map();
+  for (const [id, path] of [['woof', root + '/woof-cpu.json'], ['kokoro', 'temp/perf/kokoro-wasm/kokoro-en.json']]) {
+    const file = Bun.file(path);
+    if (await file.exists()) baselines.set(id, await file.json());
+  }
   const rows = runs.map(({id, locale, settings, clips, browser}) => {
-    const paired = id === 'woof' && ['WebGPU', 'Hybrid'].includes(settings.backend) && cpu?.id === id &&
-      cpu.browser === browser && cpu.locale === locale && cpu.settings.backend === 'CPU' &&
+    const cpu = baselines.get(id);
+    const paired = ['WebGPU', 'Hybrid'].includes(settings.backend) && cpu?.id === id &&
+      cpu.browser === browser && cpu.locale === locale &&
+      (id === 'kokoro' ? cpu.settings['kokoro-device'] === 'wasm' : cpu.settings.backend === 'CPU') &&
       cpu.settings.voice === settings.voice && cpu.settings.speed === settings.speed &&
       cpu.clips.length === clips.length && cpu.clips.every((c, i) => c.ms > 0 &&
         c.reference === clips[i].reference && c.seconds === clips[i].seconds);

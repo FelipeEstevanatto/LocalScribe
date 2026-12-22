@@ -534,7 +534,14 @@ function ttsPlugin(): TtsPlugin | null {
 const TTS_MODEL_IDS: TtsModelId[] = ['tiny-voca', 'kokoro', 'woof', 'reverb', 'phonon', 'supertonic', 'kale'];
 let ttsLanguage = '';
 let ttsPhonemizerMode: PhonemizerMode = 'fast';
-let ttsKokoroDevice: KokoroMode = 'wasm';
+let kokoroPreference: KokoroMode | 'auto' = 'auto';
+let kokoroCpuDefault: KokoroMode = 'wasm';
+
+function kokoroMode(): KokoroMode {
+  const gpu = state.webgpu.supported && !state.forceCpu;
+  if (kokoroPreference === 'auto') return gpu ? 'webgpu' : kokoroCpuDefault;
+  return kokoroPreference === 'webgpu' && !gpu ? 'wasm' : kokoroPreference;
+}
 let ttsFormatId: TtsFormat = 'mp3';
 let ttsBusy = false;
 let ttsWarmStarted = false;
@@ -1781,7 +1788,7 @@ function bindEvents(): void {
 
   els.ttsKokoroDevice.addEventListener('change', () => {
     const mode = els.ttsKokoroDevice.value;
-    ttsKokoroDevice = mode === 'webgpu' || mode === 'wasm-q8' ? mode : 'wasm';
+    kokoroPreference = mode === 'webgpu' || mode === 'wasm-q8' || mode === 'wasm' ? mode : 'auto';
     if (kokoroEngine) void kokoroEngine.dispose();
     kokoroEngine = null;
     els.ttsPreviewAudio.pause();
@@ -1789,7 +1796,7 @@ function bindEvents(): void {
     els.ttsPreviewAudio.classList.add('hidden');
     renderTtsModel();
     els.ttsStatus.textContent =
-      ttsKokoroDevice === 'webgpu'
+      kokoroMode() === 'webgpu'
         ? 'Kokoro will use WebGPU. The first generation downloads the fp32 model.'
         : 'Kokoro will use the CPU/WASM backend.';
   });
@@ -3612,7 +3619,7 @@ async function previewVoice(id: string): Promise<void> {
   if (ttsBusy || previewBusy) return;
 
   const key = ttsModelId === 'kokoro'
-    ? `${ttsModelId}:${ttsKokoroDevice}:${id}`
+    ? `${ttsModelId}:${kokoroMode()}:${id}`
     : `${ttsModelId}:${ttsLanguage}:${id}`;
   const cached = previewUrls.get(key);
 
@@ -3653,7 +3660,7 @@ async function previewVoice(id: string): Promise<void> {
       });
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
     } else if (ttsModelId === 'kokoro') {
-      const kokoroEngine = currentKokoroEngine();
+      const kokoroEngine = await currentKokoroEngine();
       await kokoroEngine.load((progress) => {
         els.ttsStatus.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
       });
@@ -3935,7 +3942,7 @@ function updateTtsDownloadHint(): void {
 
   if (ttsModelId === 'kokoro') {
     els.ttsDownloadHint.textContent =
-      ttsKokoroDevice === 'wasm-q8'
+      kokoroMode() === 'wasm-q8'
         ? 'First generation downloads about 88 MB (Q8). Later runs use the local cache.'
         : 'First generation downloads about 325 MB (FP32). Later runs use the local cache.';
     return;
@@ -6501,9 +6508,8 @@ function loadPreferences(): void {
     els.cleanMode.checked =
       currentModel().cleanMode && localStorage.getItem(CLEAN_KEY) === '1';
 
-    // Kokoro is opt-in, but when it is picked on a weak device use the Q8
-    // build instead of the 325 MB fp32 download.
-    ttsKokoroDevice = compact ? 'wasm-q8' : 'wasm';
+    // Retain the smaller CPU download for compact devices without WebGPU.
+    kokoroCpuDefault = compact ? 'wasm-q8' : 'wasm';
   } catch {
     // Storage can be disabled; defaults are fine.
   }
@@ -7104,8 +7110,9 @@ function refreshTtsFormatHint(): void {
     : 'FFmpeg fallback · loads the audio engine once.';
 }
 
-function currentKokoroEngine() {
-  const mode = ttsKokoroDevice === 'webgpu' && (state.forceCpu || !state.webgpu.supported) ? 'wasm' : ttsKokoroDevice;
+async function currentKokoroEngine() {
+  if (kokoroPreference === 'auto' && !state.forceCpu) await webgpuReady;
+  const mode = kokoroMode();
   if (kokoroEngine?.mode !== mode) {
     void kokoroEngine?.dispose();
     kokoroEngine = new KokoroEngine(mode);
@@ -7158,10 +7165,10 @@ function renderTtsModel(): void {
       ? 'WebGPU · fp32 · ~325 MB'
       : 'WebGPU · unavailable in this browser';
   }
-  if ((state.forceCpu || !state.webgpu.supported) && ttsKokoroDevice === 'webgpu') {
-    ttsKokoroDevice = 'wasm';
-  }
-  els.ttsKokoroDevice.value = ttsKokoroDevice;
+  const auto = els.ttsKokoroDevice.querySelector<HTMLOptionElement>('option[value="auto"]')!;
+  auto.textContent = state.webgpu.supported && !state.forceCpu ? 'Auto · WebGPU · FP32 · ~325 MB'
+    : kokoroCpuDefault === 'wasm-q8' ? 'Auto · CPU · Q8 · ~88 MB' : 'Auto · CPU · FP32 · ~325 MB';
+  els.ttsKokoroDevice.value = kokoroPreference === 'webgpu' && webgpuOption?.disabled ? 'wasm' : kokoroPreference;
   els.ttsVoice.replaceChildren();
 
   if (plugin) {
@@ -7225,16 +7232,16 @@ function renderTtsModel(): void {
       'An 82M-parameter StyleTTS2 model with 28 English voices. The selected weights download on first use. Apache 2.0.';
     els.ttsModelFacts.innerHTML = `
       <div><p class="field-label">Parameters</p><p class="mt-1 text-slate-300">82M</p></div>
-      <div><p class="field-label">Model size</p><p class="mt-1 text-slate-300">${ttsKokoroDevice === 'wasm-q8' ? '~88 MB Q8' : '~325 MB FP32'}</p></div>
+      <div><p class="field-label">Model size</p><p class="mt-1 text-slate-300">${kokoroMode() === 'wasm-q8' ? '~88 MB Q8' : '~325 MB FP32'}</p></div>
       <div><p class="field-label">Output</p><p class="mt-1 text-slate-300">24 kHz mono</p></div>
       <div><p class="field-label">Language</p><p class="mt-1 text-slate-300">English</p></div>
       <div><p class="field-label">Voices</p><p class="mt-1 text-slate-300">28 US/UK</p></div>
       <div><p class="field-label">Released</p><p class="mt-1 text-slate-300">Jan 2025</p></div>
     `;
     els.ttsModelCaveat.textContent =
-      ttsKokoroDevice === 'webgpu'
+      kokoroMode() === 'webgpu'
         ? 'WebGPU accelerates FP32 synthesis. Some operations run on CPU. If WebGPU fails, Kokoro retries on CPU.'
-        : `Kokoro runs on CPU/WASM with ${ttsKokoroDevice === 'wasm-q8' ? 'Q8' : 'FP32'} weights. The model and voice files are cached locally after the first generation.`;
+        : `Kokoro runs on CPU/WASM with ${kokoroMode() === 'wasm-q8' ? 'Q8' : 'FP32'} weights. The model and voice files are cached locally after the first generation.`;
     els.ttsModelLink.href =
       'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX';
     els.ttsModelLink.textContent = 'Model card ↗';
@@ -7444,7 +7451,7 @@ async function generateSpeech(): Promise<void> {
       live?.finish();
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
     } else if (ttsModelId === 'kokoro') {
-      const kokoroEngine = currentKokoroEngine();
+      const kokoroEngine = await currentKokoroEngine();
       await kokoroEngine.load((progress) => {
         const percent = progress.phase === 'ready' ? 100 : downloadPercent(progress.loaded, progress.total, 10, 5, 90);
         els.ttsProgressLabel.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);

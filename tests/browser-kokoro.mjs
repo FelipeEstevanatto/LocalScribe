@@ -58,7 +58,22 @@ try {
     ]);
     await page.context().unroute(pattern);
   }
-  console.log('Kokoro worker recovery passed.');
+  for (const forced of [false, true]) {
+    const cpu = await browser.newPage();
+    await cpu.addInitScript((force) => {
+      if (force) localStorage.setItem('localscribe:force-cpu', '1');
+      else Object.defineProperty(navigator, 'gpu', { value: undefined });
+    }, forced);
+    await cpu.goto(new URL('/text-to-speech/?ui=en', page.url()).href);
+    await cpu.selectOption('#tts-model', 'kokoro', { force: true });
+    assert.equal(await cpu.inputValue('#tts-kokoro-device'), 'auto');
+    assert.match(await cpu.locator('#tts-kokoro-device option:checked').innerText(), /CPU/);
+    assert.ok(await cpu.locator('#tts-kokoro-device option[value=webgpu]').isDisabled());
+    await cpu.selectOption('#tts-kokoro-device', 'wasm-q8');
+    assert.equal(await cpu.inputValue('#tts-kokoro-device'), 'wasm-q8');
+    await cpu.close();
+  }
+  console.log('Kokoro device defaults and worker recovery passed.');
 } finally {
   await browser.close();
 }
