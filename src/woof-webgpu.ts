@@ -144,7 +144,7 @@ export class WoofGpuDecoder {
     if (oom || validation) throw Error((oom ?? validation)!.message);
   }
 
-  async decode(hidden: Float32Array, frames: number) {
+  async decode(hidden: Float32Array | GPUBuffer, frames: number) {
     const { D, seanetContext, samplesPerFrame } = this.decoder;
     const result = new Float32Array(frames * samplesPerFrame);
     const d = this.device;
@@ -154,9 +154,15 @@ export class WoofGpuDecoder {
       const end = Math.min(start + framesPerRange, frames);
       let x = this.buffers[0];
       let skip: GPUBuffer | undefined;
-      d.queue.writeBuffer(x, 0, hidden.buffer as ArrayBuffer, hidden.byteOffset + from * D * 4, (end - from) * D * 4);
       d.pushErrorScope('validation');
       const encoder = d.createCommandEncoder();
+      const offset = from * D * 4;
+      const length = (end - from) * D * 4;
+      if (hidden instanceof Float32Array) {
+        d.queue.writeBuffer(x, 0, hidden.buffer as ArrayBuffer, hidden.byteOffset + offset, length);
+      } else {
+        encoder.copyBufferToBuffer(hidden, offset, x, 0, length);
+      }
       const pass = encoder.beginComputePass();
       for (const stage of this.stages) {
         if (stage.save) skip = x;

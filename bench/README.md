@@ -474,12 +474,13 @@ Mira output and CPU recovery after destroying the GPU device in Edge.
 
 ### Woof experimental WebGPU speech generation
 
-Choose WebGPU (Experimental) in the Woof compute menu. This runs the prefix
-and all eight autoregressive transformer layers on the GPU. The CPU handles
-seeded noise, conditioning, the flow head, stopping and the audio decoder
-transformer. Each speech frame reads back one 448-element vector. Device
-failure during generation restores the random stream and retries that piece
-on CPU.
+Choose WebGPU (Experimental) in the Woof compute menu. The GPU now runs
+the transformer, conditioning, flow head, latent projection, end-of-speech
+test, Mimi decoder transformer and waveform decoder. The CPU prepares text
+and seeded noise, submits commands and reads the first stop index every
+16 frames. A partial batch restores the noise stream for the next piece.
+Hidden states pass directly to the waveform decoder on the device. Device
+failure restores the random stream and retries that piece on CPU.
 
 Same hardware, browser, 16 English prompts, Juno, seed zero and warm-up as
 above. Times include WAV generation and exclude the first request.
@@ -487,11 +488,17 @@ above. Times include WAV generation and exclude the first request.
 | Mode | Elapsed | Speech | Real time | Word errors | Mean UTMOS |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | WebGPU waveform only | 22.11 s | 72.04 s | 3.26x | 0/177 | 4.4596 |
-| WebGPU speech and waveform | 10.37 s | 72.08 s | 6.95x | 0/177 | 4.4598 |
+| WebGPU autoregressive transformer (f0b0f75) | 10.37 s | 72.08 s | 6.95x | 0/177 | 4.4598 |
+| WebGPU all neural stages | 4.15 s | 72.04 s | 17.36x | 0/177 | 4.4600 |
 
-A repeat took 10.44 s with 16 byte-identical experimental WAVs. Compared
-with waveform-only acceleration, the first clip gained one 40 ms frame.
-GPU reductions change rounding and the differences can accumulate across
+The 8-frame prototype took 4.21 s and produced byte-identical WAVs to the
+16-frame run. This small timing difference includes both the batching change
+and removal of the hidden-state readback. The first request took 8.04 s
+including setup and warm-up speech, excluded from the table.
+
+Compared with f0b0f75, the first recording shortened by one 40 ms frame and
+the remaining durations matched. None of the WAVs were byte-identical to
+that version. GPU reductions change rounding and the differences can accumulate across
 frames. The automatic scores cannot rule out changes in delivery or timbre.
 Auto keeps waveform-only acceleration.
 

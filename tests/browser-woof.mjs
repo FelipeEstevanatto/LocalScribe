@@ -39,7 +39,7 @@ try {
     };
     self.addEventListener('message', e => {
       if (e.data.type === 'drop') {
-        if (e.data.ar) remaining = 8;
+        if (e.data.ar) remaining = 3;
         else device.destroy();
       }
     });
@@ -96,6 +96,32 @@ try {
     assert.equal(result.length, result.cpuLength);
     assert.ok(result.maxDiff < (ar ? 1e-3 : 1e-4));
   }
+  // Verify that overshooting EOS in a batch doesn't consume noise for the next piece.
+  const counts = await page.evaluate(async () => {
+    const { WoofEngine, TorchRandn, WEIGHTS_URL } = await import('/src/woof.ts');
+    const { transformer } = await import('/src/woof-transformer.ts');
+    const engine = WoofEngine.load(await (await fetch(WEIGHTS_URL)).arrayBuffer());
+    const device = await (await navigator.gpu.requestAdapter()).requestDevice();
+    try {
+      const generate = await transformer(device, engine);
+      const rng = new TorchRandn();
+      const reference = new TorchRandn();
+      rng.seed(42);
+      reference.seed(42);
+      const frames = [];
+      for (const text of ['Welcome back.', 'A second sentence checks the noise stream.']) {
+        const result = await generate(text, 'juno', rng);
+        frames.push(result.frames);
+        for (let i = 0; i < result.frames; i++) reference.randn(32);
+        const expected = reference.randn(32);
+        if (!rng.randn(32).every((v, i) => v === expected[i])) throw Error('Noise stream mismatch');
+      }
+      return frames;
+    } finally {
+      device.destroy();
+    }
+  });
+  assert.ok(counts.some((n) => n % 16 !== 0));
 } finally {
   await browser.close();
 }

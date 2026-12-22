@@ -201,7 +201,7 @@ async function handleLoad(id: number, webgpu: boolean, ar?: boolean): Promise<vo
   }
   if (gpu && ar) {
     try {
-      step = await transformer(gpu.device, engine.speech);
+      step = await transformer(gpu.device, engine);
     } catch (error) { console.warn('Woof transformer unavailable', error); }
   }
   if (!gpu) pool = await startDecoderPool(buffer);
@@ -240,19 +240,21 @@ async function handleSynthesize(
       chunks.push(Promise.resolve(engine.synthesizePiece(piece, voice, rng)));
       continue;
     }
-    let lat: Float32Array;
-    if (step) {
+    if (step && gpu) {
       const saved = rng.snapshot();
-      try { lat = await engine.generateGpuLatents(piece, voice, rng, step); }
-      catch (error) {
-        console.warn('Woof transformer failed', error);
+      try {
+        const { hidden, frames } = await step(piece, voice, rng);
+        chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
+        continue;
+      } catch (error) {
+        console.warn('Woof GPU generation failed, retrying on CPU', error);
         step = undefined;
         rng.restore(saved);
-        lat = engine.generateLatents(piece, voice, rng);
       }
-    } else lat = engine.generateLatents(piece, voice, rng);
-    const frames = lat.length / engine.mean.length;
-    const hidden = engine.dec.hidden(lat, frames, engine.mean, engine.std);
+    }
+    const lat = engine.generateLatents(piece, voice, rng);
+    const hidden = engine.dec.hidden(lat, lat.length / engine.mean.length, engine.mean, engine.std);
+    const frames = hidden.length / engine.dec.D;
     if (gpu) {
       try {
         chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
