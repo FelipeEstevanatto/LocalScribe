@@ -1,8 +1,8 @@
 import type { OrtModule } from './ort-runtime';
 import { gpuSpectralPass } from './music-gpu-fft';
 
-export async function melGpu(ort: OrtModule, weights: Uint8Array) {
-  // ORT owns both output spectra. Leave graph capture off: replay with
+export async function spectralGpu(id: 'mel' | 'kim' | 'kara', ort: OrtModule, weights: Uint8Array) {
+  // ORT owns the output spectra. Leave graph capture off: replay with
   // transient output bindings returned stale audio on alternating sections.
   const session = await ort.InferenceSession.create(weights, {
     executionProviders: ['webgpu'],
@@ -27,7 +27,7 @@ export async function melGpu(ort: OrtModule, weights: Uint8Array) {
     device.pushErrorScope('out-of-memory');
     let runPcm;
     try {
-      runPcm = await gpuSpectralPass('mel', device, ort, allocate, (feeds) => session.run(feeds));
+      runPcm = await gpuSpectralPass(id, device, ort, allocate, (feeds) => session.run(feeds), session);
     } finally {
       const allocationError = await device.popErrorScope();
       if (allocationError) throw Error(allocationError.message);

@@ -131,6 +131,52 @@ check. For the model, use the command below with only `mel` and set
 force the original CPU transforms with WebGPU inference. The longer test
 uses the same repeat and pass flags as SCNet.
 
+## Kim Vocal 2 and KARA 2 follow-up
+
+The reference is `8cdd916`, with WebGPU inference and CPU transforms.
+The updated path uses the same FP32 weights, frame counts, frequency
+cutoffs, 25% overlap and quality passes. WebGPU handles 512-point FFTs,
+the 15-way or 10-way combination, stereo spectral packing, inverse FFT,
+overlap-add and KARA's 1.065 correction and vocal subtraction. The worker
+still blends sections and shifts, builds the residual and writes WAVs.
+
+| Model | First request (s) | Warm median (s) | Speedup | Two passes (s) | Speedup |
+|---|---:|---:|---:|---:|---:|
+| Kim Vocal 2 | 2.8245 to 2.2997 | 1.0564 to 0.5840 | 1.81× | 3.4620 to 1.7501 | 1.98× |
+| KARA 2 | 1.5869 to 1.4256 | 0.7034 to 0.3817 | 1.84× | 2.2876 to 1.0959 | 2.09× |
+
+Each warm median uses three 6.8 s clips. The two-pass result is one warm
+13.6 s run of So Easy repeated twice, with the original hybrid path forced
+via the setup fallback for the baseline. Readbacks fell from 12,582,912
+bytes per Kim section and 8,388,608 per KARA section to 2,088,960 each.
+
+All per-clip vocal and music SDRs matched to four decimal places.
+Across the three clips, the largest absolute vocal sample differences
+were 2.74e-7 for Kim and 4.27e-7 for KARA. Signal-to-difference ratios
+were 125.01 and 123.77 dB. No listening test was performed.
+
+Use `SEP_VERIFY_MDX=1` and `SEP_TRANSFERS=1` with `bun bench/separation.mjs kim kara`.
+Set the device and output directory as below. Use separate directories
+for `SEP_LEGACY=1` and the updated path. The longer check uses the SCNet
+repeat and pass flags. The browser FFT test compares each MDX transform
+against its CPU filter on full and shifted short inputs.
+
+## Newer four-stem models
+
+[SubRoFormer Table II](https://arxiv.org/pdf/2611.08130#page=9) compares
+single networks on MUSDB18-HQ with no extra songs. SubRoFormer-S (22.59M)
+reports 10.29 dB mean SDR and 11.72 dB vocals. SubRoFormer-B (97.23M)
+reports 10.19 and 12.10 dB. SCNet-large (41.2M) reports 9.69 and 10.86 dB.
+The paper's 10.63 dB result uses four target-specific networks.
+
+The [public Base checkpoints](https://github.com/ArchiMickey/SubRoformer/blob/main/docs/checkpoints.md)
+use [500 additional songs](https://github.com/ArchiMickey/SubRoformer).
+The original Base EMA averages 11.59 dB in that separate evaluation.
+The [weights](https://huggingface.co/archimickey/SubRoformer) are MIT
+licensed and include FP16 safetensors. A browser implementation would
+need conversion and local testing. These results do not describe the
+SCNet Small export running in Stem Splitter.
+
 ## Reproduction
 
 Use the fixture preparation in [the model notes](model-radar-2026-12.md).

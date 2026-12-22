@@ -22,8 +22,8 @@ try {
   // Simulate an unavailable custom kernel to exercise the original hybrid path.
   if (process.env.SEP_LEGACY) await page.context().route('**/src/scnet-gpu.ts*', route =>
     route.fulfill({contentType:'text/javascript',body:'export function scnetGpu(){throw Error("Benchmark fallback")}'}));
-  if (process.env.SEP_LEGACY) await page.context().route('**/src/mel-gpu.ts*', route =>
-    route.fulfill({contentType:'text/javascript',body:'export function melGpu(){throw Error("Benchmark fallback")}'}));
+  if (process.env.SEP_LEGACY) await page.context().route('**/src/spectral-gpu.ts*', route =>
+    route.fulfill({contentType:'text/javascript',body:'export function spectralGpu(){throw Error("Benchmark fallback")}'}));
   if (webgpu) await page.context().route('**/src/music-worker.ts*', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body: await response.text() + `
@@ -37,7 +37,7 @@ try {
       const pipeline = GPUComputePassEncoder.prototype.setPipeline;
       const seen = new Set();
       GPUComputePassEncoder.prototype.setPipeline = function(p) {
-        if (/^(SCNet|Mel) /.test(p.label) && !seen.has(p.label)) {
+        if (/^(SCNet|Mel|MDX) /.test(p.label) && !seen.has(p.label)) {
           seen.add(p.label);
           console.log('Bound pipeline ' + p.label);
         }
@@ -134,8 +134,9 @@ try {
     }, { id, webgpu, passes: Number(process.env.SEP_PASSES || 1), repeat: Number(process.env.SEP_REPEAT || 1), full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
     if (reads.size) console.log('Readback bytes and counts', JSON.stringify(Object.fromEntries(reads)));
     console.log(id, JSON.stringify(results));
-    const verify = webgpu && (id === 'scnet' && process.env.SEP_VERIFY_SCNET || id === 'mel' && process.env.SEP_VERIFY_MEL);
-    const expected = process.env.SEP_LEGACY ? 0 : id === 'mel' ? 3 : 4;
+    const verify = webgpu && (id === 'scnet' && process.env.SEP_VERIFY_SCNET || id === 'mel' && process.env.SEP_VERIFY_MEL ||
+      (id === 'kim' || id === 'kara') && process.env.SEP_VERIFY_MDX);
+    const expected = process.env.SEP_LEGACY ? 0 : id === 'mel' ? 3 : id === 'scnet' ? 4 : 5;
     if ((verify && kernels.size !== expected) || !Array.isArray(results) || (webgpu && !submitted)) {
       console.error('Unverified separation run:', id);
       process.exitCode = 1;

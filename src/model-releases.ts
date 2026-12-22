@@ -55,6 +55,7 @@ const repositories: Record<string, string> = {
 const releases = new Map<string, string>([
   ...SUPPORTED_MODELS.map(({ id, release }) => [id, release] as const),
   ...RESEARCH_MODELS.flatMap(({ id, release }) => release ? [[id, release] as const] : []),
+  ['subroformer', '2026-11-05'],
   ['whisper-v3', '2023-11-06'], ['whisper-turbo', '2024-10-01'],
   ['cohere', '2026-03'], ['voxtral-3b', '2025-07-15'], ['voxtral-4b', '2026-02-04'],
   ['qwen3-tts', '2026-01-22'], ['chatterbox', '2025-05'], ['canary-qwen', '2025-07'],

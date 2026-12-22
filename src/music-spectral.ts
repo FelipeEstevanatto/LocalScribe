@@ -93,8 +93,8 @@ export function spectralPass(id: SpectralModel, gpuFft = false) {
             const weight = part && i < overlap ? i / overlap :
               part < count - 1 && i >= step ? (length - i) / overlap : 1;
             const source = 2*(out*length+i);
-            output[out][target] += weight*samples[source];
-            output[out][target+1] += weight*samples[source+1];
+            output[out][target] += weight * samples[source];
+            output[out][target + 1] += weight * samples[source + 1];
           }
         }
         continue;

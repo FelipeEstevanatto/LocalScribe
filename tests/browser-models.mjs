@@ -184,6 +184,11 @@ try {
   await panel('att-extra');
   await page.click('[data-dataset="music"]');
   await page.selectOption('[data-extra-order]', 'old');
+  const research = page.locator('.separation-grid').filter({ hasText: 'SubRoFormer-S' });
+  expect(await research.locator('span').first().innerText()).toContain('HT Demucs');
+  await page.selectOption('[data-extra-order]', 'new');
+  expect(await research.locator('span').first().innerText()).toContain('SubRoFormer-S');
+  await page.selectOption('[data-extra-order]', 'old');
   expect(await page.locator('.sep-row').first().innerText()).toContain('HTDemucs');
   await page.selectOption('[data-extra-order]', '');
   await page.locator('.sep-row').filter({hasText:'Kim Vocal 2'}).locator('summary').click();

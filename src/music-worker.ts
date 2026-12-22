@@ -1,4 +1,4 @@
-import { melGpu } from './mel-gpu';
+import { spectralGpu } from './spectral-gpu';
 import { scnetGpu } from './scnet-gpu';
 import { foldDemucsWindow } from './music-demucs';
 import { getOrt } from './ort-runtime';
@@ -155,11 +155,11 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
       console.warn('SCNet GPU setup failed, using the standard ONNX graph', error);
     }
   }
-  if (variant === 'mel' && backend === 'webgpu') {
+  if ((variant === 'mel' || variant === 'kim' || variant === 'kara') && backend === 'webgpu') {
     try {
-      session = await melGpu(ort, weights);
+      session = await spectralGpu(variant, ort, weights);
     } catch (error) {
-      console.warn('Mel GPU transform setup failed, using CPU transforms with WebGPU inference', error);
+      console.warn(variant + ' GPU transform setup failed, using CPU transforms with WebGPU inference', error);
     }
   }
   session ??= await ort.InferenceSession.create(weights, {

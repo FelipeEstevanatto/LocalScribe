@@ -1,11 +1,12 @@
 import type { Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
 
+import { mdxShaders } from './mdx-fft';
 import { formats } from './music-spectral';
 
 // One workgroup per channel and frame. Keep the model's centering,
 // reflection, FFT normalization and Hann window identical to the CPU path.
-function shaders(id: 'scnet' | 'mel') {
+function shaders(id: keyof typeof formats) {
   const { n, hop, length, frames, bins } = formats[id];
   const half = n / 2;
   const shift = 32 - Math.log2(n);
@@ -78,7 +79,10 @@ fn main(@builtin(workgroup_id) id: vec3u,@builtin(local_invocation_index) lane: 
   }
 }`;
 
+  // KARA estimates the accompaniment. Apply the same 1.065 correction
+  // as the CPU path while the original stereo samples are still resident.
   const overlap = `
+${id === 'kara' ? '@group(0) @binding(3) var<storage,read> mixPcm: array<f32>;' : ''}
 @group(0) @binding(0) var<storage,read> table: array<vec4f>;
 @group(0) @binding(1) var<storage,read> frames: array<f32>;
 @group(0) @binding(2) var<storage,read_write> pcm: array<f32>;
@@ -90,30 +94,40 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let t = id.x+${half}u;
   for(var f=max(${tail}u,t/${hop}u)-${tail}u;f<=min(${frames - 1}u,t/${hop}u);f++) {
     let i = t-f*${hop}u;
-    // Mel's 441-sample hop does not divide its 2048-sample window.
+    // A frame can end between hops for Mel and Kim.
     if (i>=${n}u) { continue; }
     sum += frames[(id.y*${frames}u+f)*${n}u+i];
     gain += table[i].w;
   }
-  pcm[(id.y/2u*${length}u+id.x)*2u+id.y%2u] = sum/(${n / scale}.0*gain);
+  let index = (id.y/2u*${length}u+id.x)*2u+id.y%2u;
+  let estimate = sum/(${n / scale}.0*gain);
+  pcm[index] = ${id === 'kara' ? 'mixPcm[index]-1.065*estimate' : 'estimate'};
 }`;
 
+  if (id === 'kim' || id === 'kara') {
+    const [analysis, pack] = mdxShaders(id, false);
+    const [synthesis, unpack] = mdxShaders(id, true);
+    return [analysis, synthesis, overlap, pack, unpack];
+  }
   return [forward, inverse, overlap];
 }
 
 export async function gpuSpectralPass(
-  id: 'scnet' | 'mel',
+  id: keyof typeof formats,
   device: GPUDevice,
   ort: OrtModule,
   allocate: (size: number, usage?: number) => GPUBuffer,
   run: (feeds: Record<string, Tensor>) => Promise<Record<string, Tensor>>,
+  names?: { inputNames: readonly string[]; outputNames: readonly string[] },
 ) {
   const { n, bins, frames: frameCount, length } = formats[id];
   const stems = id === 'scnet' ? 4 : 1;
-  const [analysis, synthesis, combine] = await Promise.all(
+  const mdx = id === 'kim' || id === 'kara';
+  const label = mdx ? 'MDX ' : id === 'scnet' ? 'SCNet ' : 'Mel ';
+  const [analysis, synthesis, combine, pack, unpack] = await Promise.all(
     shaders(id).map((code, i) =>
       device.createComputePipelineAsync({
-        label: (id === 'scnet' ? 'SCNet ' : 'Mel ') + ['FFT', 'inverse FFT', 'overlap'][i],
+        label: label + ['FFT', 'inverse FFT', 'overlap', 'pack', 'unpack'][i],
         layout: 'auto',
         compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
       }),
@@ -128,8 +142,9 @@ export async function gpuSpectralPass(
   }
   device.queue.writeBuffer(table, 0, data);
   const pcm = allocate(length * 8);
-  const re = allocate(2 * bins * frameCount * 4),
-    im = allocate(re.size);
+  const re = allocate((mdx ? 4 : 2) * bins * frameCount * 4);
+  const im = mdx ? re : allocate(re.size);
+  const parts = mdx ? allocate(2 * frameCount * n * 8) : undefined;
   const indices = allocate(16);
   const frames = allocate(stems * 2 * frameCount * n * 4);
   const output = allocate(stems * pcm.size);
@@ -168,23 +183,42 @@ export async function gpuSpectralPass(
     );
     device.queue.writeBuffer(indices, 0, new Uint32Array(picks));
     const encode = device.createCommandEncoder();
-    dispatch(encode, analysis, [table, pcm, re, im], frameCount, 2);
+    if (parts) {
+      dispatch(encode, analysis, [table, pcm, parts], frameCount * (n / 512), 2);
+      dispatch(encode, pack, [table, parts, re], (frameCount * bins) / 256, 2);
+    } else {
+      dispatch(encode, analysis, [table, pcm, re, im], frameCount, 2);
+    }
     device.queue.submit([encode.finish()]);
     const tensor = (b: GPUBuffer) =>
-      ort.Tensor.fromGpuBuffer(b, { dataType: 'float32', dims: [1, 2, bins, frameCount] });
-    const feeds = { spec_real: tensor(re), spec_imag: tensor(im) };
+      ort.Tensor.fromGpuBuffer(b, { dataType: 'float32', dims: [1, mdx ? 4 : 2, bins, frameCount] });
+    const feeds: Record<string, Tensor> = mdx
+      ? { [names!.inputNames[0]]: tensor(re) }
+      : { spec_real: tensor(re), spec_imag: tensor(im) };
     let result: Record<string, Tensor> = {};
     try {
       result = await run(feeds);
       const decode = device.createCommandEncoder();
-      dispatch(
-        decode,
-        synthesis,
-        [table, result.out_spec_real.gpuBuffer, result.out_spec_imag.gpuBuffer, frames, indices],
-        frameCount,
-        picks.length * 2,
-      );
-      dispatch(decode, combine, [table, frames, output], Math.ceil(length / 256), picks.length * 2);
+      if (parts) {
+        dispatch(
+          decode,
+          synthesis,
+          [table, result[names!.outputNames[0]].gpuBuffer, parts],
+          frameCount * (n / 512),
+          2,
+        );
+        dispatch(decode, unpack, [table, parts, frames], (frameCount * n) / 256, 2);
+      } else {
+        dispatch(
+          decode,
+          synthesis,
+          [table, result.out_spec_real.gpuBuffer, result.out_spec_imag.gpuBuffer, frames, indices],
+          frameCount,
+          picks.length * 2,
+        );
+      }
+      const mix = id === 'kara' ? [table, frames, output, pcm] : [table, frames, output];
+      dispatch(decode, combine, mix, Math.ceil(length / 256), picks.length * 2);
       const size = picks.length * pcm.size;
       decode.copyBufferToBuffer(output, 0, read, 0, size);
       device.queue.submit([decode.finish()]);

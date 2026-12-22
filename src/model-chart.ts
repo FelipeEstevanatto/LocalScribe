@@ -78,6 +78,8 @@ let hardware = 'all';
 let datasetId = 'asr';
 function separationMap(): string {
   const published = [
+    ['subroformer', 'SubRoFormer-S', '11.72', '10.29'],
+    ['subroformer', 'SubRoFormer-B', '12.10', '10.19'],
     ['scnet', 'SCNet-large', '10.86', '9.69'],
     ['scnet', 'SCNet', '9.89', '9.00'],
     ['fp16', 'HT Demucs', '7.93', '7.52'],
@@ -99,14 +101,14 @@ function separationMap(): string {
       <p class="map-guide">The first two modes share one download per precision. Both compute vocals, drums, bass and other. Choose 6 stems for guitar and piano. Piano may contain other instruments.</p>
     </section>
     <section class="map-group">
-      <div class="map-caption"><h3>Published results</h3><a href="https://arxiv.org/html/2401.13276v1#S4.T2" target="_blank" rel="noreferrer">SCNet paper ↗</a></div>
-      <p class="map-guide">MUSDB18-HQ · No extra training songs. Higher SDR means cleaner separation. These research models differ from the downloads above.</p>
+      <div class="map-caption"><h3>Published results</h3><a href="https://arxiv.org/pdf/2611.08130#page=9" target="_blank" rel="noreferrer">SubRoFormer · Table II ↗</a></div>
+      <p class="map-guide">MUSDB18-HQ · One model per mix · No extra training songs. Higher SDR is better. These are published scores, separate from the browser tests above.</p>
       <div class="trial-grid separation-grid">
         <b>Model</b><b>Vocals</b><b>4-stem avg.</b>
         ${published.map(([id, name, vocals, average]) =>
           `<span>${name} ${releaseLabel(id)}</span><span>${vocals} dB</span><span>${average} dB</span>`).join('')}
       </div>
-      <p class="map-guide">SCNet took 48% of HT Demucs’ CPU time in the authors’ test. See the local comparison above for the SCNet Small export.</p>
+      <p class="map-guide">Stem Splitter runs SCNet Small. SCNet-large and SubRoFormer are research comparisons only. The <a href="https://github.com/ArchiMickey/SubRoformer" target="_blank" rel="noreferrer">released SubRoFormer weights ↗</a> used extra training songs.</p>
     </section>`;
 }
 
