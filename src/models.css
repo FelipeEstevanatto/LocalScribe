@@ -229,6 +229,30 @@ body:not([data-view="models"]) #model-nav,
 .bench-method p { margin: 5px 0; max-width: 85ch; }
 .bench-value { text-align: right; min-width: 51px; }
 .bench-value small, .bench-engine { display: block; color: #a8aabb; font-size: 11px; font-weight: 400; margin-top: 3px; }
+.voice-prompt {
+  margin: 10px 0;
+  color: #d7d8e3;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.map-name:has(.voice-play)::before { display: none; }
+.voice-play {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #ccbeff;
+  background: #312a49;
+}
+.voice-play:hover, .voice-play[aria-pressed=true] { background: #7862db; color: white; }
+.voice-play svg { width: 17px; height: 17px; fill: currentColor; }
+.voice-play[aria-pressed=false] path:last-child,
+.voice-play[aria-pressed=true] path:first-child { display: none; }
+@container (max-width: 580px) {
+  .voice-play { width: 26px; height: 26px; }
+}
 .map-benchmark .bench-size, .map-benchmark .map-params { text-align: right; white-space: nowrap; }
 .map-benchmark [data-sort="size"] { text-align: right; justify-content: end; }
 .map-benchmark .map-details strong { color: #dedfea; font-weight: 500; }
@@ -255,6 +279,32 @@ body:not([data-view="models"]) #model-nav,
   .map-benchmark .map-name > span { min-width: 0; }
   .map-benchmark .map-details { gap: 5px; }
   .bench-value small, .bench-engine { font-size: 10px; }
+}
+
+.voice-benchmark .map-row summary, .voice-benchmark .map-columns {
+  grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)) 110px 100px 94px;
+  gap: 12px;
+}
+@container (max-width: 1000px) {
+  .voice-benchmark .map-row summary, .voice-benchmark .map-columns {
+    grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)) 110px 94px;
+  }
+  .voice-benchmark .map-params, .voice-benchmark [data-sort="params"] { display: none; }
+}
+@container (max-width: 849px) {
+  .voice-benchmark .map-row summary, .voice-benchmark .map-columns {
+    grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr));
+  }
+  .voice-benchmark .bench-size, .voice-benchmark [data-sort="size"] { display: none; }
+}
+@container (max-width: 580px) {
+  .voice-benchmark .map-row summary, .voice-benchmark .map-columns {
+    grid-template-columns: minmax(0, 1fr) 55px 51px 56px;
+    gap: 6px;
+  }
+  .voice-benchmark .map-columns button { font-size: 10px; }
+  .voice-benchmark .map-columns button svg { width: 11px; }
+  .voice-benchmark time { font-size: 10px; }
 }
 
 .trial-grid {

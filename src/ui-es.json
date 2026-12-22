@@ -1281,5 +1281,9 @@
   "Mismos clips de FLEURS en portugués de Brasil y en el mismo orden. PT indica portugués seleccionado y Auto, detección automática. Un calentamiento y una medición por clip. Sin descargas ni carga del modelo.",
   "Especificaciones de modelos",
   "Más recientes",
-  "Más antiguos"
+  "Más antiguos",
+  "Reproducir muestra",
+  "UTMOS estima la naturalidad sobre cinco. Menos errores de palabras es mejor. Escucha para comparar.",
+  "Mismos textos, voces predeterminadas y velocidad normal. Reverb usó otra grabación de Supertonic F1. Solo dos voces admiten portugués aquí.",
+  "Parakeet Ultra transcribió cada WAV. Los errores pueden proceder de ambos modelos. La velocidad es la duración del audio dividida por el tiempo de generación tras el calentamiento."
 ]

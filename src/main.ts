@@ -1506,6 +1506,7 @@ function navigate(
   } else recordStudio?.pause();
   els.viewAudio.classList.toggle('hidden', view !== 'audio');
   els.viewVideo.classList.toggle('hidden', view !== 'video');
+  if (view !== 'models') els.modelChart.querySelector('audio')?.pause();
   if (view !== 'audio') audioEditor?.pause();
   if (view !== 'video') videoEditor?.pause();
   if (view === 'video') {
@@ -5994,6 +5995,7 @@ function scrollToSelectedModel(): void {
 }
 
 function showModelPanel(id: string): void {
+  els.modelChart.querySelector('audio')?.pause();
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-model-section]')) {
     const active = button.dataset.modelSection === id;
     button.setAttribute('aria-pressed', String(active));
@@ -6430,11 +6432,16 @@ function renderPerformanceChart(): void {
       },
       selectedModelId: state.modelId,
       selectedVoiceId: ttsModelId,
-      onSelectVoice: id => {
+      onSelectVoice: (id, language) => {
         if (els.ttsModel.disabled) return;
         navigate('tts');
         els.ttsModel.value = id;
         els.ttsModel.dispatchEvent(new Event('change'));
+        if (language) {
+          const picker = id === 'reverb' ? els.ttsReverbLanguage : els.ttsLanguage;
+          picker.value = language;
+          picker.dispatchEvent(new Event('change'));
+        }
       },
       onSelectModel: (modelId, variant, language) => {
         if (state.busy !== 'idle') return;

@@ -1,5 +1,45 @@
 # Performance benchmarks
 
+## Text-to-speech comparison
+
+Use the local app on port 5174 with `BENCH_URL` set to its origin and
+`BENCH_CHANNEL=msedge`. Run these commands from the repository root.
+
+```sh
+bun bench/tts-map.mjs
+bun bench/tts-map.mjs manifest
+bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus temp/perf/tts-map/corpus.json --runs 1 --output temp/perf/tts-map/scores.json
+bun bench/tts-map.mjs naturalness
+bun bench/tts-map.mjs report
+```
+
+Each model uses a fresh browser context, default voice and normal speed.
+Generate Supertonic before Reverb. Reverb uses the separate Supertonic F1
+warm-up in the same language as its synthetic voice reference. Kokoro uses
+desktop CPU FP32. Tiny-voca uses the fast phonemizer. The two multilingual
+models use their Portuguese setting with Brazilian Portuguese text. Neither
+offers an accent selector here.
+
+One unscored warm-up covers model loading and reference preparation. Measure
+one pass through 16 identical prompts per language, from Generate to WAV
+ready, including UI work. Speed divides total generated audio seconds by
+total elapsed seconds. It varies with the device and voice's speaking rate.
+The snapshot was recorded on a Ryzen 7 5700X with an RTX 3060 Ti.
+
+The naturalness step downloads the pinned [UTMOS22 strong ONNX export](https://huggingface.co/OpenVoiceOS-Model-Exports/utmos-onnx)
+to the temporary benchmark folder. Decode each WAV to mono 16 kHz in Edge
+and run the predictor separately on each unpadded clip using Bun and the
+installed ONNX Runtime binding. Average those predictions per voice. These
+are estimates, especially for Portuguese. Compare within a language and
+listen before interpreting small differences.
+
+Parakeet Ultra W4A8 reads the WAVs back in automatic mode. Sum word edits
+and divide by all prompt words in that language. This is a small intelligibility
+test. The recognizer can make mistakes, and equal scores do not imply equally
+natural speech. The first sentence from each run is encoded at 96 kbps for
+on-demand listening. The compressed copies are excluded from scoring.
+Voice by Underdog Woof (non-commercial). Reverb-TTS is CC BY-NC 4.0.
+
 ## Model map comparison
 
 Run the app on port 5174. Set `BENCH_URL` to its origin and `BENCH_CHANNEL` to

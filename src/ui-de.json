@@ -1281,5 +1281,9 @@
   "Gleiche brasilianisch-portugiesische FLEURS-Clips in gleicher Reihenfolge. PT steht für ausgewähltes Portugiesisch, Auto für automatische Erkennung. Ein Aufwärmlauf, dann eine Messung pro Clip. Ohne Download und Ladezeit.",
   "Modelldaten",
   "Neueste zuerst",
-  "Älteste zuerst"
+  "Älteste zuerst",
+  "Hörprobe abspielen",
+  "UTMOS schätzt die Natürlichkeit auf einer Fünferskala. Weniger Wortfehler sind besser. Hörproben zum Vergleich.",
+  "Gleiche Texte, Standardstimmen und normales Tempo. Reverb nutzte eine separate Aufnahme von Supertonic F1. Nur zwei Stimmen unterstützen hier Portugiesisch.",
+  "Parakeet Ultra transkribierte jede WAV-Datei. Fehler können von beiden Modellen stammen. Tempo ist die Audiodauer geteilt durch die Erzeugungszeit nach dem Aufwärmen."
 ]

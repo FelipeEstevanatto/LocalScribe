@@ -1281,5 +1281,9 @@
   "Mêmes extraits FLEURS en portugais du Brésil dans le même ordre. PT indique le portugais sélectionné et Auto la détection automatique. Un échauffement puis une mesure par extrait. Téléchargement et chargement exclus.",
   "Fiches des modèles",
   "Plus récents",
-  "Plus anciens"
+  "Plus anciens",
+  "Écouter un extrait",
+  "UTMOS estime le naturel sur cinq. Moins il y a d’erreurs, mieux c’est. Écoutez pour comparer.",
+  "Mêmes textes, voix par défaut et vitesse normale. Reverb utilise un enregistrement distinct de Supertonic F1. Seules deux voix prennent en charge le portugais ici.",
+  "Parakeet Ultra a transcrit chaque WAV. Les erreurs peuvent venir des deux modèles. La vitesse est la durée audio divisée par le temps de génération après préchauffage."
 ]

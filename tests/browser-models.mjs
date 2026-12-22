@@ -101,6 +101,17 @@ try {
   await panel('att-extra');
   await page.click('[data-dataset="tts"]');
   expect(await reference.isVisible()).toBe(false);
+  expect(await page.inputValue('[data-scope]')).toBe('benchmark');
+  await language.selectOption('pt-BR');
+  expect(await measured.locator('.map-row').count()).toBe(2);
+  await measured.locator('[data-sort="speed"]').click();
+  expect(await measured.locator('.map-row').first().getAttribute('data-point')).toBe('supertonic-3');
+  await measured.locator('[data-sample="supertonic-pt-BR"]').click();
+  await page.waitForSelector('[data-sample][aria-pressed="true"]');
+  expect(await measured.locator('.map-row[open]').count()).toBe(0);
+  await language.selectOption('en');
+  expect(await measured.locator('[data-sample]').count()).toBe(7);
+  expect(await measured.locator('[data-sample][aria-pressed="true"]').count()).toBe(0);
   await page.selectOption('[data-order]', 'release');
   expect(await page.locator('.map-row').count()).toBe(7);
   expect(await page.locator('.map-date time').count()).toBe(7);
@@ -146,10 +157,13 @@ try {
   await page.click('.sidebar-link[data-view-link="models"]');
   await panel('att-extra');
   await page.click('[data-dataset="tts"]');
+  await page.selectOption('[data-scope]', 'benchmark');
+  await language.selectOption('pt-BR');
   await page.click('[data-point="supertonic-3"] summary');
   await page.click('[data-use="supertonic"]');
   await page.waitForSelector('#tts-model');
   expect(await page.inputValue('#tts-model')).toBe('supertonic');
+  expect(await page.inputValue('#tts-language')).toBe('pt');
   for (const [id, target] of [['kale', '#tts-model'], ['dpdf', '#studio-repair-model'], ['page-layout', '#view-vision'], ['nemotron-streaming', '#model-select']]) {
     await page.goto(link('models/'));
     await panel('att-extra');

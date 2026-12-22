@@ -1,3 +1,4 @@
+import { voiceBenchmark, voiceIds } from './tts-benchmarks';
 import { compareRelease, releaseDate, releaseLabel } from './model-releases';
 import { compareMeasuredModels, benchmarks, type BenchmarkLanguage, type Measure } from './asr-benchmarks';
 import { browserTrials } from './browser-trials';
@@ -15,13 +16,8 @@ interface ModelChartOptions {
   onSeparate(mode: string, engine?: 'demucs' | SpectralModel): void;
   onTrial(id: string): void;
   onSelectModel(id: string, variant?: string, language?: string): void;
-  onSelectVoice(id: string): void;
+  onSelectVoice(id: string, language?: string): void;
 }
-
-const voiceIds: Record<string, string> = {
-  'supertonic-3': 'supertonic', 'phonon-31m': 'phonon', kokoro: 'kokoro', 'tiny-voca': 'tiny-voca', woof: 'woof',
-  reverb: 'reverb', kale: 'kale',
-};
 
 function downloadSize(point: ModelChartPoint): number | undefined {
   const model = SUPPORTED_MODELS.find(entry => entry.id === point.catalogModelId);
@@ -75,6 +71,7 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
 }
 
 let speechScope = 'benchmark';
+let voiceScope = 'benchmark';
 let extraOrder = '';
 let benchmarkLanguage: BenchmarkLanguage = 'en';
 let hardware = 'all';
@@ -114,7 +111,8 @@ function separationMap(): string {
 }
 
 let includeExternal = false;
-let order: Measure = 'error';
+type SortKey = Measure | 'mos';
+let order: SortKey = 'error';
 let descending = false;
 
 // Benchmark scores stay in their original test groups. The catalog supplies
@@ -138,6 +136,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           <option value="app">In this app</option><option value="all">All models</option>
         </select>
         <select class="select" aria-label="Sort models" data-order>
+          <option value="mos-desc">UTMOS ↓</option><option value="mos">UTMOS ↑</option>
           <option value="error">Lowest error</option><option value="error-desc">Highest error</option>
           <option value="speed-desc">Fastest first</option><option value="speed">Slowest first</option>
           <option value="size">Smallest download</option><option value="size-desc">Largest download</option>
@@ -165,23 +164,28 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
   for (const button of buttons) {
     button.onclick = () => {
       datasetId = button.dataset.dataset!;
+      if (datasetId === 'tts' && voiceScope === 'benchmark') {
+        order = 'mos';
+        descending = true;
+      }
       draw();
     };
   }
   scope.onchange = () => {
     if (datasetId === 'asr') {
       speechScope = scope.value;
-    }
+    } else voiceScope = scope.value;
     includeExternal = scope.value === 'all';
     draw();
   };
   sort.onchange = () => {
-    order = sort.value.split('-')[0] as Measure;
+    order = sort.value.split('-')[0] as SortKey;
     descending = sort.value.endsWith('-desc');
     draw();
   };
 
   function draw() {
+    content.querySelector('audio')?.pause();
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === datasetId));
     const standalone = !MODEL_CHART_DATASETS.some(data => data.id === datasetId);
     container.querySelector<HTMLElement>('.map-filters')!.hidden = standalone;
@@ -216,9 +220,9 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
     const data = MODEL_CHART_DATASETS.find(entry => entry.id === datasetId)!;
     const speech = data.id === 'asr';
-    const measured = speech && speechScope === 'benchmark';
+    const measured = (speech ? speechScope : voiceScope) === 'benchmark';
     for (const option of scope.options) {
-      option.hidden = option.value === 'app' ? speech : !speech && option.value !== 'all';
+      option.hidden = option.value === 'app' ? speech : !speech && !['all', 'benchmark'].includes(option.value);
       option.disabled = option.hidden;
     }
     if (research) {
@@ -233,10 +237,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
     scope.value = measured ? 'benchmark' : includeExternal ? 'all' : speech ? 'reference' : 'app';
     for (const option of sort.options) {
-      option.hidden = !measured && option.value.startsWith('speed');
+      option.hidden = (!measured && option.value.startsWith('speed')) ||
+        ((!measured || speech) && option.value.startsWith('mos'));
       option.disabled = option.hidden;
     }
-    if (!measured && order === 'speed') { order = 'error'; descending = false; }
+    if ((!measured && order === 'speed') || (order === 'mos' && (speech || !measured))) { order = 'error'; descending = false; }
     sort.value = sortValue();
     const current = speech ? options.selectedModelId : options.selectedVoiceId;
     const appId = (point: ModelChartPoint) => speech ? point.catalogModelId : voiceIds[point.id];
@@ -279,7 +284,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       </details>`;
     }
 
-    function column(key: Measure, title: string) {
+    function column(key: SortKey, title: string) {
       const active = key === order;
       const direction = active ? (descending ? 'descending' : 'ascending') : 'none';
       const icon = !active ? 'M8 20V4m-5 5 5-5 5 5m3-5v16m-5-5 5 5 5-5'
@@ -291,50 +296,62 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
 
     function benchmarkTable() {
-      const suite = benchmarks[benchmarkLanguage];
+      const asr = benchmarks[benchmarkLanguage];
+      const voices = voiceBenchmark(benchmarkLanguage, order, descending);
+      const suite = speech ? asr : voices;
       const measuredModels = suite.models;
-      const rows = compareMeasuredModels(benchmarkLanguage, order, descending, hardware);
+      const rows = speech ? compareMeasuredModels(benchmarkLanguage, order === 'mos' ? 'error' : order, descending, hardware) : voices.models;
       const maxError = Math.max(...measuredModels.map(row => row.error), 1);
       const maxSpeed = Math.max(...measuredModels.map(row => row.speed));
       const helpOpen = content.querySelector('.bench-method[open]') ? ' open' : '';
-      return `<section class="map-group map-benchmark" data-source="benchmark">
+      return `<section class="map-group map-benchmark${speech ? '' : ' voice-benchmark'}" data-source="benchmark">
         <div class="map-caption">
           <div class="bench-corpus">
             <select class="select" aria-label="Benchmark language" data-benchmark-language>
               <option value="en">English</option>
               <option value="pt-BR">Brazilian Portuguese</option>
             </select>
-            <h3>${suite.clips} <span>clips</span> · ${suite.seconds.toFixed(2)} s · ${suite.words} <span>words</span></h3>
+            <h3>${suite.clips} <span>clips</span> · ${speech ? asr.seconds.toFixed(2) + ' s · ' : ''}${suite.words} <span>words</span></h3>
           </div>
-          <div class="bench-devices" role="group" aria-label="Compute">
+          ${speech ? `<div class="bench-devices" role="group" aria-label="Compute">
             ${['all', 'wasm', 'webgpu'].map(device => `<button type="button" data-backend="${device}" aria-pressed="${hardware === device}">${device === 'all' ? 'All' : device === 'wasm' ? 'CPU' : 'WebGPU'}</button>`).join('')}
-          </div>
+          </div>` : '<audio preload="none" data-voice-sample></audio>'}
         </div>
-        <p class="map-guide">Lower error is better. Speed is measured against real time.</p>
+        ${speech ? '<p class="map-guide">Lower error is better. Speed is measured against real time.</p>' :
+          `<p class="map-guide">UTMOS estimates naturalness out of five. Lower word error is better. Listen to compare.</p>
+          <p class="voice-prompt" data-no-i18n lang="${benchmarkLanguage}">“${voices.text}”</p>`}
         <details class="bench-method"${helpOpen}><summary>How we tested</summary>
-          <p>${suite.browser} · ${suite.cpu} · ${suite.gpu}</p>
+          <p>${suite.browser} · ${asr.cpu} · ${asr.gpu}</p>
+          ${speech ? `
           <p>${benchmarkLanguage === 'pt-BR' ? 'Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded.' : 'Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.'}</p>
           <p>Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.</p>
-          <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>
+          <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>` :
+            `<p>Same texts, default voices and normal speed. Reverb used a separate Supertonic F1 recording. Only two voices support Portuguese here.</p>
+            <p>Parakeet Ultra transcribed each WAV. Errors can come from either model. Speed is audio duration divided by generation time after warm-up.</p>
+            <a href="https://huggingface.co/OpenVoiceOS-Model-Exports/utmos-onnx" target="_blank" rel="noreferrer">UTMOS22 strong ↗</a>
+            <p data-no-i18n>Voice by Underdog Woof · NC · Reverb-TTS · CC BY-NC 4.0</p>`}
         </details>
-        <div class="map-columns"><span>Model</span>${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}${column('release', 'Released')}</div>
+        <div class="map-columns"><span>Model</span>${speech ? '' : column('mos', 'UTMOS')}${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}${column('release', 'Released')}</div>
         ${rows.map(run => `<details class="map-row" data-point="${run.point.id}"${expanded.has(run.point.id) ? ' open' : ''}>
           <summary>
-            <span class="map-name"><span>${run.name}${run.id === current ? ' <small>Selected</small>' : ''}
-              ${releaseLabel(run.id)}<span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}${benchmarkLanguage === 'pt-BR' ? run.language ? ' · PT' : ' · Auto' : ''}</span>
+            <span class="map-name">${'voice' in run ? `<button type="button" class="voice-play" aria-pressed="false" data-sample="${run.id}-${benchmarkLanguage}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+              <span class="sr-only"><span>Play sample</span> ${run.name}</span></button>` : ''}<span>${run.name}${run.id === current ? ' <small>Selected</small>' : ''}
+              ${releaseLabel('voice' in run ? run.point.id : run.id)}<span class="bench-engine" data-no-i18n>${'voice' in run ? run.voice : `${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}${benchmarkLanguage === 'pt-BR' ? run.language ? ' · PT' : ' · Auto' : ''}`}</span>
             </span></span>
+            ${'mos' in run ? metric(run.mos.toFixed(2), run.mos / 5) : ''}
             ${metric(run.error.toFixed(2) + '%', run.error / maxError, run.errors + ' / ' + suite.words)}
             ${metric(run.speed.toFixed(2) + '×', run.speed / maxSpeed, run.seconds.toFixed(2) + ' s')}
             <span class="bench-size">${formatBytes(run.size)}</span>
             <span class="map-params">${parameters(run.point)}</span>
-            <span class="map-date">${releaseLabel(run.id)}</span>
+            <span class="map-date">${releaseLabel('voice' in run ? run.point.id : run.id)}</span>
           </summary>
           <div class="map-details">
             <div>
-              <p><strong>${run.errors} <span>word errors</span></strong> · ${run.seconds.toFixed(2)} <span>s decode</span></p>
+              <p><strong>${run.errors} <span>word errors</span></strong> · ${run.seconds.toFixed(2)} ${'voice' in run ? 's → ' + run.duration.toFixed(2) + ' s' : '<span>s decode</span>'}</p>
               <p>${formatBytes(run.size)} · ${parameters(run.point)} parameters · ${run.point.license ?? ''}</p>
             </div>
-            <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${run.variant}" data-language="${run.language ?? ''}"><span>Select model</span> →</button>
+            <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${'variant' in run ? run.variant : ''}" data-language="${run.language ?? ''}"><span>Select model</span> →</button>
           </div>
         </details>`).join('')}
       </section>`;
@@ -371,6 +388,26 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       group('publisher', 'Publisher results', 'Different test sets. Scores cannot be ranked together.') +
       group('clarity', 'Speech clarity', 'Share of words flagged as unclear by forced alignment. This is a different metric from word error rate.') +
       group('archive', 'Earlier leaderboard results', 'November evaluation. Compare within this group only.', data.sourceUrl, data.sourceLabel + ' · Nov 2026');
+    const player = content.querySelector<HTMLAudioElement>('audio[data-voice-sample]');
+    if (player) {
+      let active: HTMLButtonElement | undefined;
+      const reset = () => active?.setAttribute('aria-pressed', 'false');
+      player.onpause = reset;
+      player.onended = reset;
+      player.onplaying = () => active?.setAttribute('aria-pressed', 'true');
+      for (const button of content.querySelectorAll<HTMLButtonElement>('[data-sample]')) {
+        button.onclick = event => {
+          event.preventDefault();
+          if (active === button && !player.paused) return player.pause();
+          reset();
+          active = button;
+          player.src = import.meta.env.BASE_URL + 'voice-samples/' + button.dataset.sample + '.mp3';
+          void player.play().catch(() => {
+            if (active === button && player.error) player.controls = true;
+          });
+        };
+      }
+    }
     const language = content.querySelector<HTMLSelectElement>('[data-benchmark-language]');
     if (language) {
       language.value = benchmarkLanguage;
@@ -389,9 +426,9 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
     for (const button of content.querySelectorAll<HTMLButtonElement>('[data-sort]')) {
       button.onclick = () => {
-        const key = button.dataset.sort as Measure;
+        const key = button.dataset.sort as SortKey;
         const source = button.closest<HTMLElement>('[data-source]')!.dataset.source;
-        descending = key === order ? !descending : key === 'speed' || key === 'release';
+        descending = key === order ? !descending : key === 'mos' || key === 'speed' || key === 'release';
         order = key;
         sort.value = sortValue();
         draw();
@@ -408,7 +445,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       button.onclick = () => {
         const id = button.dataset.use!;
         if (speech) options.onSelectModel(id, button.dataset.variant ?? points.find(point => point.catalogModelId === id)?.variant, button.dataset.language);
-        else options.onSelectVoice(id);
+        else options.onSelectVoice(id, button.dataset.language);
       };
     }
   }

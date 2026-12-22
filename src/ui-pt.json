@@ -1281,5 +1281,9 @@
   "Mesmos clipes do FLEURS em português brasileiro, na mesma ordem. PT indica português selecionado e Auto, detecção automática. Um aquecimento e uma medição por clipe. Downloads e carregamento excluídos.",
   "Especificações dos modelos",
   "Mais recentes",
-  "Mais antigos"
+  "Mais antigos",
+  "Ouvir amostra",
+  "O UTMOS estima a naturalidade de um a cinco. Quanto menor o erro de palavras, melhor. Ouça para comparar.",
+  "Mesmos textos, vozes padrão e velocidade normal. O Reverb usou uma gravação separada da Supertonic F1. Só duas vozes aceitam português aqui.",
+  "O Parakeet Ultra transcreveu cada WAV. Os erros podem vir de qualquer um dos modelos. A velocidade é a duração do áudio dividida pelo tempo de geração após o aquecimento."
 ]

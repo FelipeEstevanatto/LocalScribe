@@ -214,5 +214,5 @@ for (const device of devices) {
 
 mkdirSync('temp/perf/results', { recursive: true });
 const name = `temp/perf/results/${portuguese ? 'pt-br-' : ''}${warmup ? 'warm-' : ''}stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
-writeFileSync(name, JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
+writeFileSync(opt('output', name), JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
 console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));
