@@ -1,3 +1,4 @@
+import type { MusicModelVariant } from './music-model';
 import { abortError } from './errors';
 import type { MusicRequest, MusicResponse } from './music-worker';
 
@@ -27,7 +28,10 @@ function dispose(): void {
  * for the same model, then releases it after a short idle period so a big
  * separation model does not stay in memory for the rest of the session.
  */
-export async function runMusicTool(request: MusicRequest, signal: AbortSignal, onProgress: (progress: MusicProgress) => void): Promise<Result> {
+export async function runMusicTool(
+  request: MusicRequest, signal: AbortSignal, onProgress: (progress: MusicProgress) => void,
+  cpuFallback?: () => MusicModelVariant,
+): Promise<Result> {
   signal.throwIfAborted();
   if (shared?.busy) throw new Error('The separation engine is already running.');
   const gpu = 'webgpu' in request && request.webgpu;
@@ -40,7 +44,7 @@ export async function runMusicTool(request: MusicRequest, signal: AbortSignal, o
     console.warn('Stem Splitter WebGPU failed, retrying on CPU', error);
     onProgress({ type: 'progress', stage: 'prepare', message: 'Retrying on CPU' });
     signal.throwIfAborted();
-    return runWorker({ ...request, webgpu: false }, signal, onProgress);
+    return runWorker({ ...request, variant: cpuFallback?.() ?? request.variant, webgpu: false }, signal, onProgress);
   }
 }
 

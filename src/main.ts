@@ -655,6 +655,10 @@ function startJob(label: string, view: AppView, repeat?: { audioAction?: SavedJo
     context(file, settings = '') {
       entry.fileName = file || null;
       entry.settings = settings;
+      // An automatic SCNet job can finish with HTDemucs after GPU failure.
+      if (view === 'audio' && (tool === 'remover' || tool === 'batch')) {
+        Object.assign(controls, audioEditor?.separationSettings());
+      }
       job.context(file, settings);
     },
     finish(message, ok = true) {
@@ -2372,6 +2376,7 @@ function bindEvents(): void {
   els.forceCpu.addEventListener('change', () => {
     deviceChosen = false;
     state.forceCpu = els.forceCpu.checked;
+    audioEditor?.refreshSeparationDevice();
     try { localStorage.setItem('localscribe:force-cpu', state.forceCpu ? '1' : '0'); } catch { /* Session only. */ }
     handleModelSettingsChange();
   });
@@ -5275,6 +5280,7 @@ function setInferenceDevice(cpu: boolean): void {
   }
 
   state.forceCpu = cpu;
+  audioEditor?.refreshSeparationDevice();
   els.forceCpu.checked = cpu;
   handleModelSettingsChange();
   showToast(
@@ -6805,6 +6811,7 @@ async function refreshStorageStatus(): Promise<void> {
 }
 
 function renderWebGpuStatus(): void {
+  audioEditor?.refreshSeparationDevice();
   if (state.webgpu.supported) {
     setTone(els.webgpuStatus, 'Available', 'good');
     els.webgpuStatus.title = 'The encoder will request the WebGPU execution provider first.';

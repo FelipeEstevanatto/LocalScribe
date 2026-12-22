@@ -257,7 +257,15 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const modelToggle = $<HTMLButtonElement>('model-toggle');
   const modelDialog = $<HTMLDialogElement>('model-dialog');
   type Engine = 'demucs' | SpectralModel;
-  const engines: Record<string, Engine> = { vocals: 'demucs', stems: 'demucs', stems6: 'demucs' };
+  // An absent override follows device detection and the user's CPU setting.
+  const engines: Partial<Record<string, Engine>> = {};
+  let autoGpuFailed = false;
+  function defaultEngine(mode: string): Engine {
+    return mode !== 'stems6' && !autoGpuFailed && options.useWebGPU?.('scnet') ? 'scnet' : 'demucs';
+  }
+  function selectedEngine(mode: string): Engine {
+    return engines[mode] ?? defaultEngine(mode);
+  }
   const modelVariant = $<HTMLSelectElement>('model-variant');
   const separate = $<HTMLButtonElement>('separate');
   const mixerBox = $('mixer');
@@ -875,10 +883,27 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   }
 
   function separationVariant(batch = false): MusicModelVariant {
-    const engine = engines[batch ? 'vocals' : stemMode];
+    const engine = selectedEngine(batch ? 'vocals' : stemMode);
     if (engine !== 'demucs') return engine;
     const prefix = !batch && stemMode === 'stems6' ? '6s-' : '';
     return (prefix + modelVariant.value) as MusicModelVariant;
+  }
+
+  function separationDevice(variant: MusicModelVariant, file: string, runs: number, batch = false) {
+    const mode = batch ? 'vocals' : stemMode;
+    const automatic = !engines[mode] && mode !== 'stems6';
+    const webgpu = !(automatic && autoGpuFailed) && options.useWebGPU?.(variant);
+    // Explicit model choices retry the same weights. Automatic SCNet jobs
+    // switch to HTDemucs for this retry and subsequent files in the batch.
+    const fallback = modelVariant.value as MusicModelVariant;
+    const cpuFallback = automatic && variant === 'scnet' ? () => {
+      autoGpuFailed = true;
+      describeSeparation();
+      const config = separationContext(fallback, runs);
+      activeJob?.context(file, batch ? config + ' · ' + format.value.toUpperCase() : config);
+      return fallback;
+    } : undefined;
+    return { webgpu, cpuFallback };
   }
 
   function separationContext(variant: MusicModelVariant, runs: number): string {
@@ -930,12 +955,13 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         ? MUSIC_MODEL_VARIANTS[((mode === 'stems6' ? '6s-' : '') + modelVariant.value) as MusicModelVariant]
         : SPECTRAL_MODELS[id];
       const label = id === 'demucs' ? (mode === 'stems6' ? 'HTDemucs 6s' : 'HTDemucs') : spec.label;
-      const hint = 'hint' in spec ? spec.hint : mode === 'stems6' ? 'Includes guitar and piano' : 'Default · balanced separation';
+      const hint = 'hint' in spec ? spec.hint : mode === 'stems6' ? 'Includes guitar and piano' : 'Balanced separation';
       const option = document.createElement('button');
       option.type = 'button';
       option.dataset.engine = id;
-      option.setAttribute('aria-pressed', String(id === engines[mode]));
-      option.innerHTML = '<span class="engine-mark"></span><span><strong>' + label + '</strong><small>' + hint +
+      option.setAttribute('aria-pressed', String(id === selectedEngine(mode)));
+      const badge = mode !== 'stems6' && id === defaultEngine(mode) ? 'Default · ' : '';
+      option.innerHTML = '<span class="engine-mark"></span><span><strong>' + label + '</strong><small>' + badge + hint +
         '</small></span><span>' + Math.round(spec.bytes / 1e6) + ' MB<small>' +
         ('precision' in spec ? spec.precision : modelVariant.value.toUpperCase()) + '</small></span>';
       option.onclick = () => { chooseEngine(id); modelDialog.close(); };
@@ -974,6 +1000,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const task = stemMode === 'vocals' ? 'vocals' : 'stems';
     const variant = separationVariant();
     const runs = Number(passes.value);
+    const device = separationDevice(variant, name, runs);
     const label = task === 'vocals' ? 'Removing vocals' : `Splitting into ${MUSIC_MODEL_VARIANTS[variant].stems.length} stems`;
     void run(label + '…', async (signal) => {
       activeJob?.context(name, separationContext(variant, runs));
@@ -983,7 +1010,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         audio = await inspectEditorAudio(blob, signal);
       }
       player.pause();
-      const result = await runMusicTool({ task, variant, blob, audio, passes: runs, webgpu: options.useWebGPU?.(variant) }, signal, musicProgress);
+      const result = await runMusicTool({ task, variant, blob, audio, passes: runs, webgpu: device.webgpu }, signal, musicProgress, device.cpuFallback);
       signal.throwIfAborted();
       if (result.type !== 'stems') return;
       progress.show('Loading stems for playback…');
@@ -2106,10 +2133,12 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     let rendered: Blob;
     if (separation) {
       const variant = separationVariant(true);
-      const result = await runMusicTool({ task: 'vocals', variant, webgpu: options.useWebGPU?.(variant), blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
+      const runs = Number(passes.value);
+      const device = separationDevice(variant, item.file.name, runs, true);
+      const result = await runMusicTool({ task: 'vocals', variant, webgpu: device.webgpu, blob: wav, audio, passes: runs }, signal, (update) => {
         if (update.stage === 'separate' && update.fraction !== undefined) report(0.15 + 0.7 * update.fraction);
         else if (update.stage === 'download' && update.total) progress.bytes('Downloading the separation model', update.loaded ?? 0, update.total, 'First use only');
-      });
+      }, device.cpuFallback);
       if (result.type !== 'stems') throw new Error('Separation returned no stems.');
       rendered = result.stems.find((stem) => stem.name === (op === 'vocals' ? 'Vocals' : 'Instrumental'))!.blob;
     } else {
@@ -2200,6 +2229,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
 
   return {
     chooseEngine,
+    refreshSeparationDevice() {
+      autoGpuFailed = false;
+      describeSeparation();
+    },
     async prepareRepeat(file: File) {
       const previous = current();
       await open(async () => file);
@@ -2212,7 +2245,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       return true;
     },
     separationSettings() {
-      return { mode: stemMode, engine: engines[tab === 'batch' ? 'vocals' : stemMode] };
+      const mode = tab === 'batch' ? 'vocals' : stemMode;
+      return { mode, engine: selectedEngine(mode) };
     },
     restoreSeparation(mode: string, engine: string) {
       if (tab === 'remover') stemModeButtons.find(button => button.dataset.stemMode === mode)?.click();

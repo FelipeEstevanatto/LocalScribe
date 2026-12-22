@@ -38,11 +38,11 @@ export function separationTrials(order = '') {
         <span>${time.toFixed(2)} s<i style="width:${100 * fastest / time}%"></i></span>
       </summary>
       <div class="sep-info">
-        <p class="map-guide">${"hint" in spec ? spec.hint : "Balanced separation · default"}</p>
+        <p class="map-guide">${"hint" in spec ? spec.hint : "Balanced separation · CPU default"}</p>
         <div class="sep-scores"><b>Track</b><b>Vocals</b><b>Music</b><b>Time</b></div>
         ${clips.map(([t,v,m],i) => `<div class="sep-scores"><span>${songs[i]}</span><span>${v.toFixed(2)}</span><span>${m.toFixed(2)}</span><span>${t.toFixed(2)} s</span></div>`).join('')}
         <p class="map-guide">First run with local weights · ${first.toFixed(2)} s. Previous CPU median · ${previous.toFixed(2)} s. WebGPU speedup · ${(previous/time).toFixed(2)}×.</p>
-        ${model === 'scnet' ? '<p class="map-guide">GPU recurrence and FFT · 8.45× faster than the previous hybrid run (3.08 s). Four stems · 0.39 s.</p>' : ''}
+        ${model === 'scnet' ? '<p class="map-guide">WebGPU default · 8.45× faster than the previous hybrid run (3.08 s). Four stems · 0.39 s.</p>' : ''}
         <div class="map-caption">
           <button class="btn-secondary" data-trial-engine="${model === 'fp16' ? 'demucs' : model}">Use ${name} →</button>
           ${model === "scnet" ? '<button class="btn-secondary" data-separate="stems" data-trial-engine="scnet">4 stems →</button>' : ""}
