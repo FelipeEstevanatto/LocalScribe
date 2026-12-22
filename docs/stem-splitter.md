@@ -98,6 +98,39 @@ To reproduce, use the command below with just `scnet` and set
 `SEP_STEMS=1` for four outputs, or `SEP_REPEAT=2 SEP_PASSES=2 SEP_QUICK=1`
 for the boundary check. Keep output directories separate for each run.
 
+## Mel-Band RoFormer follow-up
+
+The baseline for this comparison is `fe369a7`, with WebGPU inference and
+CPU transforms. The same pinned FP16 model now uses WebGPU for the
+2048-point FFT, inverse FFT and Hann window overlap-add. Each section
+keeps all 801 frames and the 441-sample hop. The CPU still prepares the
+input PCM, blends sections, averages shifts, subtracts vocals from the mix
+and writes WAVs. GPU graph capture is disabled because replay produced
+incorrect vocals on two clips.
+
+| Test | Previous (s) | Updated (s) | Time saved |
+|---|---:|---:|---:|
+| First request, local weights | 7.3203 | 7.4913 | -2.3% |
+| Three clips, warm median | 1.1656 | 1.0900 | 6.5% |
+| Repeated So Easy clip, two passes, warm | 5.1202 | 4.2211 | 17.6% |
+
+The last row is one 13.6 s test across a section boundary. Startup times
+vary. GPU readbacks per section dropped from two spectra of 6,568,208
+bytes each to one stereo PCM buffer of 2,822,400 bytes. The benchmark
+counts buffers mapped for reading, excluding uploads.
+
+Mean vocal SDR went from 13.0343 to 13.0334 dB. The largest absolute
+per-clip change was 0.0040 dB. The signal-to-difference ratio against
+the old vocal output was 51.82 dB across all three clips. No listening
+test was performed. With the model bypassed, the forward and inverse
+transforms reproduced stereo samples within 0.00000036 of full scale.
+
+Run `bun tests/browser-music-fft.mjs` against Vite for the transform
+check. For the model, use the command below with only `mel` and set
+`SEP_VERIFY_MEL=1` and `SEP_TRANSFERS=1`. Add `SEP_LEGACY=1` to
+force the original CPU transforms with WebGPU inference. The longer test
+uses the same repeat and pass flags as SCNet.
+
 ## Reproduction
 
 Use the fixture preparation in [the model notes](model-radar-2026-12.md).

@@ -1,6 +1,6 @@
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
-import { scnetFft } from './scnet-fft';
+import { gpuSpectralPass } from './music-gpu-fft';
 import { splitScnet } from './scnet-graph';
 
 // Each lane computes all four gates of one neuron for four sequences.
@@ -238,7 +238,7 @@ export async function scnetGpu(ort: OrtModule, bytes: Uint8Array) {
     device.pushErrorScope('out-of-memory');
     let runPcm;
     try {
-      runPcm = gpuFft ? await scnetFft(device, ort, allocate, run) : undefined;
+      runPcm = gpuFft ? await gpuSpectralPass('scnet', device, ort, allocate, run) : undefined;
     } finally {
       const allocationError = await device.popErrorScope();
       if (allocationError) throw Error(allocationError.message);

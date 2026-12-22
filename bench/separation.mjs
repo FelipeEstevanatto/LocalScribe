@@ -22,15 +22,24 @@ try {
   // Simulate an unavailable custom kernel to exercise the original hybrid path.
   if (process.env.SEP_LEGACY) await page.context().route('**/src/scnet-gpu.ts*', route =>
     route.fulfill({contentType:'text/javascript',body:'export function scnetGpu(){throw Error("Benchmark fallback")}'}));
+  if (process.env.SEP_LEGACY) await page.context().route('**/src/mel-gpu.ts*', route =>
+    route.fulfill({contentType:'text/javascript',body:'export function melGpu(){throw Error("Benchmark fallback")}'}));
   if (webgpu) await page.context().route('**/src/music-worker.ts*', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body: await response.text() + `
+      if (${!!process.env.SEP_TRANSFERS}) {
+        const map = GPUBuffer.prototype.mapAsync;
+        GPUBuffer.prototype.mapAsync = function(mode, offset, size) {
+          if (mode === GPUMapMode.READ) console.log('Readback ' + (size ?? this.size));
+          return map.apply(this, arguments);
+        };
+      }
       const pipeline = GPUComputePassEncoder.prototype.setPipeline;
       const seen = new Set();
       GPUComputePassEncoder.prototype.setPipeline = function(p) {
-        if (p.label?.startsWith('SCNet ') && !seen.has(p.label)) {
+        if (/^(SCNet|Mel) /.test(p.label) && !seen.has(p.label)) {
           seen.add(p.label);
-          console.log(p.label);
+          console.log('Bound pipeline ' + p.label);
         }
         return pipeline.call(this,p);
       };
@@ -44,14 +53,20 @@ try {
       };
     `});
   });
+  const reads = new Map();
+  page.on('console', m => {
+    const match = /^Readback (\d+)$/.exec(m.text());
+    if (match) reads.set(match[1], (reads.get(match[1]) || 0) + 1);
+  });
   const kernels = new Set();
-  page.on('console', m => { if (m.text().startsWith('SCNet ')) kernels.add(m.text()); });
+  page.on('console', m => { if (m.text().startsWith('Bound pipeline ')) kernels.add(m.text()); });
   let submitted = false;
   page.on('console', m => { if (m.text() === 'GPU submission') submitted = true; });
   for (const id of process.argv.slice(2)) {
     console.log('testing',id);
     submitted = false;
     kernels.clear();
+    reads.clear();
     const results = await page.evaluate(async ({ id, quick, webgpu, full, passes, repeat }) => {
       const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/music-model.ts');
       const { url, bytes } = MUSIC_MODEL_VARIANTS[id];
@@ -117,9 +132,10 @@ try {
       } finally { worker.terminate(); await cache.delete(url); }
       return rows;
     }, { id, webgpu, passes: Number(process.env.SEP_PASSES || 1), repeat: Number(process.env.SEP_REPEAT || 1), full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
+    if (reads.size) console.log('Readback bytes and counts', JSON.stringify(Object.fromEntries(reads)));
     console.log(id, JSON.stringify(results));
-    const verify = id === 'scnet' && webgpu && process.env.SEP_VERIFY_SCNET;
-    const expected = process.env.SEP_LEGACY ? 0 : 4;
+    const verify = webgpu && (id === 'scnet' && process.env.SEP_VERIFY_SCNET || id === 'mel' && process.env.SEP_VERIFY_MEL);
+    const expected = process.env.SEP_LEGACY ? 0 : id === 'mel' ? 3 : 4;
     if ((verify && kernels.size !== expected) || !Array.isArray(results) || (webgpu && !submitted)) {
       console.error('Unverified separation run:', id);
       process.exitCode = 1;

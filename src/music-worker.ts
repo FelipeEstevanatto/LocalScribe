@@ -1,3 +1,4 @@
+import { melGpu } from './mel-gpu';
 import { scnetGpu } from './scnet-gpu';
 import { foldDemucsWindow } from './music-demucs';
 import { getOrt } from './ort-runtime';
@@ -152,6 +153,13 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
       session = await scnetGpu(ort, weights);
     } catch (error) {
       console.warn('SCNet GPU setup failed, using the standard ONNX graph', error);
+    }
+  }
+  if (variant === 'mel' && backend === 'webgpu') {
+    try {
+      session = await melGpu(ort, weights);
+    } catch (error) {
+      console.warn('Mel GPU transform setup failed, using CPU transforms with WebGPU inference', error);
     }
   }
   session ??= await ort.InferenceSession.create(weights, {

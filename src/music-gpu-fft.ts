@@ -1,19 +1,28 @@
 import type { Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
 
-// One workgroup per channel and frame. The shared 4096-point transform
-// requires 32 KiB. Smaller devices keep the existing CPU spectral pass.
-const fft = `
+import { formats } from './music-spectral';
+
+// One workgroup per channel and frame. Keep the model's centering,
+// reflection, FFT normalization and Hann window identical to the CPU path.
+function shaders(id: 'scnet' | 'mel') {
+  const { n, hop, length, frames, bins } = formats[id];
+  const half = n / 2;
+  const shift = 32 - Math.log2(n);
+  const tail = Math.ceil(n / hop) - 1;
+  const scale = id === 'scnet' ? 64 : 1;
+  const edge = (frames - 1) * hop;
+  const fft = `
 @group(0) @binding(0) var<storage,read> table: array<vec4f>;
-var<workgroup> z: array<vec2f,4096>;
+var<workgroup> z: array<vec2f,${n}>;
 fn transform(lane: u32) {
-  for(var halfSize=1u; halfSize<4096u; halfSize*=2u) {
+  for(var halfSize=1u; halfSize<${n}u; halfSize*=2u) {
     workgroupBarrier();
-    for(var i=lane;i<2048u;i+=256u) {
+    for(var i=lane;i<${half}u;i+=256u) {
       let k = i % halfSize;
       let a = i*2u-k;
       let b = a+halfSize;
-      let w = table[k*(2048u/halfSize)].xy;
+      let w = table[k*(${half}u/halfSize)].xy;
       let v = z[b];
       let p = vec2f(w.x*v.x-w.y*v.y, w.x*v.y+w.y*v.x);
       let u = z[a];
@@ -25,32 +34,32 @@ fn transform(lane: u32) {
 }
 `;
 
-const forward =
-  fft +
-  `
+  const forward =
+    fft +
+    `
 @group(0) @binding(1) var<storage,read> pcm: array<vec2f>;
 @group(0) @binding(2) var<storage,read_write> re: array<f32>;
 @group(0) @binding(3) var<storage,read_write> im: array<f32>;
 @compute @workgroup_size(256)
 fn main(@builtin(workgroup_id) id: vec3u,@builtin(local_invocation_index) lane: u32) {
-  for(var i=lane;i<4096u;i+=256u) {
-    let t = u32(abs(i32(id.x*1024u+i)-2048));
-    let j = min(t,972798u-t);
+  for(var i=lane;i<${n}u;i+=256u) {
+    let t = u32(abs(i32(id.x*${hop}u+i)-${half}));
+    let j = min(t,${2 * edge - 2}u-t);
     var sample = 0.0;
-    if (j<485100u) { sample = pcm[j][id.y]; }
-    z[reverseBits(i)>>20u] = vec2f(sample*table[i].z,0.0);
+    if (j<${length}u) { sample = pcm[j][id.y]; }
+    z[reverseBits(i)>>${shift}u] = vec2f(sample*table[i].z,0.0);
   }
   transform(lane);
-  for(var k=lane;k<=2048u;k+=256u) {
-    let offset = (id.y*2049u+k)*476u+id.x;
-    re[offset] = z[k].x/64.0;
-    im[offset] = z[k].y/64.0;
+  for(var k=lane;k<=${half}u;k+=256u) {
+    let offset = (id.y*${bins}u+k)*${frames}u+id.x;
+    re[offset] = z[k].x/${scale}.0;
+    im[offset] = z[k].y/${scale}.0;
   }
 }`;
 
-const inverse =
-  fft +
-  `
+  const inverse =
+    fft +
+    `
 @group(0) @binding(1) var<storage,read> re: array<f32>;
 @group(0) @binding(2) var<storage,read> im: array<f32>;
 @group(0) @binding(3) var<storage,read_write> frames: array<f32>;
@@ -58,64 +67,72 @@ const inverse =
 @compute @workgroup_size(256)
 fn main(@builtin(workgroup_id) id: vec3u,@builtin(local_invocation_index) lane: u32) {
   let channel = picks[id.y/2u]*2u+id.y%2u;
-  for(var i=lane;i<4096u;i+=256u) {
-    let k = min(i,4096u-i);
-    let offset = (channel*2049u+k)*476u+id.x;
-    z[reverseBits(i)>>20u] = vec2f(re[offset],select(im[offset],-im[offset],i<=2048u));
+  for(var i=lane;i<${n}u;i+=256u) {
+    let k = min(i,${n}u-i);
+    let offset = (channel*${bins}u+k)*${frames}u+id.x;
+    z[reverseBits(i)>>${shift}u] = vec2f(re[offset],select(im[offset],-im[offset],i<=${half}u));
   }
   transform(lane);
-  for(var i=lane;i<4096u;i+=256u) {
-    frames[(id.y*476u+id.x)*4096u+i] = z[i].x*table[i].z;
+  for(var i=lane;i<${n}u;i+=256u) {
+    frames[(id.y*${frames}u+id.x)*${n}u+i] = z[i].x*table[i].z;
   }
 }`;
 
-const overlap = `
+  const overlap = `
 @group(0) @binding(0) var<storage,read> table: array<vec4f>;
 @group(0) @binding(1) var<storage,read> frames: array<f32>;
 @group(0) @binding(2) var<storage,read_write> pcm: array<f32>;
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if(id.x>=485100u) {return;}
+  if(id.x>=${length}u) {return;}
   var sum = 0.0;
   var gain = 0.0;
-  let t = id.x+2048u;
-  for(var f=max(3u,t/1024u)-3u;f<=min(475u,t/1024u);f++) {
-    let i = t-f*1024u;
-    sum += frames[(id.y*476u+f)*4096u+i];
+  let t = id.x+${half}u;
+  for(var f=max(${tail}u,t/${hop}u)-${tail}u;f<=min(${frames - 1}u,t/${hop}u);f++) {
+    let i = t-f*${hop}u;
+    // Mel's 441-sample hop does not divide its 2048-sample window.
+    if (i>=${n}u) { continue; }
+    sum += frames[(id.y*${frames}u+f)*${n}u+i];
     gain += table[i].w;
   }
-  pcm[(id.y/2u*485100u+id.x)*2u+id.y%2u] = sum/(64.0*gain);
+  pcm[(id.y/2u*${length}u+id.x)*2u+id.y%2u] = sum/(${n / scale}.0*gain);
 }`;
 
-export async function scnetFft(
+  return [forward, inverse, overlap];
+}
+
+export async function gpuSpectralPass(
+  id: 'scnet' | 'mel',
   device: GPUDevice,
   ort: OrtModule,
   allocate: (size: number, usage?: number) => GPUBuffer,
   run: (feeds: Record<string, Tensor>) => Promise<Record<string, Tensor>>,
 ) {
+  const { n, bins, frames: frameCount, length } = formats[id];
+  const stems = id === 'scnet' ? 4 : 1;
   const [analysis, synthesis, combine] = await Promise.all(
-    [forward, inverse, overlap].map((code, i) =>
+    shaders(id).map((code, i) =>
       device.createComputePipelineAsync({
-        label: 'SCNet ' + ['FFT', 'inverse FFT', 'overlap'][i],
+        label: (id === 'scnet' ? 'SCNet ' : 'Mel ') + ['FFT', 'inverse FFT', 'overlap'][i],
         layout: 'auto',
         compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
       }),
     ),
   );
-  const table = allocate(4096 * 16);
-  const data = new Float32Array(4096 * 4);
-  for (let i = 0; i < 4096; i++) {
-    const phase = (-2 * Math.PI * i) / 4096;
+  const table = allocate(n * 16);
+  const data = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const phase = (-2 * Math.PI * i) / n;
     const w = 0.5 - 0.5 * Math.cos(phase);
     data.set([Math.cos(phase), Math.sin(phase), w, w * w], 4 * i);
   }
   device.queue.writeBuffer(table, 0, data);
-  const pcm = allocate(485100 * 8);
-  const re = allocate(2 * 2049 * 476 * 4),
+  const pcm = allocate(length * 8);
+  const re = allocate(2 * bins * frameCount * 4),
     im = allocate(re.size);
   const indices = allocate(16);
-  const frames = allocate(8 * 476 * 4096 * 4);
-  const output = allocate(4 * pcm.size);
+  const frames = allocate(stems * 2 * frameCount * n * 4);
+  const output = allocate(stems * pcm.size);
   const read = allocate(output.size, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
   function dispatch(
     encoder: GPUCommandEncoder,
@@ -141,7 +158,7 @@ export async function scnetFft(
     begin.clearBuffer(pcm);
     device.queue.submit([begin.finish()]);
     const offset = Math.max(0, -base);
-    const valid = Math.min(485100, samples.length / 2 - base);
+    const valid = Math.min(length, samples.length / 2 - base);
     device.queue.writeBuffer(
       pcm,
       offset * 8,
@@ -151,10 +168,10 @@ export async function scnetFft(
     );
     device.queue.writeBuffer(indices, 0, new Uint32Array(picks));
     const encode = device.createCommandEncoder();
-    dispatch(encode, analysis, [table, pcm, re, im], 476, 2);
+    dispatch(encode, analysis, [table, pcm, re, im], frameCount, 2);
     device.queue.submit([encode.finish()]);
     const tensor = (b: GPUBuffer) =>
-      ort.Tensor.fromGpuBuffer(b, { dataType: 'float32', dims: [1, 2, 2049, 476] });
+      ort.Tensor.fromGpuBuffer(b, { dataType: 'float32', dims: [1, 2, bins, frameCount] });
     const feeds = { spec_real: tensor(re), spec_imag: tensor(im) };
     let result: Record<string, Tensor> = {};
     try {
@@ -164,10 +181,10 @@ export async function scnetFft(
         decode,
         synthesis,
         [table, result.out_spec_real.gpuBuffer, result.out_spec_imag.gpuBuffer, frames, indices],
-        476,
+        frameCount,
         picks.length * 2,
       );
-      dispatch(decode, combine, [table, frames, output], Math.ceil(485100 / 256), picks.length * 2);
+      dispatch(decode, combine, [table, frames, output], Math.ceil(length / 256), picks.length * 2);
       const size = picks.length * pcm.size;
       decode.copyBufferToBuffer(output, 0, read, 0, size);
       device.queue.submit([decode.finish()]);
