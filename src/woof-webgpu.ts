@@ -78,7 +78,7 @@ export class WoofGpuDecoder {
   private readback!: GPUBuffer;
   private lost = false;
 
-  private constructor(private device: GPUDevice, private decoder: WoofDecoder) {
+  private constructor(readonly device: GPUDevice, private decoder: WoofDecoder) {
     void device.lost.then(() => { this.lost = true; });
   }
 

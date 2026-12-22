@@ -471,3 +471,35 @@ differed by one PCM16 step. All 16 durations matched. Both runs measured
 zero errors over 177 words and 4.46 mean UTMOS rounded to two decimals.
 Run `bun tests/browser-woof.mjs` with the Vite dev server running to check
 Mira output and CPU recovery after destroying the GPU device in Edge.
+
+### Woof experimental WebGPU speech generation
+
+Choose WebGPU (Experimental) in the Woof compute menu. This runs the prefix
+and all eight autoregressive transformer layers on the GPU. The CPU handles
+seeded noise, conditioning, the flow head, stopping and the audio decoder
+transformer. Each speech frame reads back one 448-element vector. Device
+failure during generation restores the random stream and retries that piece
+on CPU.
+
+Same hardware, browser, 16 English prompts, Juno, seed zero and warm-up as
+above. Times include WAV generation and exclude the first request.
+
+| Mode | Elapsed | Speech | Real time | Word errors | Mean UTMOS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WebGPU waveform only | 22.11 s | 72.04 s | 3.26x | 0/177 | 4.4596 |
+| WebGPU speech and waveform | 10.37 s | 72.08 s | 6.95x | 0/177 | 4.4598 |
+
+A repeat took 10.44 s with 16 byte-identical experimental WAVs. Compared
+with waveform-only acceleration, the first clip gained one 40 ms frame.
+GPU reductions change rounding and the differences can accumulate across
+frames. The automatic scores cannot rule out changes in delivery or timbre.
+Auto keeps waveform-only acceleration.
+
+Run the WebGPU baseline above first. The experimental commands use an
+isolated output directory and leave the Model map snapshot unchanged.
+
+```sh
+WOOF_DEVICE=ar bun bench/tts-map.mjs woof
+bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus temp/perf/tts-woof-ar/corpus.json --runs 1 --output temp/perf/tts-woof-ar/scores.json
+WOOF_DEVICE=ar bun bench/tts-map.mjs naturalness
+```

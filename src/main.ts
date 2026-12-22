@@ -7106,9 +7106,10 @@ function refreshTtsFormatHint(): void {
 
 function currentWoofEngine(): WoofTtsEngine {
   const webgpu = state.webgpu.supported && !state.forceCpu && els.ttsWoofDevice.value !== 'cpu';
-  if (woofEngine?.webgpu !== webgpu) {
+  const ar = webgpu && els.ttsWoofDevice.value === 'ar';
+  if (woofEngine?.webgpu !== webgpu || woofEngine.ar !== ar) {
     woofEngine?.dispose();
-    woofEngine = new WoofTtsEngine(webgpu);
+    woofEngine = new WoofTtsEngine(webgpu, ar);
   }
   return woofEngine;
 }
@@ -7120,7 +7121,11 @@ function renderTtsModel(): void {
   const previousVoice = els.ttsVoice.value;
   els.ttsModel.value = ttsModelId;
   byId('tts-woof-device-field').classList.toggle('hidden', !woof);
-  els.ttsWoofDevice.options[1].disabled = state.forceCpu || !state.webgpu.supported;
+  for (const option of Array.from(els.ttsWoofDevice.options)) {
+    if (option.value !== 'webgpu' && option.value !== 'ar') continue;
+    option.disabled = state.forceCpu || !state.webgpu.supported;
+    if (option.disabled && option.selected) els.ttsWoofDevice.value = 'auto';
+  }
   els.ttsKokoroDeviceField.classList.toggle('hidden', !kokoro);
   els.ttsPhonemizerField.classList.toggle('hidden', kokoro || woof || reverb);
   els.ttsReverbFields.classList.toggle('hidden', !reverb);
@@ -7194,7 +7199,7 @@ function renderTtsModel(): void {
       <div><p class="field-label">License</p><p class="mt-1 text-amber-200/80">Non-commercial</p></div>
     `;
     els.ttsModelCaveat.textContent =
-      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. WebGPU decodes the waveform. Speech generation stays on CPU. The speed slider does not affect Woof.`;
+      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. Auto uses WebGPU for waveform decoding when available. Experimental mode also accelerates speech generation and may change the delivery. The speed slider does not affect Woof.`;
     els.ttsModelLink.href =
       'https://huggingface.co/ConwayResearch/Underdog-Woof';
     els.ttsModelLink.textContent = 'Model card ↗';
@@ -7578,7 +7583,10 @@ async function generateSpeech(): Promise<void> {
     els.ttsProgressDetail.textContent = '100%';
     speechProgress(100);
     showSpeechResult(output);
-    if (ttsModelId === 'woof' && woofEngine) els.ttsMeta.textContent += ' · ' + woofEngine.backend;
+    if (ttsModelId === 'woof' && woofEngine) {
+      els.ttsMeta.dataset.backend = woofEngine.backend;
+      els.ttsMeta.textContent += ' · ' + (woofEngine.backend === 'AR' ? 'WebGPU (experimental)' : woofEngine.backend);
+    }
     completed = true;
     els.ttsStatus.textContent = `The ${output.extension.toUpperCase()} audio is ready. Play it here or download it; everything was generated locally.`;
   } catch (error) {

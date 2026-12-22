@@ -24,7 +24,7 @@ export interface WoofProgress {
 }
 
 export type WoofWorkerRequest =
-  | { id: number; type: 'load'; webgpu: boolean }
+  | { id: number; type: 'load'; webgpu: boolean; ar?: boolean }
   | { id: number; type: 'synthesize'; text: string; voice: string; seed: number };
 
 export type WoofWorkerResponse =
@@ -33,7 +33,7 @@ export type WoofWorkerResponse =
       type: 'progress';
     } & WoofProgress)
   | { id: number; type: 'loaded' }
-  | { id: number; type: 'result'; samples: Float32Array; sampleRate: number; webgpu: boolean }
+  | { id: number; type: 'result'; samples: Float32Array; sampleRate: number; webgpu: boolean; ar?: boolean }
   | { id: number; type: 'error'; message: string };
 
 interface Pending {
@@ -48,12 +48,12 @@ function abortError(): DOMException {
 }
 
 type WoofWorkerPayload =
-  | { type: 'load'; webgpu: boolean }
+  | { type: 'load'; webgpu: boolean; ar?: boolean }
   | { type: 'synthesize'; text: string; voice: string; seed: number };
 
 export class WoofTtsEngine {
   backend = '';
-  constructor(readonly webgpu: boolean) {}
+  constructor(readonly webgpu: boolean, readonly ar = false) {}
   private worker: Worker | null = null;
   private pending = new Map<number, Pending>();
   private nextId = 1;
@@ -146,7 +146,7 @@ export class WoofTtsEngine {
     signal?: AbortSignal,
   ): Promise<void> {
     await this.request(
-      { type: 'load', webgpu: this.webgpu },
+      { type: 'load', webgpu: this.webgpu, ar: this.ar },
       {
         signal,
         onMessage: (message) => {
@@ -176,7 +176,7 @@ export class WoofTtsEngine {
       throw new Error('Woof returned an unexpected response.');
     }
 
-    this.backend = message.webgpu ? 'WebGPU' : 'CPU';
+    this.backend = message.ar ? 'AR' : message.webgpu ? 'WebGPU' : 'CPU';
     return ttsResultFromSamples(message.samples, message.sampleRate);
   }
 

@@ -897,7 +897,21 @@ class SpeechModel {
 		return out;
 	}
 
-	generate(
+	generate(...args: Parameters<SpeechModel['steps']>): Float32Array {
+		const steps = this.steps(...args);
+		let next = steps.next();
+		while (!next.done) {
+			const { input, position } = next.value;
+			for (let l = 0; l < this.cfg.L; l++) {
+				if (position === 0) this.prefixBlock(l, input, input.length / this.cfg.d);
+				else this.block1(l, input, position);
+			}
+			next = steps.next(input.subarray(input.length - this.cfg.d));
+		}
+		return next.value;
+	}
+
+	*steps(
 		voice: Float32Array,
 		textIds: number[],
 		maxFrames: number,
@@ -905,8 +919,8 @@ class SpeechModel {
 		eosThreshold: number,
 		minFramesPerChar: number,
 		rng: TorchRandn,
-	): Float32Array {
-		const { d, L, latent } = this.cfg;
+	): Generator<{input: Float32Array; position: number}, Float32Array, Float32Array> {
+		const { d, latent } = this.cfg;
 		const voiceFrames = voice.length / d;
 		const p0 = voiceFrames + textIds.length + 1;
 		const frames = Math.min(maxFrames, this.maxLen - p0);
@@ -923,8 +937,7 @@ class SpeechModel {
 			for (let k = 0; k < d; k++) x[row * d + k] = this.textEmb[id * d + k];
 		}
 		x.set(this.bos, (p0 - 1) * d);
-		for (let l = 0; l < L; l++) this.prefixBlock(l, x, p0);
-		const xLast = x.slice((p0 - 1) * d, p0 * d);
+		const xLast = yield { input: x, position: 0 };
 		let [s, e] = this.cond(xLast);
 		const eosT = Math.log(eosThreshold / (1 - eosThreshold));
 		const out = new Float32Array(frames * latent);
@@ -942,8 +955,8 @@ class SpeechModel {
 				out[f * latent + i] = z[i];
 			}
 			gemvF(ctx, this.latIn.w, this.latIn.b, z);
-			for (let l = 0; l < L; l++) this.block1(l, ctx, p0 + f);
-			const res = this.cond(ctx);
+			const hidden = yield { input: ctx, position: p0 + f };
+			const res = this.cond(hidden);
 			s = res[0];
 			e = res[1];
 			n = f + 1;
@@ -1616,6 +1629,17 @@ export class WoofEngine {
 	}
 
 	/** Speech model only: the latents for one piece (frames x latent). */
+	async generateGpuLatents(text: string, voiceId: string, rng: TorchRandn,
+		step: (input: Float32Array, position: number) => Promise<Float32Array>) {
+		const voice = this.voices[voiceId];
+		if (!voice) throw Error('Unknown Woof voice');
+		const steps = this.speech.steps(voice, encodeText(text), this.maxFrames, TEMP,
+			EOS_THRESHOLD, MIN_SECONDS_PER_CHAR * (this.fps / 12.5), rng);
+		let next = steps.next();
+		while (!next.done) next = steps.next(await step(next.value.input, next.value.position));
+		return next.value;
+	}
+
 	generateLatents(
 		text: string,
 		voiceId: string,

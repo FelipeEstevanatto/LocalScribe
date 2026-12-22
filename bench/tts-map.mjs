@@ -4,7 +4,11 @@ import { resolve } from 'node:path';
 import { referenceWords } from '../src/benchmark.ts';
 import { Mp3Encoder } from '@breezystack/lamejs';
 
-const root = 'temp/perf/tts-map';
+const experimental = process.env.WOOF_DEVICE === 'ar';
+const root = experimental ? 'temp/perf/tts-woof-ar' : 'temp/perf/tts-map';
+if (experimental && !['woof', 'naturalness'].includes(process.argv[2])) {
+  throw Error('Use WOOF_DEVICE=ar only for woof generation or naturalness scoring.');
+}
 const prompts = {
   en: [
     'The morning train leaves after breakfast and arrives just before noon.',
@@ -110,12 +114,13 @@ async function generate(browser, id, locale) {
     const clips = [];
     for (const [i, text] of prompts[locale].entries()) clips.push(await speak(page, text, key + '-' + i + '.wav'));
     if (id === 'woof') {
-      settings.backend = (await page.innerText('#tts-meta')).split(' · ').pop();
+      settings.backend = await page.getAttribute('#tts-meta', 'data-backend');
       console.log('Woof backend', settings.backend);
-      if (['webgpu', 'cpu'].includes(process.env.WOOF_DEVICE) && process.env.WOOF_DEVICE !== settings.backend.toLowerCase()) throw Error('Unexpected Woof backend');
+      if (['webgpu', 'cpu', 'ar'].includes(process.env.WOOF_DEVICE) && process.env.WOOF_DEVICE !== settings.backend.toLowerCase()) throw Error('Unexpected Woof backend');
     }
     const run = JSON.stringify({ id, locale, settings, browser: browser.version(), clips });
     await Bun.write(root + '/' + key + '.json', run);
+    if (experimental) await Bun.write(root + '/corpus.json', JSON.stringify(clips));
     if (id === 'woof' && settings.backend === 'CPU') await Bun.write(root + '/woof-cpu.json', run);
   } finally { await page.close(); }
 }

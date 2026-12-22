@@ -19,7 +19,10 @@ import type { WoofWorkerRequest, WoofWorkerResponse } from './woof-tts';
 import type { WoofDecoderRequest, WoofDecoderResponse } from './woof-decoder-worker';
 import { WoofGpuDecoder } from './woof-webgpu';
 
+import { transformer } from './woof-transformer';
+
 let engine: WoofEngine | null = null;
+let step: Awaited<ReturnType<typeof transformer>> | undefined;
 let gpu: WoofGpuDecoder | null = null;
 
 /**
@@ -183,7 +186,7 @@ async function loadWeights(id: number): Promise<ArrayBuffer> {
   return bytes.buffer;
 }
 
-async function handleLoad(id: number, webgpu: boolean): Promise<void> {
+async function handleLoad(id: number, webgpu: boolean, ar?: boolean): Promise<void> {
   if (engine) {
     post({ id, type: 'loaded' });
     return;
@@ -195,6 +198,11 @@ async function handleLoad(id: number, webgpu: boolean): Promise<void> {
   if (webgpu) {
     try { gpu = await WoofGpuDecoder.create(engine.dec); }
     catch (error) { console.warn('Woof WebGPU unavailable, using CPU', error); }
+  }
+  if (gpu && ar) {
+    try {
+      step = await transformer(gpu.device, engine.speech);
+    } catch (error) { console.warn('Woof transformer unavailable', error); }
   }
   if (!gpu) pool = await startDecoderPool(buffer);
   post({ id, type: 'loaded' });
@@ -232,7 +240,17 @@ async function handleSynthesize(
       chunks.push(Promise.resolve(engine.synthesizePiece(piece, voice, rng)));
       continue;
     }
-    const lat = engine.generateLatents(piece, voice, rng);
+    let lat: Float32Array;
+    if (step) {
+      const saved = rng.snapshot();
+      try { lat = await engine.generateGpuLatents(piece, voice, rng, step); }
+      catch (error) {
+        console.warn('Woof transformer failed', error);
+        step = undefined;
+        rng.restore(saved);
+        lat = engine.generateLatents(piece, voice, rng);
+      }
+    } else lat = engine.generateLatents(piece, voice, rng);
     const frames = lat.length / engine.mean.length;
     const hidden = engine.dec.hidden(lat, frames, engine.mean, engine.std);
     if (gpu) {
@@ -240,6 +258,7 @@ async function handleSynthesize(
         chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
       } catch (error) {
         console.warn('Woof WebGPU failed, continuing on CPU', error);
+        step = undefined;
         gpu.dispose();
         gpu = null;
         // Reuse the same hidden states. Repeating generation would advance the RNG.
@@ -261,14 +280,14 @@ async function handleSynthesize(
     offset += chunk.length;
   }
 
-  post({ id, type: 'result', samples, sampleRate: SAMPLE_RATE, webgpu: !!gpu }, [samples.buffer]);
+  post({ id, type: 'result', samples, sampleRate: SAMPLE_RATE, ar: !!step, webgpu: !!gpu }, [samples.buffer]);
 }
 
 self.onmessage = (event: MessageEvent<WoofWorkerRequest>) => {
   const request = event.data;
 
   if (request.type === 'load') {
-    void handleLoad(request.id, request.webgpu).catch((error: unknown) => {
+    void handleLoad(request.id, request.webgpu, request.ar).catch((error: unknown) => {
       engine = null;
       post({
         id: request.id,
