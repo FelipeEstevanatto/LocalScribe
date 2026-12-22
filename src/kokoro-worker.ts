@@ -69,6 +69,7 @@ async function handle(message: KokoroWorkerRequest): Promise<void> {
       if (!tts) throw new Error('The Kokoro model is not loaded yet.');
       const result = await tts.generate(message.text, { voice: message.voice, speed: message.speed });
       const audio = result.audio;
+      if (!audio.length || !audio.every(Number.isFinite)) throw Error('Kokoro returned invalid audio.');
       scope.postMessage({ id, type: 'done', audio, sampleRate: result.sampling_rate }, [audio.buffer]);
     } else {
       const loaded = tts;

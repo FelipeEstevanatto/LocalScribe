@@ -3653,7 +3653,7 @@ async function previewVoice(id: string): Promise<void> {
       });
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
     } else if (ttsModelId === 'kokoro') {
-      if (!kokoroEngine) kokoroEngine = new KokoroEngine(ttsKokoroDevice);
+      const kokoroEngine = currentKokoroEngine();
       await kokoroEngine.load((progress) => {
         els.ttsStatus.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
       });
@@ -7104,6 +7104,15 @@ function refreshTtsFormatHint(): void {
     : 'FFmpeg fallback · loads the audio engine once.';
 }
 
+function currentKokoroEngine() {
+  const mode = ttsKokoroDevice === 'webgpu' && (state.forceCpu || !state.webgpu.supported) ? 'wasm' : ttsKokoroDevice;
+  if (kokoroEngine?.mode !== mode) {
+    void kokoroEngine?.dispose();
+    kokoroEngine = new KokoroEngine(mode);
+  }
+  return kokoroEngine;
+}
+
 function currentWoofEngine(): WoofTtsEngine {
   const webgpu = state.webgpu.supported && !state.forceCpu && els.ttsWoofDevice.value !== 'cpu';
   const ar = webgpu && els.ttsWoofDevice.value !== 'hybrid';
@@ -7144,12 +7153,12 @@ function renderTtsModel(): void {
     'option[value="webgpu"]',
   );
   if (webgpuOption) {
-    webgpuOption.disabled = !state.webgpu.supported;
-    webgpuOption.textContent = state.webgpu.supported
+    webgpuOption.disabled = !state.webgpu.supported || state.forceCpu;
+    webgpuOption.textContent = state.forceCpu ? 'WebGPU · disabled in Settings' : state.webgpu.supported
       ? 'WebGPU · fp32 · ~325 MB'
       : 'WebGPU · unavailable in this browser';
   }
-  if (!state.webgpu.supported && ttsKokoroDevice === 'webgpu') {
+  if ((state.forceCpu || !state.webgpu.supported) && ttsKokoroDevice === 'webgpu') {
     ttsKokoroDevice = 'wasm';
   }
   els.ttsKokoroDevice.value = ttsKokoroDevice;
@@ -7224,7 +7233,7 @@ function renderTtsModel(): void {
     `;
     els.ttsModelCaveat.textContent =
       ttsKokoroDevice === 'webgpu'
-        ? 'Kokoro runs through kokoro-js on WebGPU with the fp32 ONNX model (about 325 MB, downloaded once). The first load also compiles GPU kernels; later generations reuse them. No text is uploaded.'
+        ? 'WebGPU accelerates FP32 synthesis. Some operations run on CPU. If WebGPU fails, Kokoro retries on CPU.'
         : `Kokoro runs on CPU/WASM with ${ttsKokoroDevice === 'wasm-q8' ? 'Q8' : 'FP32'} weights. The model and voice files are cached locally after the first generation.`;
     els.ttsModelLink.href =
       'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX';
@@ -7435,7 +7444,7 @@ async function generateSpeech(): Promise<void> {
       live?.finish();
       result = ttsResultFromSamples(audio.samples, audio.sampleRate);
     } else if (ttsModelId === 'kokoro') {
-      if (!kokoroEngine) kokoroEngine = new KokoroEngine(ttsKokoroDevice);
+      const kokoroEngine = currentKokoroEngine();
       await kokoroEngine.load((progress) => {
         const percent = progress.phase === 'ready' ? 100 : downloadPercent(progress.loaded, progress.total, 10, 5, 90);
         els.ttsProgressLabel.textContent = withTransfer(ttsMeter, progress.text, progress.loaded, progress.total);
@@ -7583,6 +7592,12 @@ async function generateSpeech(): Promise<void> {
     els.ttsProgressDetail.textContent = '100%';
     speechProgress(100);
     showSpeechResult(output);
+    if (ttsModelId === 'kokoro' && kokoroEngine) {
+      const backend = kokoroEngine.backend;
+      els.ttsMeta.dataset.backend = backend;
+      els.ttsMeta.textContent += ' · ' + (backend === 'webgpu' ? 'WebGPU · FP32' :
+        backend === 'wasm-q8' ? 'CPU · Q8' : kokoroEngine.mode === 'webgpu' ? 'CPU fallback · FP32' : 'CPU · FP32');
+    }
     if (ttsModelId === 'woof' && woofEngine) {
       els.ttsMeta.dataset.backend = woofEngine.backend;
       els.ttsMeta.textContent += ' · ' + (woofEngine.backend === 'Hybrid' ? 'WebGPU + CPU' : woofEngine.backend);

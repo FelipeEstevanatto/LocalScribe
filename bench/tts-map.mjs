@@ -5,7 +5,12 @@ import { referenceWords } from '../src/benchmark.ts';
 import { Mp3Encoder } from '@breezystack/lamejs';
 
 const experimental = process.env.WOOF_DEVICE === 'ar';
-const root = experimental ? 'temp/perf/tts-woof-ar' : 'temp/perf/tts-map';
+const kokoro = process.env.KOKORO_DEVICE;
+if (kokoro && (process.argv.length !== 3 || !['webgpu', 'wasm'].includes(kokoro) ||
+    !['kokoro', 'naturalness'].includes(process.argv[2]) || experimental)) {
+  throw Error('Use KOKORO_DEVICE=webgpu or wasm with kokoro or naturalness.');
+}
+const root = kokoro ? 'temp/perf/kokoro-' + kokoro : experimental ? 'temp/perf/tts-woof-ar' : 'temp/perf/tts-map';
 if (experimental && !['woof', 'naturalness'].includes(process.argv[2])) {
   throw Error('Use WOOF_DEVICE=ar only for woof generation or naturalness scoring.');
 }
@@ -88,6 +93,25 @@ async function speak(page, text, file) {
 
 async function generate(browser, id, locale) {
   const page = await browser.newPage();
+  let submissions = 0;
+  if (kokoro === 'webgpu') {
+    // Dev server only. Confirm execution inside the worker, independently of the UI label.
+    page.on('console', m => { if (m.text() === 'Kokoro GPU submit') submissions++; });
+    await page.context().route('**/src/kokoro-worker.ts*', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: await response.text() + `
+        const submit = GPUQueue.prototype.submit;
+        let reported = false;
+        self.addEventListener('message', e => { if (e.data.type === 'generate') reported = false; });
+        GPUQueue.prototype.submit = function(...args) {
+          const result = submit.apply(this, args);
+          if (!reported) console.log('Kokoro GPU submit');
+          reported = true;
+          return result;
+        };
+      ` });
+    });
+  }
   page.setDefaultTimeout(15000);
   page.on('pageerror', console.error);
   page.on('dialog', d => d.accept());
@@ -97,6 +121,7 @@ async function generate(browser, id, locale) {
     await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
     await page.selectOption('#tts-model', id, { force: true });
     await page.selectOption('#tts-format', 'wav');
+    if (kokoro) await page.selectOption('#tts-kokoro-device', kokoro);
     if (id === 'woof') await page.selectOption('#tts-woof-device', experimental ? 'webgpu' : process.env.WOOF_DEVICE ?? 'auto');
     const lang = locale === 'en' ? 'en' : 'pt';
     if (id === 'supertonic') await page.selectOption('#tts-language', lang);
@@ -112,7 +137,12 @@ async function generate(browser, id, locale) {
     console.log(key, settings);
     await speak(page, warmup[locale], key + '-warm.wav');
     const clips = [];
-    for (const [i, text] of prompts[locale].entries()) clips.push(await speak(page, text, key + '-' + i + '.wav'));
+    for (const [i, text] of prompts[locale].entries()) {
+      const before = submissions;
+      clips.push(await speak(page, text, key + '-' + i + '.wav'));
+      if (kokoro && await page.getAttribute('#tts-meta', 'data-backend') !== kokoro) throw Error('Unexpected Kokoro backend for clip ' + i);
+      if (kokoro === 'webgpu' && submissions === before) throw Error('No GPU submission for clip ' + i);
+    }
     if (id === 'woof') {
       settings.backend = await page.getAttribute('#tts-meta', 'data-backend');
       console.log('Woof backend', settings.backend);
@@ -120,7 +150,7 @@ async function generate(browser, id, locale) {
     }
     const run = JSON.stringify({ id, locale, settings, browser: browser.version(), clips });
     await Bun.write(root + '/' + key + '.json', run);
-    if (experimental) await Bun.write(root + '/corpus.json', JSON.stringify(clips));
+    if (experimental || kokoro) await Bun.write(root + '/corpus.json', JSON.stringify(clips));
     if (id === 'woof' && settings.backend === 'CPU') await Bun.write(root + '/woof-cpu.json', run);
   } finally { await page.close(); }
 }

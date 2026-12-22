@@ -628,7 +628,22 @@ export class KokoroEngine {
   private pending: Promise<unknown> | null = null;
   private nextId = 0;
   private readonly requests = new Map<number, KokoroRequest>();
-  constructor(private readonly mode: KokoroMode = 'wasm') {}
+  private fallback = false;
+  private disposed = false;
+  constructor(readonly mode: KokoroMode = 'wasm') {}
+
+  get backend(): KokoroMode {
+    return this.fallback ? 'wasm' : this.mode;
+  }
+
+  private retryOnCpu(error: unknown): boolean {
+    if (this.disposed || this.backend !== 'webgpu' || (error instanceof Error && error.name === 'AbortError')) return false;
+    console.warn('Kokoro WebGPU failed, retrying on CPU', error);
+    this.fallback = true;
+    // ORT chooses its execution provider when the worker initializes.
+    this.fail(error instanceof Error ? error : new Error(String(error)));
+    return true;
+  }
 
   get isLoaded(): boolean {
     return this.loaded;
@@ -685,37 +700,42 @@ export class KokoroEngine {
     if (this.loaded) return;
     if (this.loading) return this.loading;
 
-    const device = this.mode === 'webgpu' ? 'webgpu' : 'wasm';
-    const dtype = this.mode === 'wasm-q8' ? 'q8' : 'fp32';
-    this.loading = (async () => {
-      onProgress?.({
-        phase: 'runtime',
-        text:
-          device === 'webgpu'
-            ? 'Loading Kokoro with WebGPU (fp32)…'
-            : `Loading Kokoro on CPU (${dtype})…`,
-      });
-
-      const files = new Map<string, { loaded: number; total: number }>();
-      await this.request({ type: 'load', model: KOKORO_MODEL, device, dtype }, (event) => {
-        const previous = files.get(event.file);
-        const total = event.total || previous?.total || 0;
-        const loaded = event.status === 'done' ? total : event.loaded;
-        files.set(event.file, { loaded, total });
-        let sumLoaded = 0;
-        let sumTotal = 0;
-        for (const entry of files.values()) {
-          sumLoaded += entry.loaded;
-          sumTotal += entry.total;
-        }
-        onProgress?.({ phase: 'model', text: 'Downloading Kokoro', loaded: sumLoaded, total: sumTotal });
-      });
-      this.loaded = true;
-    })().finally(() => {
+    if (this.disposed) throw new DOMException('Kokoro disposed', 'AbortError');
+    this.loading = this.loadWorker(onProgress).catch((error) => {
+      if (!this.retryOnCpu(error)) throw error;
+      return this.loadWorker(onProgress);
+    }).finally(() => {
       this.loading = null;
     });
-
     return this.loading;
+  }
+
+  private async loadWorker(onProgress?: (progress: TtsProgress) => void): Promise<void> {
+    const device = this.backend === 'webgpu' ? 'webgpu' : 'wasm';
+    const dtype = this.backend === 'wasm-q8' ? 'q8' : 'fp32';
+    onProgress?.({
+      phase: 'runtime',
+      text:
+        device === 'webgpu'
+          ? 'Loading Kokoro with WebGPU (fp32)…'
+          : `Loading Kokoro on CPU (${dtype})…`,
+    });
+
+    const files = new Map<string, { loaded: number; total: number }>();
+    await this.request({ type: 'load', model: KOKORO_MODEL, device, dtype }, (event) => {
+      const previous = files.get(event.file);
+      const total = event.total || previous?.total || 0;
+      const loaded = event.status === 'done' ? total : event.loaded;
+      files.set(event.file, { loaded, total });
+      let sumLoaded = 0;
+      let sumTotal = 0;
+      for (const entry of files.values()) {
+        sumLoaded += entry.loaded;
+        sumTotal += entry.total;
+      }
+      onProgress?.({ phase: 'model', text: 'Downloading Kokoro', loaded: sumLoaded, total: sumTotal });
+    });
+    this.loaded = true;
   }
 
   async speak(
@@ -745,13 +765,19 @@ export class KokoroEngine {
       }
 
       onProgress?.(index, list.length);
-      const run = this.request({ type: 'generate', text: list[index], voice, speed })
-        .then((reply) => ({ audio: reply.audio ?? new Float32Array(0), sampling_rate: reply.sampleRate ?? 0 }));
+      const generate = () => this.request({ type: 'generate', text: list[index], voice, speed });
+      const run = generate().catch(async (error) => {
+        if (signal?.aborted || shouldCancel?.() || !this.retryOnCpu(error)) throw error;
+        await this.load();
+        if (signal?.aborted || shouldCancel?.()) throw new DOMException('Cancelled', 'AbortError');
+        return generate();
+      });
       this.pending = run;
-      const audio = await raceAbort(run, signal);
+      const reply = await raceAbort(run, signal);
       this.pending = null;
-      chunks.push(audio.audio);
-      if (audio.sampling_rate > 0) sampleRate = audio.sampling_rate;
+      if (!reply.audio?.length) throw new Error('Kokoro returned empty audio.');
+      chunks.push(reply.audio);
+      if (reply.sampleRate) sampleRate = reply.sampleRate;
     }
 
     onProgress?.(list.length, list.length);
@@ -776,12 +802,8 @@ export class KokoroEngine {
   }
 
   async dispose(): Promise<void> {
-    const worker = this.worker;
-    if (!worker) return;
-    await this.request({ type: 'dispose' }).catch(() => undefined);
-    worker.terminate();
-    if (this.worker === worker) this.worker = null;
-    this.loaded = false;
+    this.disposed = true;
+    this.fail(new DOMException('Kokoro disposed', 'AbortError'));
   }
 }
 

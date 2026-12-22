@@ -40,6 +40,37 @@ natural speech. The first sentence from each run is encoded at 96 kbps for
 on-demand listening. The compressed copies are excluded from scoring.
 Voice by Underdog Woof (non-commercial). Reverb-TTS is CC BY-NC 4.0.
 
+### Kokoro FP32 comparison
+
+Edge 159 on the same Ryzen 7 5700X and RTX 3060 Ti. Heart, normal speed,
+16 English prompts, 177 words and 73.10 s of audio on both devices.
+One warm-up per fresh browser context, excluded from elapsed time.
+
+| Backend | Elapsed | Real time | Word errors | Mean UTMOS |
+| --- | ---: | ---: | ---: | ---: |
+| WASM CPU | 61.69 s | 1.19x | 0/177 | 4.5068 |
+| WebGPU | 7.98 s | 9.17x | 0/177 | 4.5062 |
+
+The GPU run confirmed queue submissions for every measured clip. ONNX
+Runtime can still place individual operators on CPU. A first GPU pass
+without instrumentation took 9.03 s. Initial requests including downloads
+and setup took 41.67 s on CPU and 39.82 s on the verified GPU run.
+All durations matched. These automatic scores cannot establish perceptual
+equivalence. This comparison leaves the default CPU Model map row intact.
+
+With the Vite dev server running, repeat for both devices in a POSIX shell.
+The worker instrumentation uses Vite source URLs.
+
+```sh
+for device in wasm webgpu; do
+  dir=temp/perf/kokoro-$device
+  KOKORO_DEVICE=$device bun bench/tts-map.mjs kokoro
+  bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus "$dir/corpus.json" --runs 1 --output "$dir/scores.json"
+  KOKORO_DEVICE=$device bun bench/tts-map.mjs naturalness
+done
+bun tests/browser-kokoro.mjs
+```
+
 ### Underdog Woof CPU performance
 
 Run `bun bench/woof.mjs` and `bun bench/woof.mjs --scalar` against the dev
