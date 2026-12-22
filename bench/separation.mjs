@@ -71,7 +71,7 @@ try {
       const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/music-model.ts');
       const { url, bytes } = MUSIC_MODEL_VARIANTS[id];
       const cache = await caches.open(MUSIC_MODEL_CACHE);
-      const file = id === 'fp16' ? 'perf/models/htdemucs_fp16weights.onnx' : 'sep/' + id + '.onnx';
+      const file = id.startsWith('sub') ? 'sep/sub/' + url.split('/').pop() : id === 'fp16' ? 'perf/models/htdemucs_fp16weights.onnx' : 'sep/' + id + '.onnx';
       const weights = await fetch('/temp/' + file);
       if (Number(weights.headers.get('Content-Length')) !== bytes) throw Error('Missing local model ' + weights.status);
       if(id === 'mel' || id === 'fp32') await weights.body.cancel();

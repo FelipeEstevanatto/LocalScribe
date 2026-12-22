@@ -173,9 +173,44 @@ The [public Base checkpoints](https://github.com/ArchiMickey/SubRoformer/blob/ma
 use [500 additional songs](https://github.com/ArchiMickey/SubRoformer).
 The original Base EMA averages 11.59 dB in that separate evaluation.
 The [weights](https://huggingface.co/archimickey/SubRoformer) are MIT
-licensed and include FP16 safetensors. A browser implementation would
-need conversion and local testing. These results do not describe the
-SCNet Small export running in Stem Splitter.
+licensed and include FP16 safetensors. The browser reads the weights
+directly. The [license notice](../public/licenses/subroformer.txt) ships
+with the app.
+
+## SubRoFormer browser comparison
+
+Both Base checkpoints use a custom WebGPU graph with FP32 calculations
+and the upstream FP16 weights. Base EMA uses GELU for skip fusion and
+Perceptual uses SiLU. The worker resamples stereo from 44.1 to 48 kHz,
+processes two-second windows with a half-second hop, then returns 44.1 kHz
+audio. This follows the [upstream inference settings](https://github.com/ArchiMickey/SubRoformer/blob/adb2424e99b00393602f365a22a3ed831fc276fe/subroformer/inference/engine.py).
+The CPU handles resampling, analytic signal preparation, section blending
+and WAV encoding. Both models require WebGPU. SCNet remains the default
+on WebGPU and HTDemucs remains the default on CPU.
+
+All four models ran in Edge on the same RTX 3060 Ti using the three
+6.8 s clips above. Each used one pass and its own native window settings.
+Times include worker processing and exclude downloading weights. Each
+SubRoFormer job evaluated 11 overlapping sections per clip.
+
+| Model | First (s) | Warm median (s) | Mean vocals (dB) | Mean residual music (dB) |
+|---|---:|---:|---:|---:|
+| SubRoFormer Base EMA | 11.3113 | 9.7221 | 14.2317 | 17.8693 |
+| SubRoFormer Perceptual | 11.7063 | 10.1262 | 14.1546 | 17.7922 |
+| Mel-Band RoFormer | 7.0534 | 1.0677 | 13.0334 | 16.6710 |
+| SCNet Small | 3.1039 | 0.3722 | 10.5357 | 14.1732 |
+
+A separate warm four-stem run on So Easy took 10.6996 s for EMA and
+10.8204 s for Perceptual. Both returned finite, non-silent stereo vocals,
+bass, drums and other at the original length. Each vocal WAV matched
+its two-stem counterpart byte for byte. The other individual stems
+were not scored. These short tests do not establish listening preference
+or numerical parity with the upstream PyTorch implementation.
+
+To repeat, put the two FP16 files from the [pinned checkpoints](https://huggingface.co/archimickey/SubRoFormer/tree/52aec5eb034f06b897421de603b09622d83a9548/checkpoints)
+under `temp/sep/sub/` with their original names. Use the setup below and
+run `bun bench/separation.mjs subema subperc scnet mel`. Set `SEP_STEMS=1`
+and `SEP_QUICK=1` for the separate check with just `subema subperc`.
 
 ## Reproduction
 

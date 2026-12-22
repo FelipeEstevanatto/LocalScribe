@@ -27,7 +27,7 @@ import { repairSpeech, type RepairProgress } from './speech-repair-client';
 import { errorMessage, isAbortError } from './errors';
 import { tappedTempo, type MusicEstimate } from './music-analysis';
 import { runMusicTool, type MusicProgress } from './music-client';
-import { MUSIC_MODEL_VARIANTS, SPECTRAL_MODELS, type SpectralModel, type MusicModelVariant } from './music-model';
+import { isSubRoformer, MUSIC_MODEL_VARIANTS, SPECTRAL_MODELS, type SpectralModel, type MusicModelVariant } from './music-model';
 import { toSrt } from './captions';
 import { createZip } from './zip';
 import type { JobHandle } from './jobs';
@@ -631,7 +631,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     previewNote.classList.toggle('hidden', !(pitchPending() || Number(gain.value) || Number(bass.value) || Number(treble.value)));
     for (const button of [downloadButton, toTranscribe, toTts]) button.disabled = busy || !version;
 
-    separate.disabled = busy || !version;
+    separate.disabled = busy || !version || requiresGpu(false);
     for (const control of [...stemModeButtons, modelToggle, modelVariant, passes, batchOp, format, batchInput]) control.disabled = busy;
     selStart.disabled = selEnd.disabled = selAll.disabled = !version;
     const detectButton = keyLine.querySelector<HTMLButtonElement>('[data-studio-detect]');
@@ -639,7 +639,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     mixDownload.disabled = mixOpen.disabled = stemsZip.disabled = busy || !mixer.stems.length;
     effectsPreview.disabled = busy || !version;
     lyricsRun.disabled = busy || !version;
-    batchRun.disabled = busy || !batchItems.some((item) => !item.result);
+    batchRun.disabled = busy || requiresGpu(true) || !batchItems.some((item) => !item.result);
     batchZip.disabled = busy || !batchItems.some((item) => item.result);
     pitchApply.disabled = busy || !version || !pitchPending();
     pitchReset.disabled = !pitchPending();
@@ -889,6 +889,12 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     return (prefix + modelVariant.value) as MusicModelVariant;
   }
 
+  function requiresGpu(batch: boolean): boolean {
+    if (batch && !['vocals', 'instrumental'].includes(batchOp.value)) return false;
+    const engine = selectedEngine(batch ? 'vocals' : stemMode);
+    return isSubRoformer(engine) && !options.useWebGPU?.(engine);
+  }
+
   function separationDevice(variant: MusicModelVariant, file: string, runs: number, batch = false) {
     const mode = batch ? 'vocals' : stemMode;
     const automatic = !engines[mode] && mode !== 'stems6';
@@ -938,7 +944,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
 
   function chooseEngine(id: Engine) {
     const mode = tab === 'batch' ? 'vocals' : stemMode;
-    if (id !== 'demucs' && (mode === 'stems6' || (mode === 'stems' && id !== 'scnet'))) return;
+    if (id !== 'demucs' && (mode === 'stems6' || (mode === 'stems' && SPECTRAL_MODELS[id].stems.length !== 4))) return;
     engines[mode] = id;
     describeSeparation();
   }
@@ -947,9 +953,9 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const mode = tab === 'batch' ? 'vocals' : stemMode;
     const list = $('model-options');
     list.replaceChildren();
-    const choices: Engine[] = ['demucs', 'scnet', 'kim', 'kara', 'mel'];
+    const choices: Engine[] = ['demucs', 'scnet', 'kim', 'kara', 'mel', 'subema', 'subperc'];
     for (const id of choices) {
-      const four = id === 'scnet' || id === 'demucs';
+      const four = id === 'demucs' || SPECTRAL_MODELS[id].stems.length === 4;
       if (mode === 'stems6' && id !== 'demucs' || mode === 'stems' && !four) continue;
       const spec = id === 'demucs'
         ? MUSIC_MODEL_VARIANTS[((mode === 'stems6' ? '6s-' : '') + modelVariant.value) as MusicModelVariant]
@@ -959,9 +965,10 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       const option = document.createElement('button');
       option.type = 'button';
       option.dataset.engine = id;
+      option.disabled = isSubRoformer(id) && !options.useWebGPU?.(id);
       option.setAttribute('aria-pressed', String(id === selectedEngine(mode)));
       const badge = mode !== 'stems6' && id === defaultEngine(mode) ? 'Default · ' : '';
-      option.innerHTML = '<span class="engine-mark"></span><span><strong>' + label + '</strong><small>' + badge + hint +
+      option.innerHTML = '<span class="engine-mark"></span><span><strong>' + label + '</strong><small>' + (option.disabled ? 'Requires WebGPU' : badge + hint) +
         '</small></span><span>' + Math.round(spec.bytes / 1e6) + ' MB<small>' +
         ('precision' in spec ? spec.precision : modelVariant.value.toUpperCase()) + '</small></span>';
       option.onclick = () => { chooseEngine(id); modelDialog.close(); };
@@ -981,6 +988,9 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     $('model-name').textContent = 'hint' in spec ? spec.label : six ? 'HTDemucs 6s' : 'HTDemucs';
     $('model-hint').textContent = 'hint' in spec ? spec.precision + ' · ' + spec.hint :
       six ? 'Includes guitar and piano' : 'Balanced separation';
+    if (requiresGpu(tab === 'batch')) $('model-hint').textContent = 'Requires WebGPU · choose another model or enable WebGPU';
+    if (tab === 'remover') separate.disabled = !!operation || !!recording || !current() || requiresGpu(false);
+    if (tab === 'batch') batchRun.disabled = !!operation || requiresGpu(true) || !batchItems.some(item => !item.result);
     modelVariant.closest('label')!.hidden = 'hint' in spec;
     passes.closest('label')!.style.gridColumn = 'hint' in spec ? '1 / -1' : '';
     separateSize.textContent = Math.round(spec.bytes / 1_000_000) + ' MB';
@@ -2104,7 +2114,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       row.append(name, state, actions, track);
       return row;
     }));
-    batchRun.disabled = operation !== null || !batchItems.some((item) => !item.result);
+    batchRun.disabled = operation !== null || requiresGpu(true) || !batchItems.some((item) => !item.result);
     batchZip.disabled = operation !== null || !batchItems.some((item) => item.result);
     batchClear.disabled = operation !== null || !batchItems.length;
   }

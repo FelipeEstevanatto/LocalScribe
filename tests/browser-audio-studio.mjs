@@ -68,7 +68,21 @@ try {
   }
   await page.click('[data-stem-mode="stems"]');
   await page.click('#studio-model-toggle');
-  expect(await page.locator('#studio-model-options button').count()).toBe(2);
+  expect(await page.locator('#studio-model-options button').count()).toBe(4);
+  for (const variant of ['subema', 'subperc']) {
+    const option = page.locator('[data-engine="' + variant + '"]');
+    expect(await option.isEnabled()).toBe(gpu);
+    if (gpu) {
+      await option.click();
+      expect(await page.innerText('#studio-separate-size')).toBe('207 MB');
+      expect(await page.locator('#studio-outputs span').allTextContents()).toEqual(['Vocals','Bass','Drums','Other']);
+      await toggleCpu();
+      expect(await page.isDisabled('#studio-separate')).toBe(true);
+      await toggleCpu();
+      expect(await page.isEnabled('#studio-separate')).toBe(true);
+      await page.click('#studio-model-toggle');
+    }
+  }
   await page.click('[data-engine="scnet"]');
   expect(await page.innerText('#studio-separate-size')).toBe('27 MB');
   if (gpu) {

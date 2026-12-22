@@ -108,7 +108,7 @@ function separationMap(): string {
         ${published.map(([id, name, vocals, average]) =>
           `<span>${name} ${releaseLabel(id)}</span><span>${vocals} dB</span><span>${average} dB</span>`).join('')}
       </div>
-      <p class="map-guide">Stem Splitter runs SCNet Small. SCNet-large and SubRoFormer are research comparisons only. The <a href="https://github.com/ArchiMickey/SubRoformer" target="_blank" rel="noreferrer">released SubRoFormer weights ↗</a> used extra training songs.</p>
+      <p class="map-guide">Stem Splitter runs SCNet Small and two <a href="https://github.com/ArchiMickey/SubRoformer" target="_blank" rel="noreferrer">SubRoFormer Base checkpoints ↗</a> trained with 500 extra songs. Their browser results are above.</p>
     </section>`;
 }
 

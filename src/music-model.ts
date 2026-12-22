@@ -8,11 +8,15 @@ export const STEMS_4 = ['Drums', 'Bass', 'Other', 'Vocals'];
 export const STEMS_6 = ['Drums', 'Bass', 'Other', 'Vocals', 'Guitar', 'Piano'];
 
 const UNBLEND = 'https://huggingface.co/Ryan5453/unblend/resolve/6a39938a4d3bf16e243ce826f2b9e76a8a18a4f7/';
+const SUBROFORMER = 'https://huggingface.co/archimickey/SubRoFormer/resolve/52aec5eb034f06b897421de603b09622d83a9548/checkpoints/subroformer_base_4stem_1400000_ema';
+const SUB_STEMS = ['Vocals', 'Bass', 'Drums', 'Other'];
 export const SPECTRAL_MODELS = {
+  subema: { label: 'SubRoFormer Base EMA', url: SUBROFORMER + '_fp16.safetensors', bytes: 207349744, stems: SUB_STEMS, hint: 'WebGPU only · 2 or 4 stems', precision: 'FP16' },
+  subperc: { label: 'SubRoFormer Perceptual', url: SUBROFORMER + '_perceptual_finetuned_200000_fp16.safetensors', bytes: 207349784, stems: SUB_STEMS, hint: 'WebGPU only · perceptual fine-tuning', precision: 'FP16' },
   scnet: { label: 'SCNet Small', url: UNBLEND + 'scnet_small_fp16.onnx', bytes: 27_057_704, stems: STEMS_4, hint: 'Smallest download · 2 or 4 stems', precision: 'FP16' },
   kim: { label: 'Kim Vocal 2', url: 'https://huggingface.co/Blane187/all_public_uvr_models/resolve/fddec39677560e41e3194f24a9e4c4cd32ef0e83/Kim_Vocal_2.onnx', bytes: 66_759_214, stems: ['Vocals'], hint: 'Lead and backing vocals', precision: 'FP32' },
   kara: { label: 'KARA 2', url: 'https://huggingface.co/AI4future/RVC/resolve/1e08b7b9fbf50c7bd425e037412d81d712457f8c/UVR_MDXNET_KARA_2.onnx', bytes: 52_786_726, stems: ['Vocals'], hint: 'Keep backing vocals in music', precision: 'FP32' },
-  mel: { label: 'Mel-Band RoFormer', url: UNBLEND + 'melband_roformer_kim_fp16.onnx', bytes: 473_549_669, stems: ['Vocals'], hint: 'Highest vocal SDR · large download', precision: 'FP16' },
+  mel: { label: 'Mel-Band RoFormer', url: UNBLEND + 'melband_roformer_kim_fp16.onnx', bytes: 473_549_669, stems: ['Vocals'], hint: 'Vocals + music · large download', precision: 'FP16' },
 };
 export type SpectralModel = keyof typeof SPECTRAL_MODELS;
 export const MUSIC_MODEL_VARIANTS = {
@@ -24,3 +28,6 @@ export const MUSIC_MODEL_VARIANTS = {
 };
 
 export type MusicModelVariant = keyof typeof MUSIC_MODEL_VARIANTS;
+export function isSubRoformer(id: string): id is 'subema' | 'subperc' {
+  return id === 'subema' || id === 'subperc';
+}

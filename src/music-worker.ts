@@ -1,3 +1,4 @@
+import { createSubRoformer, subPass } from './subroformer';
 import { spectralGpu } from './spectral-gpu';
 import { scnetGpu } from './scnet-gpu';
 import { foldDemucsWindow } from './music-demucs';
@@ -5,8 +6,8 @@ import { getOrt } from './ort-runtime';
 import { analyzeTrack, type MusicEstimate } from './music-analysis';
 import type { EditorAudio } from './audio-edit';
 import { fetchWithProgress } from './transfer';
-import { spectralPass, type MusicSession } from './music-spectral';
-import { SPECTRAL_MODELS, type SpectralModel, MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
+import { formats, spectralPass, type MusicSession } from './music-spectral';
+import { isSubRoformer, SPECTRAL_MODELS, MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
 
 export type MusicRequest =
   | { task: 'download'; variant: MusicModelVariant }
@@ -133,6 +134,7 @@ async function separatePass(
   }
 }
 
+let subCache: {variant:MusicModelVariant; full:boolean; session:Awaited<ReturnType<typeof createSubRoformer>>} | undefined;
 let sessionCache: { variant: MusicModelVariant; backend: 'webgpu' | 'wasm'; session: MusicSession } | null = null;
 
 /** Reuse the ONNX session while the same separation model stays selected. */
@@ -173,8 +175,15 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
 async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, variant: MusicModelVariant, passes: number, webgpu: boolean): Promise<void> {
   if (audio.channels !== 2 || audio.sampleRate !== SAMPLE_RATE) throw new Error('The separator needs stereo audio at 44.1 kHz.');
   const backend = webgpu ? 'webgpu' : 'wasm';
-  const ort = await getOrt(backend);
-  const session = await getSession(variant, backend);
+  const sub=isSubRoformer(variant);
+  if(sub && !webgpu) throw Error('SubRoFormer requires WebGPU.');
+  if(subCache && (subCache.variant!==variant || subCache.full===vocalsOnly)){
+    await subCache.session.release();
+    subCache=undefined;
+  }
+  if(sub && sessionCache){await sessionCache.session.release();sessionCache=null;}
+  const ort = sub ? null : await getOrt(backend);
+  const session = sub ? null : await getSession(variant, backend);
   try {
     const total = Math.round(audio.duration * SAMPLE_RATE);
     const pcm = new Float32Array(await blob.slice(audio.dataOffset, audio.dataOffset + total * 8).arrayBuffer());
@@ -184,16 +193,24 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     const picks = vocalsOnly ? [vocalIndex] : all.map((_, i) => i);
     const output = names.map(() => new Float32Array(pcm.length));
     const count = Math.max(1, Math.round(passes));
-    const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel, !!session.runPcm) : separatePass;
+    if(sub && !subCache){
+      const weights = new Uint8Array(await loadWeights(variant));
+      post({ type: 'progress', stage: 'prepare', message: 'Preparing SubRoFormer on WebGPU' });
+      subCache={variant,full:!vocalsOnly,session:await createSubRoformer(weights,variant==='subperc',picks)};
+    }
+    const run = variant in formats ? spectralPass(variant as keyof typeof formats, !!session?.runPcm) : separatePass;
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.
       const shift = pass === 0 ? 0 : Math.round((SAMPLE_RATE / 2) * (pass / count));
-      await run(session, ort, pcm, shift, picks, all.length, output, (fraction, message) => {
+      const report = (fraction:number, message:string) => {
         post({
           type: 'progress', stage: 'separate', fraction: (pass + fraction) / count,
           message: count > 1 ? `Pass ${pass + 1} of ${count} · ${message}` : message,
         });
-      });
+      };
+      if(subCache) await subPass(subCache.session,pcm,shift,picks,output,report);
+      else if (session && ort) await run(session,ort,pcm,shift,picks,all.length,output,report);
+      else throw Error('The separation session is unavailable.');
     }
     for (const stem of output) {
       for (let i = 0; i < stem.length; i++) {
@@ -210,7 +227,8 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     // An inference failure may leave the session in a bad state; rebuild it
     // on the next run instead of reusing it.
     sessionCache = null;
-    await session.release().catch(() => undefined);
+    if(subCache){await subCache.session.release();subCache=undefined;}
+    await session?.release().catch(() => undefined);
     throw error;
   }
 }

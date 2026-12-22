@@ -191,6 +191,13 @@ try {
   await page.selectOption('[data-extra-order]', 'old');
   expect(await page.locator('.sep-row').first().innerText()).toContain('HTDemucs');
   await page.selectOption('[data-extra-order]', '');
+  for (const [id, name] of [['subema','SubRoFormer Base EMA'], ['subperc','SubRoFormer Perceptual']]) {
+    const row = page.locator('.sep-row').filter({hasText:name});
+    await row.locator('summary').click();
+    expect(await row.innerText()).toContain('WebGPU only');
+    expect(await row.locator('[data-trial-engine="' + id + '"]').count()).toBe(2);
+    await row.locator('summary').click();
+  }
   await page.locator('.sep-row').filter({hasText:'Kim Vocal 2'}).locator('summary').click();
   await page.click('[data-trial-engine="kim"]');
   await page.waitForFunction(() => document.querySelector('#studio-model-name')?.textContent === 'Kim Vocal 2');

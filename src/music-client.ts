@@ -1,4 +1,4 @@
-import type { MusicModelVariant } from './music-model';
+import { isSubRoformer, type MusicModelVariant } from './music-model';
 import { abortError } from './errors';
 import type { MusicRequest, MusicResponse } from './music-worker';
 
@@ -41,6 +41,7 @@ export async function runMusicTool(
     if (!gpu || signal.aborted || !('webgpu' in request)) throw error;
     // Reset ORT after device loss. Never mix partial GPU and CPU passes.
     dispose();
+    if (isSubRoformer(request.variant)) throw error;
     console.warn('Stem Splitter WebGPU failed, retrying on CPU', error);
     onProgress({ type: 'progress', stage: 'prepare', message: 'Retrying on CPU' });
     signal.throwIfAborted();

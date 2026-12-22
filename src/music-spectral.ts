@@ -1,6 +1,5 @@
 import type { Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
-import type { SpectralModel } from './music-model';
 import { buildFftPlan, fft } from './fft';
 
 // The MDX graphs use interleaved real/imaginary planes and discard high bins.
@@ -20,7 +19,7 @@ export function musicTransform(n: number) {
     const plan = buildFftPlan(n);
     return (x: Float64Array, y: Float64Array) => fft(x, y, plan);
   }
-  const size = n % 3 === 0 ? n / 3 : n & -n;
+  const size = n % 3 === 0 ? n / 3 : n % 5 === 0 ? n / 5 : n & -n;
   const radix = n / size;
   const inner = musicTransform(size);
   const a = new Float64Array(size), b = new Float64Array(size);
@@ -57,7 +56,7 @@ export interface MusicSession {
   release(): Promise<void>;
 }
 
-export function spectralPass(id: SpectralModel, gpuFft = false) {
+export function spectralPass(id: keyof typeof formats, gpuFft = false) {
   // Sequential shifted passes share the FFT plan, windows and scratch buffers.
   const { n, hop, bins, frames, length } = formats[id];
   const mdx = id === 'kim' || id === 'kara';
