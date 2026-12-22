@@ -13,6 +13,11 @@ for (const locale of ['en', 'pt-BR'] as const) {
       const row = snapshot.rows.find(r => r.id === m.id && r.locale === locale)!;
       for (const values of [row.ms, row.seconds, row.errors, row.mos]) expect(values.length).toBe(suite.clips);
       expect([...row.ms, ...row.seconds].every(n => n > 0)).toBeTrue();
+      if (row.cpuMs) {
+        expect(row.cpuMs.length).toBe(suite.clips);
+        expect(row.cpuMs.every(n => n > 0)).toBeTrue();
+        expect(m.cpuSeconds).toBeCloseTo(sum(row.cpuMs) / 1000, 6);
+      }
       expect(row.errors.every(n => Number.isInteger(n) && n >= 0)).toBeTrue();
       expect(m.mos).toBeCloseTo(sum(row.mos) / suite.clips, 6);
       expect(m.speed).toBeCloseTo(1000 * sum(row.seconds) / sum(row.ms), 6);

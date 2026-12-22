@@ -448,3 +448,26 @@ Measured with the bundled `jfk.wav` and the local model cache:
 - Cactus (WASM-only) and Granite (large Transformers.js model) skip warmup.
 
 
+
+### Underdog Woof WebGPU comparison
+
+With the other voice runs present, run these in order and repeat the manifest,
+scoring, naturalness and report steps above. The second run replaces the WAVs.
+Save a copy after the first run to compare PCM or score both sets separately.
+
+```sh
+WOOF_DEVICE=cpu bun bench/tts-map.mjs woof
+WOOF_DEVICE=webgpu bun bench/tts-map.mjs woof
+```
+
+The previous 43.63 s included rebuilding the CPU worker pool and unpacking
+weights for every prompt. Reusing the loaded engine reduced this to 28.95 s
+(2.49x real time) with identical PCM. Moving the SEANet waveform decoder to
+WebGPU FP32 reduced it to 22.11 s (3.26x). Seeded generation and the decoder
+transformer still run on CPU. These are single warm passes on the machine above.
+
+Juno, seed zero, produced 72.04 s in both runs. Of 1,728,960 samples, 489
+differed by one PCM16 step. All 16 durations matched. Both runs measured
+zero errors over 177 words and 4.46 mean UTMOS rounded to two decimals.
+Run `bun tests/browser-woof.mjs` with the Vite dev server running to check
+Mira output and CPU recovery after destroying the GPU device in Edge.

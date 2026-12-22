@@ -87,12 +87,13 @@ async function generate(browser, id, locale) {
   page.setDefaultTimeout(15000);
   page.on('pageerror', console.error);
   page.on('dialog', d => d.accept());
-  page.on('console', m => { if (/fallback|using WebAssembly/i.test(m.text())) console.warn(m.text()); });
+  page.on('console', m => { if (/fallback|using WebAssembly|Woof WebGPU|shader module/i.test(m.text())) console.warn(m.text()); });
   try {
     await page.goto((process.env.BENCH_URL ?? 'http://localhost:5174') + '/text-to-speech/?ui=en');
     await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
     await page.selectOption('#tts-model', id, { force: true });
     await page.selectOption('#tts-format', 'wav');
+    if (id === 'woof') await page.selectOption('#tts-woof-device', process.env.WOOF_DEVICE ?? 'auto');
     const lang = locale === 'en' ? 'en' : 'pt';
     if (id === 'supertonic') await page.selectOption('#tts-language', lang);
     if (id === 'reverb') {
@@ -102,13 +103,20 @@ async function generate(browser, id, locale) {
       await page.fill('#tts-reverb-transcript', warmup[locale]);
     }
     const key = id + '-' + locale;
-    const settings = await page.evaluate(() => Object.fromEntries(['model','voice','kokoro-device','phonemizer','speed'].map(k =>
+    const settings = await page.evaluate(() => Object.fromEntries(['model','voice','woof-device','kokoro-device','phonemizer','speed'].map(k =>
       [k, document.getElementById('tts-' + k)?.value])));
     console.log(key, settings);
     await speak(page, warmup[locale], key + '-warm.wav');
     const clips = [];
     for (const [i, text] of prompts[locale].entries()) clips.push(await speak(page, text, key + '-' + i + '.wav'));
-    await Bun.write(root + '/' + key + '.json', JSON.stringify({ id, locale, settings, browser: browser.version(), clips }));
+    if (id === 'woof') {
+      settings.backend = (await page.innerText('#tts-meta')).split(' · ').pop();
+      console.log('Woof backend', settings.backend);
+      if (['webgpu', 'cpu'].includes(process.env.WOOF_DEVICE) && process.env.WOOF_DEVICE !== settings.backend.toLowerCase()) throw Error('Unexpected Woof backend');
+    }
+    const run = JSON.stringify({ id, locale, settings, browser: browser.version(), clips });
+    await Bun.write(root + '/' + key + '.json', run);
+    if (id === 'woof' && settings.backend === 'CPU') await Bun.write(root + '/woof-cpu.json', run);
   } finally { await page.close(); }
 }
 
@@ -186,7 +194,14 @@ async function score(report) {
       throw Error('Missing or stale UTMOS result: ' + file);
     }
   }
-  const rows = runs.map(({id, locale, settings, clips}) => {
+  const baseline = Bun.file(root + '/woof-cpu.json');
+  const cpu = await baseline.exists() ? await baseline.json() : null;
+  const rows = runs.map(({id, locale, settings, clips, browser}) => {
+    const paired = id === 'woof' && settings.backend === 'WebGPU' && cpu?.id === id &&
+      cpu.browser === browser && cpu.locale === locale && cpu.settings.backend === 'CPU' &&
+      cpu.settings.voice === settings.voice && cpu.settings.speed === settings.speed &&
+      cpu.clips.length === clips.length && cpu.clips.every((c, i) => c.ms > 0 &&
+        c.reference === clips[i].reference && c.seconds === clips[i].seconds);
     const errors = clips.map(c => {
       const sample = asr.cases[index++];
       const edits = sample.errorRate * referenceWords(c.reference).length;
@@ -194,7 +209,8 @@ async function score(report) {
           Math.abs(edits - Math.round(edits)) > 1e-6 || sample.length !== resolve(root, c.file)) throw Error(c.file);
       return Math.round(edits);
     });
-    return { id, locale, voice: settings.voice, errors, mos: clips.map(c => ratings[c.file].score), ms: clips.map(c => c.ms),
+    return { id, locale, voice: settings.voice, backend: settings.backend,
+      cpuMs: paired ? cpu.clips.map(c => c.ms) : undefined, errors, mos: clips.map(c => ratings[c.file].score), ms: clips.map(c => c.ms),
       seconds: clips.map(c => +c.seconds.toFixed(4)) };
   });
   for (const run of runs) await preview(run.clips[0].file);

@@ -256,6 +256,7 @@ const els = {
 
   ttsModel: byId<HTMLSelectElement>('tts-model'),
   ttsKokoroDevice: byId<HTMLSelectElement>('tts-kokoro-device'),
+  ttsWoofDevice: byId<HTMLSelectElement>('tts-woof-device'),
   ttsKokoroDeviceField: byId<HTMLLabelElement>('tts-kokoro-device-field'),
   ttsLanguageField: byId<HTMLLabelElement>('tts-language-field'),
   ttsLanguage: byId<HTMLSelectElement>('tts-language'),
@@ -3630,6 +3631,7 @@ async function previewVoice(id: string): Promise<void> {
   let ready = false;
   previewBusy = true;
   els.ttsModel.disabled = true;
+  els.ttsWoofDevice.disabled = true;
   els.ttsKokoroDevice.disabled = true;
   els.ttsStatus.textContent = 'Preparing a local voice preview…';
 
@@ -3657,7 +3659,7 @@ async function previewVoice(id: string): Promise<void> {
       });
       result = await kokoroEngine.speak(PREVIEW_TEXT, id, 1, undefined, () => signal.aborted, signal);
     } else if (ttsModelId === 'woof') {
-      if (!woofEngine) woofEngine = new WoofTtsEngine();
+      const woofEngine = currentWoofEngine();
       await woofEngine.load((progress) => {
         els.ttsStatus.textContent = progress.phase === 'download' && !progress.cached
           ? withTransfer(ttsMeter, 'Downloading Woof weights', progress.loaded, progress.total)
@@ -3700,6 +3702,7 @@ async function previewVoice(id: string): Promise<void> {
     job.finish(els.ttsStatus.textContent ?? '', ready);
     previewBusy = false;
     els.ttsModel.disabled = ttsBusy;
+    els.ttsWoofDevice.disabled = ttsBusy;
     els.ttsKokoroDevice.disabled = ttsBusy;
   }
 }
@@ -7101,12 +7104,23 @@ function refreshTtsFormatHint(): void {
     : 'FFmpeg fallback · loads the audio engine once.';
 }
 
+function currentWoofEngine(): WoofTtsEngine {
+  const webgpu = state.webgpu.supported && !state.forceCpu && els.ttsWoofDevice.value !== 'cpu';
+  if (woofEngine?.webgpu !== webgpu) {
+    woofEngine?.dispose();
+    woofEngine = new WoofTtsEngine(webgpu);
+  }
+  return woofEngine;
+}
+
 function renderTtsModel(): void {
   const kokoro = ttsModelId === 'kokoro';
   const woof = ttsModelId === 'woof';
   const reverb = ttsModelId === 'reverb';
   const previousVoice = els.ttsVoice.value;
   els.ttsModel.value = ttsModelId;
+  byId('tts-woof-device-field').classList.toggle('hidden', !woof);
+  els.ttsWoofDevice.options[1].disabled = state.forceCpu || !state.webgpu.supported;
   els.ttsKokoroDeviceField.classList.toggle('hidden', !kokoro);
   els.ttsPhonemizerField.classList.toggle('hidden', kokoro || woof || reverb);
   els.ttsReverbFields.classList.toggle('hidden', !reverb);
@@ -7180,7 +7194,7 @@ function renderTtsModel(): void {
       <div><p class="field-label">License</p><p class="mt-1 text-amber-200/80">Non-commercial</p></div>
     `;
     els.ttsModelCaveat.textContent =
-      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. The CPU worker keeps the page responsive; the speed slider does not affect Woof.`;
+      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. WebGPU decodes the waveform. Speech generation stays on CPU. The speed slider does not affect Woof.`;
     els.ttsModelLink.href =
       'https://huggingface.co/ConwayResearch/Underdog-Woof';
     els.ttsModelLink.textContent = 'Model card ↗';
@@ -7368,6 +7382,7 @@ async function generateSpeech(): Promise<void> {
   els.ttsVoice.disabled = true;
   ttsCancelled = false;
   ttsAbort = new AbortController();
+  els.ttsWoofDevice.disabled = true;
   els.ttsGenerateBtn.disabled = true;
   els.ttsCancelBtn.classList.remove('hidden');
   els.ttsCancelBtn.disabled = false;
@@ -7440,7 +7455,7 @@ async function generateSpeech(): Promise<void> {
         ttsAbort.signal,
       );
     } else if (ttsModelId === 'woof') {
-      if (!woofEngine) woofEngine = new WoofTtsEngine();
+      const woofEngine = currentWoofEngine();
 
       await woofEngine.load((progress) => {
         const percent =
@@ -7563,6 +7578,7 @@ async function generateSpeech(): Promise<void> {
     els.ttsProgressDetail.textContent = '100%';
     speechProgress(100);
     showSpeechResult(output);
+    if (ttsModelId === 'woof' && woofEngine) els.ttsMeta.textContent += ' · ' + woofEngine.backend;
     completed = true;
     els.ttsStatus.textContent = `The ${output.extension.toUpperCase()} audio is ready. Play it here or download it; everything was generated locally.`;
   } catch (error) {
@@ -7577,6 +7593,7 @@ async function generateSpeech(): Promise<void> {
   } finally {
     speechJob.finish(els.ttsStatus.textContent ?? '', completed);
     ttsBusy = false;
+    els.ttsWoofDevice.disabled = previewBusy;
     els.ttsKokoroDevice.disabled = previewBusy;
     els.ttsModel.disabled = false;
     els.ttsVoice.disabled = false;

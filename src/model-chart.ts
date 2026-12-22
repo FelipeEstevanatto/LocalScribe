@@ -349,6 +349,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           <div class="map-details">
             <div>
               <p><strong>${run.errors} <span>word errors</span></strong> · ${run.seconds.toFixed(2)} ${'voice' in run ? 's → ' + run.duration.toFixed(2) + ' s' : '<span>s decode</span>'}</p>
+              ${'cpuSeconds' in run && run.cpuSeconds ? `<p data-no-i18n>CPU · ${run.cpuSeconds.toFixed(2)} s · ${(run.duration / run.cpuSeconds).toFixed(2)}×</p>` : ''}
               <p>${formatBytes(run.size)} · ${parameters(run.point)} parameters · ${run.point.license ?? ''}</p>
             </div>
             <button type="button" class="btn-secondary" data-use="${run.id}" data-variant="${'variant' in run ? run.variant : ''}" data-language="${run.language ?? ''}"><span>Select model</span> →</button>

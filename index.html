@@ -808,6 +808,14 @@
               <div id="tts-voice-grid" class="mt-2"></div>
               <audio id="tts-preview-audio" class="mt-2 hidden w-full" controls aria-label="Voice preview"></audio>
             </div>
+            <label id="tts-woof-device-field" class="field mt-4 hidden" for="tts-woof-device">
+              <span class="field-label">Compute</span>
+              <select id="tts-woof-device" class="select">
+                <option value="auto">Auto</option>
+                <option value="webgpu">WebGPU + CPU</option>
+                <option value="cpu">CPU</option>
+              </select>
+            </label>
             <label id="tts-kokoro-device-field" class="field mt-4 hidden" for="tts-kokoro-device">
               <span class="field-label">Quality and compute</span>
               <select id="tts-kokoro-device" class="select">

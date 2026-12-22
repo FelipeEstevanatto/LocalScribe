@@ -17,8 +17,10 @@ import {
 } from './woof';
 import type { WoofWorkerRequest, WoofWorkerResponse } from './woof-tts';
 import type { WoofDecoderRequest, WoofDecoderResponse } from './woof-decoder-worker';
+import { WoofGpuDecoder } from './woof-webgpu';
 
 let engine: WoofEngine | null = null;
+let gpu: WoofGpuDecoder | null = null;
 
 /**
  * Audio decoding in a pool of decoder workers. The SEANet decoder was two
@@ -181,12 +183,20 @@ async function loadWeights(id: number): Promise<ArrayBuffer> {
   return bytes.buffer;
 }
 
-async function handleLoad(id: number): Promise<void> {
+async function handleLoad(id: number, webgpu: boolean): Promise<void> {
+  if (engine) {
+    post({ id, type: 'loaded' });
+    return;
+  }
   post({ id, type: 'progress', phase: 'prepare', loaded: 0, total: 0 });
   const [buffer] = await Promise.all([loadWeights(id), enableWoofSimd()]);
   post({ id, type: 'progress', phase: 'prepare', loaded: buffer.byteLength, total: buffer.byteLength });
-  pool = await startDecoderPool(buffer);
   engine = WoofEngine.load(buffer);
+  if (webgpu) {
+    try { gpu = await WoofGpuDecoder.create(engine.dec); }
+    catch (error) { console.warn('Woof WebGPU unavailable, using CPU', error); }
+  }
+  if (!gpu) pool = await startDecoderPool(buffer);
   post({ id, type: 'loaded' });
 }
 
@@ -218,14 +228,26 @@ async function handleSynthesize(
       loaded: 0,
       total: 0,
     });
-    if (!pool) {
+    if (!pool && !gpu) {
       chunks.push(Promise.resolve(engine.synthesizePiece(piece, voice, rng)));
       continue;
     }
     const lat = engine.generateLatents(piece, voice, rng);
     const frames = lat.length / engine.mean.length;
     const hidden = engine.dec.hidden(lat, frames, engine.mean, engine.std);
-    chunks.push(pool.decode(hidden, frames, engine.dec.D, engine.dec.seanetContext));
+    if (gpu) {
+      try {
+        chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
+      } catch (error) {
+        console.warn('Woof WebGPU failed, continuing on CPU', error);
+        gpu.dispose();
+        gpu = null;
+        // Reuse the same hidden states. Repeating generation would advance the RNG.
+        chunks.push(Promise.resolve(engine.dec.seanetRange(hidden, 0, frames)));
+      }
+    } else {
+      chunks.push(pool!.decode(hidden, frames, engine.dec.D, engine.dec.seanetContext));
+    }
   }
 
   const decoded = await Promise.all(chunks);
@@ -239,14 +261,14 @@ async function handleSynthesize(
     offset += chunk.length;
   }
 
-  post({ id, type: 'result', samples, sampleRate: SAMPLE_RATE }, [samples.buffer]);
+  post({ id, type: 'result', samples, sampleRate: SAMPLE_RATE, webgpu: !!gpu }, [samples.buffer]);
 }
 
 self.onmessage = (event: MessageEvent<WoofWorkerRequest>) => {
   const request = event.data;
 
   if (request.type === 'load') {
-    void handleLoad(request.id).catch((error: unknown) => {
+    void handleLoad(request.id, request.webgpu).catch((error: unknown) => {
       engine = null;
       post({
         id: request.id,
