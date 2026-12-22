@@ -19,9 +19,21 @@ try {
     await route.fulfill({response,body});
   });
   const webgpu = process.env.SEP_DEVICE === 'webgpu';
+  // Simulate an unavailable custom kernel to exercise the original hybrid path.
+  if (process.env.SEP_LEGACY) await page.context().route('**/src/scnet-gpu.ts*', route =>
+    route.fulfill({contentType:'text/javascript',body:'export function scnetGpu(){throw Error("Benchmark fallback")}'}));
   if (webgpu) await page.context().route('**/src/music-worker.ts*', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body: await response.text() + `
+      const pipeline = GPUComputePassEncoder.prototype.setPipeline;
+      const seen = new Set();
+      GPUComputePassEncoder.prototype.setPipeline = function(p) {
+        if (p.label?.startsWith('SCNet ') && !seen.has(p.label)) {
+          seen.add(p.label);
+          console.log(p.label);
+        }
+        return pipeline.call(this,p);
+      };
       const submit = GPUQueue.prototype.submit;
       let reported = false;
       GPUQueue.prototype.submit = function(...args) {
@@ -32,12 +44,15 @@ try {
       };
     `});
   });
+  const kernels = new Set();
+  page.on('console', m => { if (m.text().startsWith('SCNet ')) kernels.add(m.text()); });
   let submitted = false;
   page.on('console', m => { if (m.text() === 'GPU submission') submitted = true; });
   for (const id of process.argv.slice(2)) {
     console.log('testing',id);
     submitted = false;
-    const results = await page.evaluate(async ({ id, quick, webgpu, full }) => {
+    kernels.clear();
+    const results = await page.evaluate(async ({ id, quick, webgpu, full, passes, repeat }) => {
       const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/music-model.ts');
       const { url, bytes } = MUSIC_MODEL_VARIANTS[id];
       const cache = await caches.open(MUSIC_MODEL_CACHE);
@@ -51,7 +66,12 @@ try {
       try {
         for (const clip of quick ? [1,1] : [1,1,2,3]) {
           const read = async stem => new Float32Array(await (await fetch('/temp/sep/' + stem + clip + '.raw')).arrayBuffer());
-          const v = await read('v'), m = await read('m');
+          const extend = samples => {
+            const result = new Float32Array(samples.length * repeat);
+            for (let i=0;i<repeat;i++) result.set(samples,i*samples.length);
+            return result;
+          };
+          const v = extend(await read('v')), m = extend(await read('m'));
           if (v.length !== m.length || v.length < 44100) throw Error('Invalid fixture');
           const mix = v.map((x,i) => x + m[i]);
           const start = performance.now();
@@ -63,7 +83,7 @@ try {
               if(data.type === 'error') reject(Error(data.message));
               if(data.type === 'stems') resolve(data.stems);
             };
-            worker.postMessage({task:full ? 'stems' : 'vocals', webgpu, blob:new Blob([mix]), variant:id, passes:1,
+            worker.postMessage({task:full ? 'stems' : 'vocals', webgpu, blob:new Blob([mix]), variant:id, passes,
               audio:{channels:2,sampleRate:44100,dataOffset:0,duration:mix.length/88200}});
           });
           const seconds = (performance.now()-start)/1000;
@@ -75,13 +95,14 @@ try {
           if (audio.some(samples => samples.length !== mix.length || !samples.every(Number.isFinite))) throw Error('Invalid audio');
           const index = full ? MUSIC_MODEL_VARIANTS[id].stems.indexOf('Vocals') : 0;
           const pair = full ? [audio[index], mix.map((x,i) => x-audio[index][i])] : audio;
-          if (window.saveStem && rows.length) {
+          if (window.saveStem && rows.length) for (const [i, stem] of stems.entries()) {
+            if (!full && i !== index) continue;
             const reader = new FileReader();
             const data = await new Promise(resolve => {
               reader.onload = () => resolve(reader.result.split(',')[1]);
-              reader.readAsDataURL(stems[index].blob);
+              reader.readAsDataURL(stem.blob);
             });
-            await window.saveStem(id + '-' + clip + '.wav', data);
+            await window.saveStem(id + (i === index ? '' : '-' + stem.name) + '-' + clip + '.wav', data);
           }
           let error=0, voice=0, music=0, residual=0;
           for(let i=0;i<v.length;i++){
@@ -95,9 +116,11 @@ try {
         }
       } finally { worker.terminate(); await cache.delete(url); }
       return rows;
-    }, { id, webgpu, full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
+    }, { id, webgpu, passes: Number(process.env.SEP_PASSES || 1), repeat: Number(process.env.SEP_REPEAT || 1), full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
     console.log(id, JSON.stringify(results));
-    if (!Array.isArray(results) || (webgpu && !submitted)) {
+    const verify = id === 'scnet' && webgpu && process.env.SEP_VERIFY_SCNET;
+    const expected = process.env.SEP_LEGACY ? 0 : 4;
+    if ((verify && kernels.size !== expected) || !Array.isArray(results) || (webgpu && !submitted)) {
       console.error('Unverified separation run:', id);
       process.exitCode = 1;
     }

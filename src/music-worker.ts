@@ -1,9 +1,10 @@
+import { scnetGpu } from './scnet-gpu';
 import { foldDemucsWindow } from './music-demucs';
 import { getOrt } from './ort-runtime';
 import { analyzeTrack, type MusicEstimate } from './music-analysis';
 import type { EditorAudio } from './audio-edit';
 import { fetchWithProgress } from './transfer';
-import { spectralPass } from './music-spectral';
+import { spectralPass, type MusicSession } from './music-spectral';
 import { SPECTRAL_MODELS, type SpectralModel, MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS, type MusicModelVariant } from './music-model';
 
 export type MusicRequest =
@@ -80,7 +81,7 @@ function stereoWav(samples: Float32Array): Blob {
 
 /** One separation pass over `pcm` (interleaved stereo), accumulating into `output`. */
 async function separatePass(
-  session: Awaited<ReturnType<Awaited<ReturnType<typeof getOrt>>['InferenceSession']['create']>>,
+  session: MusicSession,
   ort: Awaited<ReturnType<typeof getOrt>>,
   pcm: Float32Array,
   shift: number,
@@ -131,8 +132,6 @@ async function separatePass(
   }
 }
 
-type MusicSession = Awaited<ReturnType<Awaited<ReturnType<typeof getOrt>>['InferenceSession']['create']>>;
-
 let sessionCache: { variant: MusicModelVariant; backend: 'webgpu' | 'wasm'; session: MusicSession } | null = null;
 
 /** Reuse the ONNX session while the same separation model stays selected. */
@@ -147,7 +146,15 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
   const weights = variant in SPECTRAL_MODELS ? new Uint8Array(raw) : foldDemucsWindow(raw);
   post({ type: 'progress', stage: 'prepare', message: 'Starting the separation engine…' });
   // Fold the fixed HTDemucs window before asking ORT to optimize the graph.
-  const session = await ort.InferenceSession.create(weights, {
+  let session: MusicSession | undefined;
+  if (variant === 'scnet' && backend === 'webgpu' && 'getFloat16' in DataView.prototype) {
+    try {
+      session = await scnetGpu(ort, weights);
+    } catch (error) {
+      console.warn('SCNet GPU setup failed, using the standard ONNX graph', error);
+    }
+  }
+  session ??= await ort.InferenceSession.create(weights, {
     executionProviders: [backend],
     graphOptimizationLevel: 'all',
   });
@@ -169,7 +176,7 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     const picks = vocalsOnly ? [vocalIndex] : all.map((_, i) => i);
     const output = names.map(() => new Float32Array(pcm.length));
     const count = Math.max(1, Math.round(passes));
-    const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel) : separatePass;
+    const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel, !!session.runPcm) : separatePass;
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.
       const shift = pass === 0 ? 0 : Math.round((SAMPLE_RATE / 2) * (pass / count));

@@ -63,6 +63,41 @@ The samples differ slightly. We did not conduct a listening test.
   [FP16 shader support required by this export](https://huggingface.co/Ryan5453/unblend).
   Keep the original 801 time frames and 441-sample hop.
 
+## SCNet follow-up
+
+The first table records the original hybrid implementation. In a new
+paired test against `e9f63ec` on the same hardware, the 12 bidirectional
+LSTMs ran as FP32 WebGPU kernels. The weights and biases still come from
+the pinned model. The input FFT, inverse FFT and window overlap-add also
+ran on the GPU. The harness checked that all four pipelines were bound.
+ORT may still run some operators on the CPU. The worker handles section
+crossfades, pass averaging, residual subtraction and WAV encoding.
+
+| Mode | Previous hybrid (s) | Updated (s) | Speedup |
+|---|---:|---:|---:|
+| Vocals + music, first request | 5.2642 | 3.2369 | 1.63× |
+| Vocals + music, warm median | 3.0793 | 0.3643 | 8.45× |
+| All four stems, warm median | 3.2455 | 0.3853 | 8.42× |
+| Repeated So Easy clip, two passes, warm | 12.3498 | 1.4626 | 8.44× |
+
+The last row is a single 13.6 s check across a section boundary.
+Mean vocal SDR changed from 10.5363 to 10.5357 dB. The largest absolute
+change on a single clip was 0.0044 dB. Comparing the four outputs to
+the previous implementation over all three clips gave signal-to-difference
+ratios of 56.08 dB for vocals, 50.49 for drums, 50.70 for bass and 51.96
+for other. These measure agreement with the baseline. Only vocals and
+the residual have reference scores. No listening test was performed.
+
+On devices with less than 32 KiB of workgroup storage, the worker retains
+CPU transforms. Without native half-float decoding or if kernel setup
+fails it uses the original hybrid graph. A failed WebGPU job still
+retries on CPU.
+
+To reproduce, use the command below with just `scnet` and set
+`SEP_VERIFY_SCNET=1`. Use `SEP_LEGACY=1` to force the hybrid fallback,
+`SEP_STEMS=1` for four outputs, or `SEP_REPEAT=2 SEP_PASSES=2 SEP_QUICK=1`
+for the boundary check. Keep output directories separate for each run.
+
 ## Reproduction
 
 Use the fixture preparation in [the model notes](model-radar-2026-12.md).

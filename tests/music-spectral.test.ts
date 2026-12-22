@@ -63,3 +63,26 @@ test('MDX packs independent stereo channels and clears padded frames between pas
   await separate(session, ort, silence, 0, [0], 1, [clean], () => {});
   expect(clean.every(x => x === 0)).toBeTrue();
 });
+
+test('SCNet GPU chunks crossfade shifted stereo stems without bleeding between outputs', async () => {
+  const size = formats.scnet.length;
+  const pcm = new Float32Array(2 * (size + 3000));
+  const output = [new Float32Array(pcm.length), new Float32Array(pcm.length)];
+  const bases: number[] = [];
+  await spectralPass('scnet', true)({
+    inputNames: [], outputNames: [],
+    async run() { throw Error('Unexpected CPU transform'); },
+    async release() {},
+    async runPcm(samples, base, picks) {
+      expect(samples).toBe(pcm);
+      expect(picks).toEqual([3, 1]);
+      bases.push(base);
+      return Float32Array.from({length: 4 * size}, (_, i) =>
+        picks[Math.floor(i / (2 * size))] * (i % 2 ? -1 : 1));
+    },
+  }, {} as OrtModule, pcm, 300, [3, 1], 4, output, () => {});
+  expect(bases).toEqual([-300, size - Math.floor(size / 4) - 300]);
+  for (const [i, level] of [3, 1].entries()) {
+    expect(output[i].every((v, j) => Math.abs(v - (j % 2 ? -level : level)) < 1e-6)).toBe(true);
+  }
+});

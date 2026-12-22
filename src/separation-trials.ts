@@ -10,7 +10,7 @@ type Trial = {
 };
 const songs = ['So Easy', 'Siren', 'Borderline'];
 const trials: Trial[] = [
-  {"model":"scnet","first":4.8902,"clips":[[3.2524,17.1939,22.1903],[3.2327,4.7644,8.1528],[3.1676,9.6507,12.1786]],"previous":4.3139},
+  {"model":"scnet","first":3.2369,"clips":[[0.3687,17.1949,22.1913],[0.3622,4.76,8.1484],[0.3643,9.6521,12.18]],"previous":4.3139},
   {"model":"kara","first":1.4756,"clips":[[0.7565,6.7162,11.7127],[0.727,5.0695,8.4579],[0.7237,5.1402,7.6681]],"previous":6.9395},
   {"model":"kim","first":2.6127,"clips":[[1.0311,17.5329,22.5293],[1.0311,8.2072,11.5956],[1.0341,10.5857,13.1136]],"previous":12.1142},
   {"model":"fp16","first":3.6583,"clips":[[0.6085,15.5923,20.5888],[0.5996,6.1821,9.5705],[0.5818,7.7923,10.3202]],"previous":5.6119},
@@ -42,6 +42,7 @@ export function separationTrials(order = '') {
         <div class="sep-scores"><b>Track</b><b>Vocals</b><b>Music</b><b>Time</b></div>
         ${clips.map(([t,v,m],i) => `<div class="sep-scores"><span>${songs[i]}</span><span>${v.toFixed(2)}</span><span>${m.toFixed(2)}</span><span>${t.toFixed(2)} s</span></div>`).join('')}
         <p class="map-guide">First run with local weights · ${first.toFixed(2)} s. Previous CPU median · ${previous.toFixed(2)} s. WebGPU speedup · ${(previous/time).toFixed(2)}×.</p>
+        ${model === 'scnet' ? '<p class="map-guide">GPU recurrence and FFT · 8.45× faster than the previous hybrid run (3.08 s). Four stems · 0.39 s.</p>' : ''}
         <div class="map-caption">
           <button class="btn-secondary" data-trial-engine="${model === 'fp16' ? 'demucs' : model}">Use ${name} →</button>
           ${model === "scnet" ? '<button class="btn-secondary" data-separate="stems" data-trial-engine="scnet">4 stems →</button>' : ""}

@@ -1,4 +1,4 @@
-import type { InferenceSession, Tensor } from 'onnxruntime-web';
+import type { Tensor } from 'onnxruntime-web';
 import type { OrtModule } from './ort-runtime';
 import type { SpectralModel } from './music-model';
 import { buildFftPlan, fft } from './fft';
@@ -49,27 +49,35 @@ export function musicTransform(n: number) {
   };
 }
 
-export function spectralPass(id: SpectralModel) {
+export interface MusicSession {
+  inputNames: readonly string[];
+  outputNames: readonly string[];
+  run(feeds: Record<string, Tensor>): Promise<Record<string, Tensor>>;
+  runPcm?(pcm: Float32Array, base: number, picks: number[]): Promise<Float32Array>;
+  release(): Promise<void>;
+}
+
+export function spectralPass(id: SpectralModel, gpuFft = false) {
   // Sequential shifted passes share the FFT plan, windows and scratch buffers.
   const { n, hop, bins, frames, length } = formats[id];
   const mdx = id === 'kim' || id === 'kara';
   const scale = id === 'scnet' ? 1 / Math.sqrt(n) : 1;
-  const transform = musicTransform(n);
+  const transform = gpuFft ? undefined : musicTransform(n);
   const window = Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
   const x = new Float64Array(n), y = new Float64Array(n);
-  const plane = bins * frames;
+  const plane = gpuFft ? 0 : bins * frames;
   const re = new Float32Array((mdx ? 4 : 2) * plane);
   const im = mdx ? re : new Float32Array(2 * plane);
   const overlap = Math.floor(length / 4);
   const step = length - overlap;
-  const gain = new Float32Array(length);
-  for (let f = 0; f < frames; f++) {
+  const gain = new Float32Array(gpuFft ? 0 : length);
+  for (let f = 0; !gpuFft && f < frames; f++) {
     const start = f * hop - n / 2;
     for (let i = Math.max(0, -start); i < Math.min(n, length - start); i++) gain[start + i] += window[i] ** 2;
   }
-  const left = new Float32Array(length), right = new Float32Array(length);
+  const left = new Float32Array(gain.length), right = new Float32Array(gain.length);
 
-  return async (session: InferenceSession, ort: OrtModule, pcm: Float32Array, shift: number,
+  return async (session: MusicSession, ort: OrtModule, pcm: Float32Array, shift: number,
     picks: number[], stemCount: number, output: Float32Array[],
     report: (fraction: number, message: string) => void) => {
     const total = pcm.length / 2 + shift;
@@ -77,6 +85,21 @@ export function spectralPass(id: SpectralModel) {
     for (let part = 0; part < count; part++) {
       report(part / count, 'Separating section ' + (part + 1) + ' of ' + count);
       const base = part * step - shift;
+      if (session.runPcm) {
+        const samples = await session.runPcm(pcm, base, picks);
+        for (let out=0;out<picks.length;out++) {
+          for (let i=Math.max(0,-base);i<Math.min(length,pcm.length/2-base);i++) {
+            const target = 2*(base+i);
+            const weight = part && i < overlap ? i / overlap :
+              part < count - 1 && i >= step ? (length - i) / overlap : 1;
+            const source = 2*(out*length+i);
+            output[out][target] += weight*samples[source];
+            output[out][target+1] += weight*samples[source+1];
+          }
+        }
+        continue;
+      }
+      if (!transform) throw Error('Missing GPU spectral transform');
       // The FFT is complex. Pack the two real channels into one transform
       // and recover both spectra from conjugate pairs.
       const edge = (frames - 1) * hop;
