@@ -40,6 +40,16 @@ natural speech. The first sentence from each run is encoded at 96 kbps for
 on-demand listening. The compressed copies are excluded from scoring.
 Voice by Underdog Woof (non-commercial). Reverb-TTS is CC BY-NC 4.0.
 
+### Tiny-voca word boundaries
+
+The fast phonemizer previously treated Dizione's space-separated phones
+as separate words. This inserted pauses within words and promoted extra
+vowels to primary stress. Keeping each lexicon entry together reduced
+Parakeet Ultra's word edits from 28 to zero on the same 177 English words
+with F2 at normal speed. Average UTMOS rose from 3.73 to 4.41. Total audio
+duration fell from 86.17 to 61.57 seconds, so compare generation time and
+real-time factor separately. The accurate Dizione worker was unchanged.
+
 ## Model map comparison
 
 Run the app on port 5174. Set `BENCH_URL` to its origin and `BENCH_CHANNEL` to

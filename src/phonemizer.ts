@@ -275,18 +275,10 @@ function tokenizeIpa(
   return out;
 }
 
-async function wordIpa(
-  word: string,
-  lexicon: Map<string, string>,
-): Promise<string | null> {
-  const key = word.toLowerCase().replace(/’/gu, "'");
-  const known = lexicon.get(key);
-  if (known) return known;
-
+async function fallbackWords(word: string): Promise<string[]> {
   const espeak = await getEspeak();
   const lines = await espeak.phonemize(word, 'en-us');
-  const ipa = lines.join(' ').trim();
-  return ipa || null;
+  return lines.join(' ').split(/\s+/u).filter(Boolean);
 }
 
 export async function prepareFastPhonemizer(): Promise<void> {
@@ -319,14 +311,12 @@ export async function phonemizeFast(
       continue;
     }
 
-    const ipa = await wordIpa(raw, lexicon);
-    if (!ipa) continue;
-
-    const functionWord = FUNCTION_WORDS.has(
-      raw.toLowerCase().replace(/’/gu, "'"),
-    );
-
-    for (const chunk of ipa.split(/\s+/u).filter(Boolean)) {
+    const key = raw.toLowerCase().replace(/’/gu, "'");
+    const known = lexicon.get(key);
+    const functionWord = FUNCTION_WORDS.has(key);
+    // Dizione separates phones with spaces inside a single word. Only
+    // eSpeak returns separate words (for example when expanding a number).
+    for (const chunk of known ? [known] : await fallbackWords(raw)) {
       const phones = tokenizeIpa(chunk, words, !functionWord);
       if (phones.length === 0) continue;
 
