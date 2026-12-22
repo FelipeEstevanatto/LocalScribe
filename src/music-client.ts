@@ -30,6 +30,21 @@ function dispose(): void {
 export async function runMusicTool(request: MusicRequest, signal: AbortSignal, onProgress: (progress: MusicProgress) => void): Promise<Result> {
   signal.throwIfAborted();
   if (shared?.busy) throw new Error('The separation engine is already running.');
+  const gpu = 'webgpu' in request && request.webgpu;
+  try {
+    return await runWorker(request, signal, onProgress);
+  } catch (error) {
+    if (!gpu || signal.aborted || !('webgpu' in request)) throw error;
+    // Reset ORT after device loss. Never mix partial GPU and CPU passes.
+    dispose();
+    console.warn('Stem Splitter WebGPU failed, retrying on CPU', error);
+    onProgress({ type: 'progress', stage: 'prepare', message: 'Retrying on CPU' });
+    signal.throwIfAborted();
+    return runWorker({ ...request, webgpu: false }, signal, onProgress);
+  }
+}
+
+async function runWorker(request: MusicRequest, signal: AbortSignal, onProgress: (progress: MusicProgress) => void): Promise<Result> {
   const worker = workerInstance();
   if (!shared) throw new Error('Could not start the separation engine.');
   window.clearTimeout(shared.idle);

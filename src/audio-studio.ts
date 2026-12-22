@@ -1,6 +1,6 @@
 import './audio-studio.css';
 /**
- * Audio studio: a single-track editor with focused tools (vocal remover,
+ * Audio studio: a single-track editor with focused tools (Stem Splitter,
  * pitch and tempo, cutter, effects, joiner, key and BPM finder, recorder and
  * karaoke). Every tool works on the same track and pushes a new version, so
  * undo and redo cover all of them. All processing runs locally.
@@ -68,6 +68,7 @@ export interface LyricLine {
 }
 
 interface StudioOptions {
+  useWebGPU?: (variant: MusicModelVariant) => boolean;
   onTool?(id: string): void;
   modelName: () => string;
   trackJob?: (label: string, action?: AudioAction) => JobHandle;
@@ -84,7 +85,7 @@ export type AudioAction = 'separate' | 'pitch' | 'effects' | 'repair' | 'analyze
 type Tab = 'remover' | 'pitch' | 'cutter' | 'effects' | 'joiner' | 'keybpm' | 'record' | 'lyrics' | 'batch';
 
 const TABS: Record<Tab, { title: string; description: string; needsTrack: boolean }> = {
-  remover: { title: 'Vocal remover', description: 'Isolate vocals or split a song into stems.', needsTrack: true },
+  remover: { title: 'Stem Splitter', description: 'Isolate vocals or split a song into stems.', needsTrack: true },
   pitch: { title: 'Pitch & tempo', description: 'Change the key or speed of any song. Hear the result live before you save it.', needsTrack: true },
   cutter: { title: 'Audio cutter', description: 'Trim a song or recording, cut out a part, and add fades.', needsTrack: true },
   effects: { title: 'Effects', description: 'Adjust volume and tone, reduce noise, normalize loudness, and more.', needsTrack: true },
@@ -845,7 +846,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   toTranscribe.addEventListener('click', () => send(options.sendToTranscribe));
   toTts.addEventListener('click', () => send(options.sendToTts));
 
-  // Vocal remover ------------------------------------------------------------
+  // Stem Splitter ------------------------------------------------------------
   for (const button of stemModeButtons) {
     button.addEventListener('click', () => {
       const mode = button.dataset.stemMode;
@@ -982,7 +983,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         audio = await inspectEditorAudio(blob, signal);
       }
       player.pause();
-      const result = await runMusicTool({ task, variant, blob, audio, passes: runs }, signal, musicProgress);
+      const result = await runMusicTool({ task, variant, blob, audio, passes: runs, webgpu: options.useWebGPU?.(variant) }, signal, musicProgress);
       signal.throwIfAborted();
       if (result.type !== 'stems') return;
       progress.show('Loading stems for playback…');
@@ -2104,7 +2105,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     const audio = await inspectEditorAudio(wav, signal);
     let rendered: Blob;
     if (separation) {
-      const result = await runMusicTool({ task: 'vocals', variant: separationVariant(true), blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
+      const variant = separationVariant(true);
+      const result = await runMusicTool({ task: 'vocals', variant, webgpu: options.useWebGPU?.(variant), blob: wav, audio, passes: Number(passes.value) }, signal, (update) => {
         if (update.stage === 'separate' && update.fraction !== undefined) report(0.15 + 0.7 * update.fraction);
         else if (update.stage === 'download' && update.total) progress.bytes('Downloading the separation model', update.loaded ?? 0, update.total, 'First use only');
       });

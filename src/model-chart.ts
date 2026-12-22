@@ -124,7 +124,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         ${MODEL_CHART_DATASETS.map(data => `<button type="button" data-dataset="${data.id}">${data.label}</button>`).join('')}
         <button type="button" data-dataset="agents">Voice agents</button>
         <button type="button" data-dataset="ocr">Document OCR</button>
-        <button type="button" data-dataset="music">Vocal remover</button>
+        <button type="button" data-dataset="music">Stem Splitter</button>
         <button type="button" data-dataset="trials">Browser trials</button>
       </div>
       <div class="map-filters">

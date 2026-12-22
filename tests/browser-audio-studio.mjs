@@ -2,7 +2,8 @@
 import { chromium } from 'playwright';
 import { expect } from 'bun:test';
 
-const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH });
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH,
+  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -10,11 +11,13 @@ try {
   // Capture the separation requests without fetching hundreds of MB of weights.
   await page.addInitScript(() => {
     window.separations = [];
+    window.gpuAttempts = [];
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (data, ...args) {
       if (data?.task === 'vocals' || data?.task === 'stems') {
         const { task, variant, passes } = data;
-        window.separations.push({ task, variant, passes });
+        const requests = data.webgpu ? window.gpuAttempts : window.separations;
+        requests.push({ task, variant, passes });
         this.dispatchEvent(new MessageEvent('message', { data: { type: 'error', message: 'Test stopped before inference' } }));
         return;
       }
@@ -22,9 +25,10 @@ try {
     };
   });
   const base = process.env.SMOKE_URL || 'http://localhost:5174/';
-  await page.goto(new URL('audio-studio/', base).href);
+  await page.goto(new URL('vocal-remover/', base).href);
   const tool = id => page.click('[data-studio-tab="' + id + '"]');
   await page.waitForSelector('#studio-model-name:not(:empty)');
+  expect(await page.locator('[data-studio-tab="remover"]').innerText()).toContain('Stem Splitter');
   expect(await page.isDisabled('#studio-separate')).toBe(true);
   for (const [mode, count, size] of [['vocals', 2, 166], ['stems', 4, 166], ['stems6', 6, 136]]) {
     await page.click('[data-stem-mode="' + mode + '"]');
@@ -72,6 +76,9 @@ try {
     { task: 'stems', variant: '6s-fp32', passes: 3 },
     { task: 'vocals', variant: 'fp32', passes: 3 },
   ]);
+  if (await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))) {
+    expect(await page.evaluate(() => window.gpuAttempts)).toEqual(await page.evaluate(() => window.separations));
+  }
   await page.setViewportSize({ width: 375, height: 812 });
   for (const id of ['remover', 'pitch', 'cutter', 'effects', 'joiner', 'keybpm', 'record', 'lyrics', 'batch']) {
     await tool(id);

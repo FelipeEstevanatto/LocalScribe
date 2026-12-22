@@ -195,7 +195,7 @@ try {
     await page.click('[data-dataset="music"]');
     await page.click('[data-separate="' + mode + '"]:not([data-trial-engine])');
     await page.waitForSelector('[data-stem-mode="' + mode + '"][aria-pressed="true"]', { timeout: 5000 });
-    expect(page.url()).toContain('vocal-remover');
+    expect(page.url()).toContain('stem-splitter');
     await page.waitForSelector('#studio-separate-size:not(:empty)');
     expect(await page.innerText('#studio-separate-size')).toBe(size);
   }

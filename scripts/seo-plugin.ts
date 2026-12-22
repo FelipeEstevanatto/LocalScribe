@@ -916,6 +916,11 @@ export function seoPages(): Plugin {
       const legacy = new Map(appPages.filter(page => page.slug).map(page => [page.slug, page.slug + '/']));
       for (const [id] of QUICK_TOOLS) legacy.set(id, guidePath('en', id));
       legacy.set('', guidePath('en'));
+      legacy.set('vocal-remover', 'stem-splitter/');
+      const oldSplitter = path.join(outDir, 'vocal-remover');
+      await mkdir(oldSplitter, { recursive: true });
+      await writeFileIfChanged(path.join(oldSplitter, 'index.html'),
+        `<!doctype html><meta name="robots" content="noindex,follow"><link rel="canonical" href="${SITE_URL}/stem-splitter/"><script>location.replace("../stem-splitter/"+location.search+location.hash)</script><a href="../stem-splitter/">Stem Splitter</a>`);
       for (const [slug, target] of legacy) {
         const directory = path.join(outDir, 'tools/en', slug);
         const href = (slug ? '../../../' : '../../') + target;

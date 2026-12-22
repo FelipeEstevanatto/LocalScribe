@@ -28,6 +28,7 @@
         "pdfjs-dist": "^6.5.438",
         "phonemizer": "^1.2.1",
         "phonon-tts": "0.7.0",
+        "protobufjs": "7.6.6",
         "runntime": "^0.3.1",
         "turndown": "^7.2.5",
         "typegpu": "^0.12.12",

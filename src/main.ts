@@ -678,6 +678,7 @@ function loadAudioEditor(): Promise<AudioStudio> {
   return audioEditorPromise ??= import('./audio-studio').then(({ setupAudioStudio: setup }) => {
     audioEditor = setup(els.viewAudio, {
       onTool: id => setPage('audio', id),
+      useWebGPU: variant => state.webgpu.supported && !state.forceCpu && (variant !== 'mel' || !!state.webgpu.shaderF16),
       trackJob: (label, action) => startJob(label, 'audio', { audioAction: action }),
       transcribe: transcribeLyrics,
       modelName: () => currentModel().name,

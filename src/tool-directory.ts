@@ -18,7 +18,7 @@ const star = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="cu
 
 function catalog(): Record<string, Tool[]> {
   const audioNames: Record<string, string> = {
-    remover: 'Vocal remover', pitch: 'Pitch & tempo', cutter: 'Audio cutter', effects: 'Audio effects',
+    remover: 'Stem Splitter', pitch: 'Pitch & tempo', cutter: 'Audio cutter', effects: 'Audio effects',
     joiner: 'Audio joiner', keybpm: 'Key & BPM', lyrics: 'Lyrics',
     record: 'Record & karaoke', batch: 'Batch processing',
   };

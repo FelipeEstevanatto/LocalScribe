@@ -1,3 +1,4 @@
+import { foldDemucsWindow } from './music-demucs';
 import { getOrt } from './ort-runtime';
 import { analyzeTrack, type MusicEstimate } from './music-analysis';
 import type { EditorAudio } from './audio-edit';
@@ -8,7 +9,7 @@ import { SPECTRAL_MODELS, type SpectralModel, MUSIC_MODEL_CACHE, MUSIC_MODEL_VAR
 export type MusicRequest =
   | { task: 'download'; variant: MusicModelVariant }
   | { task: 'analyze'; blob: Blob; audio: EditorAudio }
-  | { task: 'vocals' | 'stems'; variant: MusicModelVariant; blob: Blob; audio: EditorAudio; passes?: number };
+  | { task: 'vocals' | 'stems'; variant: MusicModelVariant; blob: Blob; audio: EditorAudio; passes?: number; webgpu?: boolean };
 export type MusicResponse =
   | { type: 'progress'; message: string; stage: 'download' | 'prepare' | 'separate'; fraction?: number; loaded?: number; total?: number }
   | { type: 'estimate'; estimate: MusicEstimate }
@@ -117,11 +118,11 @@ async function separatePass(
         let weight = 1;
         if (segment && i < OVERLAP) weight = i / OVERLAP;
         if (segment < count - 1 && i >= STEP) weight = (FRAMES - i) / OVERLAP;
-        picks.forEach((stem, out) => {
-          const offset = 2 * FRAMES * stem;
+        for (let out = 0; out < picks.length; out++) {
+          const offset = 2 * FRAMES * picks[out];
           output[out][target * 2] += stems[offset + i] * weight;
           output[out][target * 2 + 1] += stems[offset + FRAMES + i] * weight;
-        });
+        }
       }
     } finally {
       for (const tensor of Object.values(result)) tensor.dispose();
@@ -132,36 +133,33 @@ async function separatePass(
 
 type MusicSession = Awaited<ReturnType<Awaited<ReturnType<typeof getOrt>>['InferenceSession']['create']>>;
 
-let sessionCache: { variant: MusicModelVariant; session: MusicSession } | null = null;
+let sessionCache: { variant: MusicModelVariant; backend: 'webgpu' | 'wasm'; session: MusicSession } | null = null;
 
 /** Reuse the ONNX session while the same separation model stays selected. */
-async function getSession(variant: MusicModelVariant): Promise<MusicSession> {
-  if (sessionCache?.variant === variant) return sessionCache.session;
+async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'): Promise<MusicSession> {
+  if (sessionCache?.variant === variant && sessionCache.backend === backend) return sessionCache.session;
   if (sessionCache) {
     await sessionCache.session.release().catch(() => undefined);
     sessionCache = null;
   }
-  const ort = await getOrt('wasm');
-  const weights = await loadWeights(variant);
+  const ort = await getOrt(backend);
+  const raw = await loadWeights(variant);
+  const weights = variant in SPECTRAL_MODELS ? new Uint8Array(raw) : foldDemucsWindow(raw);
   post({ type: 'progress', stage: 'prepare', message: 'Starting the separation engine…' });
-  // Constant folding on this export can make large temporary tensors and exceed
-  // the browser's WASM memory limit. Leave the model graph intact.
-  // Up to 8 threads (the shared runtime's own cap): on a 16-thread CPU, 30 s
-  // of music separates in 24 s instead of 35 s at 4, with identical stems.
-  ort.env.wasm.numThreads = Math.min(ort.env.wasm.numThreads ?? 1, 8);
+  // Fold the fixed HTDemucs window before asking ORT to optimize the graph.
   const session = await ort.InferenceSession.create(weights, {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'disabled',
-    extra: { session: { disable_prepacking: '1' } },
+    executionProviders: [backend],
+    graphOptimizationLevel: 'all',
   });
-  sessionCache = { variant, session };
+  sessionCache = { variant, backend, session };
   return session;
 }
 
-async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, variant: MusicModelVariant, passes: number): Promise<void> {
+async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, variant: MusicModelVariant, passes: number, webgpu: boolean): Promise<void> {
   if (audio.channels !== 2 || audio.sampleRate !== SAMPLE_RATE) throw new Error('The separator needs stereo audio at 44.1 kHz.');
-  const ort = await getOrt('wasm');
-  const session = await getSession(variant);
+  const backend = webgpu ? 'webgpu' : 'wasm';
+  const ort = await getOrt(backend);
+  const session = await getSession(variant, backend);
   try {
     const total = Math.round(audio.duration * SAMPLE_RATE);
     const pcm = new Float32Array(await blob.slice(audio.dataOffset, audio.dataOffset + total * 8).arrayBuffer());
@@ -171,10 +169,10 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     const picks = vocalsOnly ? [vocalIndex] : all.map((_, i) => i);
     const output = names.map(() => new Float32Array(pcm.length));
     const count = Math.max(1, Math.round(passes));
+    const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel) : separatePass;
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.
       const shift = pass === 0 ? 0 : Math.round((SAMPLE_RATE / 2) * (pass / count));
-      const run = variant in SPECTRAL_MODELS ? spectralPass(variant as SpectralModel) : separatePass;
       await run(session, ort, pcm, shift, picks, all.length, output, (fraction, message) => {
         post({
           type: 'progress', stage: 'separate', fraction: (pass + fraction) / count,
@@ -182,7 +180,12 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
         });
       });
     }
-    if (count > 1) for (const stem of output) for (let i = 0; i < stem.length; i += 1) stem[i] /= count;
+    for (const stem of output) {
+      for (let i = 0; i < stem.length; i++) {
+        if (!Number.isFinite(stem[i])) throw Error('Invalid audio returned by separator.');
+        if (count > 1) stem[i] /= count;
+      }
+    }
     post({ type: 'progress', stage: 'separate', message: 'Writing stems', fraction: 1 });
     if (vocalsOnly) {
       for (let i = 0; i < pcm.length; i += 1) output[1][i] = pcm[i] - output[0][i];
@@ -205,7 +208,7 @@ worker.onmessage = async ({ data }: MessageEvent<MusicRequest>) => {
     } else if (data.task === 'analyze') {
       post({ type: 'estimate', estimate: await analyzeTrack(data.blob, data.audio) });
     } else {
-      await separate(data.blob, data.audio, data.task === 'vocals', data.variant, data.passes ?? 1);
+      await separate(data.blob, data.audio, data.task === 'vocals', data.variant, data.passes ?? 1, !!data.webgpu);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

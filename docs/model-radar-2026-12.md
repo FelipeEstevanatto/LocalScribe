@@ -78,7 +78,9 @@ Open Models > Model map > Browser trials to compare and select these models. The
 
 ## Vocal removal
 
-All five models ran locally in Edge using ONNX Runtime Web on CPU. HTDemucs remains the default. Select **Models > Model map > Vocal remover** for individual track results and model links.
+See the [Stem Splitter benchmarks](stem-splitter.md) for updated WebGPU results.
+
+All five models ran locally in Edge using ONNX Runtime Web on CPU. HTDemucs remains the default. Select **Models > Model map > Stem Splitter** for individual track results and model links.
 
 | Model | Download | First run | Warm median | Vocal SDR | Music SDR |
 | --- | ---: | ---: | ---: | ---: | ---: |

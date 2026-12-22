@@ -228,7 +228,7 @@ export interface OtherCachedModel {
   partial?: boolean;
   /** For entries inside transformers-cache: the Hugging Face repo prefix. */
   repo?: string;
-  /** For a single file inside a shared cache (one vocal remover variant). */
+  /** For a single file inside a shared cache (one Stem Splitter variant). */
   url?: string;
   /** Secondary line, such as the Hugging Face repo a row came from. */
   detail?: string;
@@ -239,7 +239,7 @@ const OTHER_CACHE_LABELS: Record<string, string> = {
   'localscribe-diarization-v1': 'Speaker detection',
   'localscribe-ocr-v1': 'PP-OCR text recognition',
   'localscribe-cactus-v1': 'Cactus engine',
-  'localscribe-htdemucs-v1': 'Vocal remover (HTDemucs)',
+  'localscribe-htdemucs-v1': 'Stem Splitter (HTDemucs)',
   'localscribe-kale-tiny-v1': 'Kale TTS 1 Tiny',
   'localscribe-layout-v4': 'PP-DocLayoutV4',
   'localscribe-dpdf-v1': 'Noise removal (DPDFNet2)',
@@ -300,7 +300,7 @@ export async function listOtherCachedModels(): Promise<OtherCachedModel[]> {
         const bytes = await responseBytes(await cache.match(request).catch(() => undefined));
         rows.push({
           id: `${name}:${request.url}`,
-          label: variant ? `Vocal remover · ${variant.label}` : OTHER_CACHE_LABELS[name],
+          label: variant ? `Stem Splitter · ${variant.label}` : OTHER_CACHE_LABELS[name],
           bytes, cacheName: name, url: request.url, detail: variant && 'precision' in variant ? variant.precision : 'HTDemucs',
         });
       }

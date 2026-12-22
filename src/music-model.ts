@@ -12,7 +12,7 @@ export const SPECTRAL_MODELS = {
   scnet: { label: 'SCNet Small', url: UNBLEND + 'scnet_small_fp16.onnx', bytes: 27_057_704, stems: STEMS_4, hint: 'Smallest download · 2 or 4 stems', precision: 'FP16' },
   kim: { label: 'Kim Vocal 2', url: 'https://huggingface.co/Blane187/all_public_uvr_models/resolve/fddec39677560e41e3194f24a9e4c4cd32ef0e83/Kim_Vocal_2.onnx', bytes: 66_759_214, stems: ['Vocals'], hint: 'Lead and backing vocals', precision: 'FP32' },
   kara: { label: 'KARA 2', url: 'https://huggingface.co/AI4future/RVC/resolve/1e08b7b9fbf50c7bd425e037412d81d712457f8c/UVR_MDXNET_KARA_2.onnx', bytes: 52_786_726, stems: ['Vocals'], hint: 'Keep backing vocals in music', precision: 'FP32' },
-  mel: { label: 'Mel-Band RoFormer', url: UNBLEND + 'melband_roformer_kim_fp16.onnx', bytes: 473_549_669, stems: ['Vocals'], hint: 'Highest test score · slow', precision: 'FP16' },
+  mel: { label: 'Mel-Band RoFormer', url: UNBLEND + 'melband_roformer_kim_fp16.onnx', bytes: 473_549_669, stems: ['Vocals'], hint: 'Highest vocal SDR · large download', precision: 'FP16' },
 };
 export type SpectralModel = keyof typeof SPECTRAL_MODELS;
 export const MUSIC_MODEL_VARIANTS = {

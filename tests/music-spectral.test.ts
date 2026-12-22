@@ -37,3 +37,29 @@ test('SCNet inverse combines shifted stereo chunks and reads the selected stem',
   await spectralPass('scnet')(session, { Tensor } as unknown as OrtModule, pcm, 300, [3], 4, [out], () => {});
   expect(out.every((v, i) => Math.abs(v - pcm[i]) < 1e-5)).toBe(true);
 });
+
+test('MDX packs independent stereo channels and clears padded frames between passes', async () => {
+  class Tensor {
+    constructor(public type: string, public data: Float32Array) {}
+    dispose() {}
+  }
+  const session = {
+    inputNames: ['mix'], outputNames: ['stems'],
+    async run({ mix }: Record<string, Tensor>) {
+      return { stems: new Tensor('float32', mix.data.slice()) };
+    },
+  } as unknown as InferenceSession;
+  const separate = spectralPass('kim');
+  const ort = { Tensor } as unknown as OrtModule;
+  const pcm = Float32Array.from({ length: 560000 }, (_, i) =>
+    i % 2 ? Math.cos(i * 0.09) * 0.7 : Math.sin(i * 0.11) * 0.3);
+  const out = new Float32Array(pcm.length);
+  await separate(session, ort, pcm, 300, [0], 1, [out], () => {});
+  for (const i of [12000, 12001, 405360, 405361, 510000, 510001, 540001]) {
+    expect(out[i]).toBeCloseTo(pcm[i], 4);
+  }
+  const silence = new Float32Array(22050);
+  const clean = silence.slice();
+  await separate(session, ort, silence, 0, [0], 1, [clean], () => {});
+  expect(clean.every(x => x === 0)).toBeTrue();
+});

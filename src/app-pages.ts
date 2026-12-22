@@ -41,7 +41,7 @@ export const appPages: AppPage[] = [
     'Compare speech recognition and text-to-speech models by language, download size and device support. Check error rates and manage local downloads.'),
   { ...page('history', 'history', 'Job History', 'Find local jobs, review transcripts and reuse model settings. Shared links do not include your history.'), private: true },
   { ...page('settings', 'settings', 'Device Settings', 'Check device support and storage, benchmark speech models and review network requests in this browser.'), private: true },
-  page('audio', 'vocal-remover', 'Vocal Remover & Music Separation', 'Separate vocals from backing music to make karaoke tracks or isolate a voice. Preview and export stems locally in your browser.', 'remover'),
+  page('audio', 'stem-splitter', 'Stem Splitter', 'Split songs into 2, 4 or 6 stems. Isolate vocals, drums, bass, guitar and piano, or make karaoke tracks. Preview and export locally in your browser.', 'remover'),
   page('audio', 'pitch-tempo', 'Audio Pitch & Tempo Changer', 'Change the key or speed of a song for singing, rehearsal or playback. Adjust pitch and tempo independently and export the audio.', 'pitch'),
   page('audio', 'audio-cutter', 'Audio Cutter & Trimmer', 'Select a range on a waveform, trim a recording and add fades. Preview the cut and save the edited audio on your device.', 'cutter'),
   page('audio', 'audio-effects', 'Audio Effects Editor', 'Apply audio effects to a recording, preview your changes and export the edited track locally in your browser.', 'effects'),
@@ -71,7 +71,8 @@ export const appPages: AppPage[] = [
 
 export function pageAtPath(path: string): AppPage | undefined {
   const slug = path.replace(/\/(index\.html)?$/, '').split('/').pop();
-  return appPages.find(entry => entry.slug && entry.slug === slug);
+  const canonical = slug === 'vocal-remover' ? 'stem-splitter' : slug;
+  return appPages.find(entry => entry.slug && entry.slug === canonical);
 }
 
 export function pageFor(view: AppView, tool?: string): AppPage {
@@ -101,7 +102,7 @@ const workflows = {
   home: ['transcribe', 'text-to-speech', 'file-converter', 'audio-studio', 'video-editor', 'screen-recorder', 'vision-studio', 'document-tools', 'models'],
   transcribe: ['screen-recorder', 'extract-audio', 'audio-cutter', 'video-editor', 'models'],
   tts: ['audio-joiner', 'audio-effects', 'video-editor', 'transcribe', 'models'],
-  audio: ['audio-cutter', 'audio-joiner', 'vocal-remover', 'pitch-tempo', 'key-bpm', 'batch-audio'],
+  audio: ['audio-cutter', 'audio-joiner', 'stem-splitter', 'pitch-tempo', 'key-bpm', 'batch-audio'],
   video: ['video-trimmer', 'video-compressor', 'extract-audio', 'text-to-speech', 'transcribe'],
   record: ['video-editor', 'video-compressor', 'transcribe', 'extract-audio'],
   converter: ['video-converter', 'image-converter', 'batch-audio', 'strip-metadata'],
