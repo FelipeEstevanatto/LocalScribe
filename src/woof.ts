@@ -4,7 +4,7 @@
  * (ConwayResearch/Underdog-Woof) is a single uncompressed `.npz` of NumPy
  * arrays plus a ~380-line Python reference implementation
  * (`underdog_woof/runtime.py`). This file is a typed-array TypeScript port of
- * that runtime: every matmul is a plain loop, with zero native code.
+ * that runtime with optional WebAssembly SIMD for matrix products.
  *
  * Pipeline (one pass per text piece, 24 kHz mono out):
  *
@@ -29,7 +29,7 @@
  *   - Sentence/clause splitting (textsplit.py) IS ported, because the speech
  *     model caps at 750 frames (30 s) and long sentences must be broken up.
  *
- * This app runs the typed-array path inside a worker. The original TTSLab
+ * This app runs inference inside workers. The original TTSLab
  * project also has a hand-written WebGPU kernel set; it is not vendored here.
  *
  * License: Underdog Non-Commercial License 1.0 (weights AND code). Free for
@@ -37,6 +37,9 @@
  * needs a license from Underdog (license@conway.tech). This port is a
  * derivative of the model's code and inherits those terms.
  */
+
+import { kernels } from './woof-kernels';
+export { enableWoofSimd } from './woof-kernels';
 
 const MODEL_ID = "ConwayResearch/Underdog-Woof";
 export const WEIGHTS_URL = `https://huggingface.co/${MODEL_ID}/resolve/main/woof_int8.npz`;
@@ -544,6 +547,7 @@ function gemvQRows(
 	x: Float32Array,
 	rows: number,
 ): void {
+	if (kernels?.linear(out, W, x, rows)) return;
 	const { q, s, b, out: outDim, in: inDim } = W;
 	for (let t = 0; t < rows; t++) {
 		const xb = t * inDim;
@@ -559,12 +563,39 @@ function gemvQRows(
 
 /** Single-row int8 gemv: out = (x @ qᵀ) * s + b. */
 function gemvQ(out: Float32Array, W: QLinear, x: Float32Array): void {
+	if (kernels?.linear(out, W, x, 1)) return;
 	const { q, s, b, out: outDim, in: inDim } = W;
 	for (let o = 0; o < outDim; o++) {
 		let acc = 0;
 		const qb = o * inDim;
 		for (let j = 0; j < inDim; j++) acc += q[qb + j] * x[j];
 		out[o] = acc * s[o] + (b ? b[o] : 0);
+	}
+}
+
+// out += x @ weights, shared by both SEANet convolution directions.
+function accumulate(out: Float32Array, weights: Float32Array, x: Float32Array,
+	rows: number, width: number, columns: number): void {
+	if (kernels?.matrix('accumulate', out, weights, x, rows, width, columns)) return;
+	for (let t = 0; t < rows; t++) {
+		const xb = t * width;
+		const ob = t * columns;
+		for (let i = 0; i < width; i++) {
+			const value = x[xb + i];
+			if (value === 0) continue;
+			const wb = i * columns;
+			for (let j = 0; j < columns; j++) out[ob + j] += value * weights[wb + j];
+		}
+	}
+}
+
+function addProjection(x: Float32Array, w: QLinear, input: Float32Array): void {
+	if (kernels?.linear(x, w, input, 1, true)) return;
+	for (let o = 0; o < w.out; o++) {
+		let acc = 0;
+		const qb = o * w.in;
+		for (let i = 0; i < w.in; i++) acc += w.q[qb + i] * input[i];
+		x[o] += acc * w.s[o];
 	}
 }
 
@@ -746,12 +777,7 @@ class SpeechModel {
 			}
 			// x[t] += attRow @ woᵀ
 			const ob = t * d;
-			for (let o = 0; o < d; o++) {
-				let acc = 0;
-				const qb = o * d;
-				for (let i = 0; i < d; i++) acc += wo.q[qb + i] * attRow[i];
-				x[ob + o] += acc * wo.s[o];
-			}
+			addProjection(x.subarray(ob, ob + d), wo, attRow);
 			// FFN: gate = silu(gu[:ff]) * gu[ff:]; x[t] += gate @ w2ᵀ
 			const inv = rmsScale(x, ob, d, F32_EPS);
 			const xb2 = t * d;
@@ -816,12 +842,7 @@ class SpeechModel {
 			}
 			for (let i = 0; i < Dh; i++) attRow[h * Dh + i] = attOut[i];
 		}
-		for (let o = 0; o < d; o++) {
-			let acc = 0;
-			const qb = o * d;
-			for (let i = 0; i < d; i++) acc += wo.q[qb + i] * attRow[i];
-			x[o] += acc * wo.s[o];
-		}
+		addProjection(x, wo, attRow);
 		// FFN with a fresh RMS norm
 		const inv2 = rmsScale(x, 0, d, F32_EPS);
 		for (let i = 0; i < d; i++) xn[i] = x[i] * inv2;
@@ -1155,6 +1176,7 @@ export class WoofDecoder {
 		rows: number,
 	): void {
 		const inDim = x.length / rows;
+		if (kernels?.matrix('dense', out, w, x, rows, inDim, outDim)) return;
 		for (let t = 0; t < rows; t++) {
 			const xb = t * inDim;
 			const ob = t * outDim;
@@ -1291,17 +1313,7 @@ export class WoofDecoder {
 		const padded = new Float32Array((rows + k - 1) * cin);
 		padded.set(x, (k - 1) * cin);
 		for (let j = 0; j < k; j++) {
-			const tap = taps[j];
-			for (let i = 0; i < rows; i++) {
-				const xb = (i + j) * cin;
-				const ob = i * cout;
-				for (let c = 0; c < cin; c++) {
-					const xv = padded[xb + c];
-					if (xv === 0) continue;
-					const tb = c * cout;
-					for (let o = 0; o < cout; o++) out[ob + o] += xv * tap[tb + o];
-				}
-			}
+			accumulate(out, taps[j], padded.subarray(j * cin, (j + rows) * cin), rows, cin, cout);
 		}
 		return out;
 	}
@@ -1311,17 +1323,7 @@ export class WoofDecoder {
 		// z[t, col] = sum_i x[t, i] * m[i, col] — m is (cin, k*cout), so this
 		// is a transposed product; accumulate rank-1 updates per input column.
 		const z = new Float32Array(rows * k * cout);
-		for (let t = 0; t < rows; t++) {
-			const xb = t * cin;
-			const zb = t * k * cout;
-			for (let i = 0; i < cin; i++) {
-				const xv = x[xb + i];
-				if (xv === 0) continue;
-				const mb = i * k * cout;
-				for (let col = 0; col < k * cout; col++)
-					z[zb + col] += xv * m[mb + col];
-			}
-		}
+		accumulate(z, m, x, rows, cin, k * cout);
 		// The runtime keeps a carry between calls; consumed in one pass here the
 		// carry is zero, so frame t's second half lands on output row t*stride+j
 		// of frame t+1 (rows with t>0 only).

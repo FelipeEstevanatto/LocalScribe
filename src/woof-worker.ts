@@ -1,13 +1,14 @@
 /**
  * Underdog Woof inference worker.
  *
- * The CPU port is synchronous typed-array code, so it runs in a worker to keep
+ * The CPU port uses synchronous SIMD or typed-array math in a worker to keep
  * the page responsive. Weights are cached in the Cache API after the first
  * download. The model and this port are licensed under the Underdog
  * Non-Commercial License 1.0; credit: "Voice by Underdog Woof".
  */
 
 import {
+  enableWoofSimd,
   SAMPLE_RATE,
   TorchRandn,
   WEIGHTS_URL,
@@ -65,7 +66,8 @@ async function startDecoderPool(buffer: ArrayBuffer): Promise<DecoderPool | null
         for (const request of pending.values()) request.reject(error);
         pending.clear();
       };
-      worker.postMessage({ type: 'init', buffer: buffer.slice(0) } satisfies WoofDecoderRequest);
+      // Structured cloning already copies this buffer once per decoder.
+      worker.postMessage({ type: 'init', buffer } satisfies WoofDecoderRequest);
     })));
   } catch {
     for (const worker of workers) worker.terminate();
@@ -181,7 +183,7 @@ async function loadWeights(id: number): Promise<ArrayBuffer> {
 
 async function handleLoad(id: number): Promise<void> {
   post({ id, type: 'progress', phase: 'prepare', loaded: 0, total: 0 });
-  const buffer = await loadWeights(id);
+  const [buffer] = await Promise.all([loadWeights(id), enableWoofSimd()]);
   post({ id, type: 'progress', phase: 'prepare', loaded: buffer.byteLength, total: buffer.byteLength });
   pool = await startDecoderPool(buffer);
   engine = WoofEngine.load(buffer);

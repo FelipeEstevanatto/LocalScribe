@@ -4,7 +4,7 @@
  * these; each range carries its left context, so the samples equal a single
  * whole-piece decode (see WoofDecoder.seanetRange).
  */
-import { loadWoofDecoder, type WoofDecoder } from './woof';
+import { enableWoofSimd, loadWoofDecoder, type WoofDecoder } from './woof';
 
 export type WoofDecoderRequest =
   | { type: 'init'; buffer: ArrayBuffer }
@@ -22,10 +22,11 @@ const scope = self as unknown as {
 
 let decoder: WoofDecoder | null = null;
 
-scope.onmessage = (event) => {
+scope.onmessage = async (event) => {
   const request = event.data;
   try {
     if (request.type === 'init') {
+      await enableWoofSimd();
       decoder = loadWoofDecoder(request.buffer);
       scope.postMessage({ type: 'ready' });
       return;

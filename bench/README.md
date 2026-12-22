@@ -40,6 +40,25 @@ natural speech. The first sentence from each run is encoded at 96 kbps for
 on-demand listening. The compressed copies are excluded from scoring.
 Voice by Underdog Woof (non-commercial). Reverb-TTS is CC BY-NC 4.0.
 
+### Underdog Woof CPU performance
+
+Run `bun bench/woof.mjs` and `bun bench/woof.mjs --scalar` against the dev
+server with the Juno/Mira weights at `temp/perf/models/woof_int8.npz`.
+The microbenchmark runs the three stages serially twice. The app runs the
+SEANet stage in parallel, so use `bun bench/tts-map.mjs woof` to measure
+end-to-end performance. Repeat the manifest, scoring and report steps above.
+
+The SIMD path interleaves quantized weights and uses double precision
+for the speech model's dot products. SEANet multiplies in float32. For
+16 English prompts with Juno and seed zero, the original and SIMD WAVs
+matched in length. Of 1,728,960 PCM samples, 599 changed by one 16-bit step.
+Generation took 43.63 s versus 125.78 s for 72.04 s of speech. WER stayed
+at zero and mean UTMOS rounded to 4.46 on both runs.
+
+The binary lives next to its C source. To rebuild, set `ZIG` to a Zig
+compiler path and run `bun bench/build-woof.mjs`. Browsers without WebAssembly
+SIMD use the original JavaScript loops. Voice by Underdog Woof (non-commercial).
+
 ### Tiny-voca word boundaries
 
 The fast phonemizer previously treated Dizione's space-separated phones
