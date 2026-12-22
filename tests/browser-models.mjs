@@ -23,6 +23,12 @@ try {
   const measured = page.locator('[data-source="benchmark"]');
   expect(await page.inputValue('[data-scope]')).toBe('benchmark');
   expect(await measured.locator('.map-row').count()).toBe(20);
+  const dates = section => section.locator('.map-row .map-date time').evaluateAll(nodes => nodes.map(n => n.dateTime));
+  await measured.locator('[data-sort="release"]').click();
+  const newest = await dates(measured);
+  expect(newest.length).toBe(20);
+  expect(newest).toEqual([...newest].sort().reverse());
+  await page.selectOption('[data-order]', 'error');
   const numbers = column => measured.locator('.map-row summary > :nth-child(' + column + ')').evaluateAll(
     elements => elements.map(element => parseFloat(element.textContent)));
   const rates = await numbers(2);
@@ -74,11 +80,18 @@ try {
   await page.selectOption('[data-order]', 'size');
   expect(await page.locator('.map-row').first().getAttribute('data-point')).toBe('phonon-25');
   const reference = page.locator('.model-reference');
-  await page.locator('#att-extra > details').first().locator('summary').first().click();
+  expect(await reference.isVisible()).toBe(false);
+  await page.selectOption('[data-scope]', 'research');
+  await page.selectOption('[data-extra-order]', 'new');
+  expect(await page.locator('.map-content time').count()).toBe(2);
+  await page.selectOption('[data-extra-order]', '');
+  await page.selectOption('[data-scope]', 'specs');
+  expect(await reference.isVisible()).toBe(true);
   await reference.locator('[data-reference-sort="size"]').click();
   expect(await reference.locator('tbody tr').first().getAttribute('data-model-id')).toBe('whistle');
   await reference.locator('[data-reference-sort="error"]').click();
   expect(await reference.locator('tbody tr').first().getAttribute('data-model-id')).toBe('qwen3-asr-0.6b');
+  await page.selectOption('[data-scope]', 'reference');
   await page.click('[data-point="parakeet-ultra"] summary');
   await page.click('[data-use="parakeet-ultra"]');
   await page.waitForSelector('#model-inspector');
@@ -87,7 +100,11 @@ try {
   await page.waitForSelector('#engine-storage');
   await panel('att-extra');
   await page.click('[data-dataset="tts"]');
+  expect(await reference.isVisible()).toBe(false);
+  await page.selectOption('[data-order]', 'release');
   expect(await page.locator('.map-row').count()).toBe(7);
+  expect(await page.locator('.map-date time').count()).toBe(7);
+  await page.selectOption('[data-order]', 'size');
   await page.selectOption('[data-scope]', 'all');
   expect(await page.locator('.map-row').count()).toBe(24);
   await page.selectOption('[data-scope]', 'app');
@@ -107,7 +124,10 @@ try {
   expect(await page.isVisible('#clean-mode-field')).toBe(true);
   await panel('att-extra');
   await page.click('[data-dataset="trials"]');
-  expect(await page.locator('[data-trial]').count()).toBe(13);
+  expect(await page.locator('[data-trial] time').count()).toBe(13);
+  await page.selectOption('[data-extra-order]', 'old');
+  expect(await page.locator('[data-trial]').first().getAttribute('data-trial')).toBe('parakeet-ultra');
+  await page.selectOption('[data-extra-order]', '');
   await page.click('[data-trial="cohere-transcribe-2"]');
   expect(await page.inputValue('#model-select')).toBe('cohere-transcribe-2');
   expect(await page.inputValue('#variant-select')).toBe('q4f16');
@@ -115,6 +135,9 @@ try {
   await page.click('[data-dataset="agents"]');
   expect(await page.locator('[data-point="fish-realtime1-mini"] summary').innerText()).toContain('#3');
   expect(await page.isVisible('[data-scope]')).toBe(false);
+  await page.selectOption('[data-extra-order]', 'new');
+  expect(await page.locator('.map-ranking').first().innerText()).toContain('Fish Audio');
+  await page.selectOption('[data-extra-order]', '');
   await page.click('[data-dataset="ocr"]');
   expect(await page.locator('[data-point="ocr-vl"] b').innerText()).toBe('97.44');
   await page.click('[data-open-ocr]');
@@ -138,6 +161,9 @@ try {
   await page.goto(link('models/'));
   await panel('att-extra');
   await page.click('[data-dataset="music"]');
+  await page.selectOption('[data-extra-order]', 'old');
+  expect(await page.locator('.sep-row').first().innerText()).toContain('HTDemucs');
+  await page.selectOption('[data-extra-order]', '');
   await page.locator('.sep-row').filter({hasText:'Kim Vocal 2'}).locator('summary').click();
   await page.click('[data-trial-engine="kim"]');
   await page.waitForFunction(() => document.querySelector('#studio-model-name')?.textContent === 'Kim Vocal 2');

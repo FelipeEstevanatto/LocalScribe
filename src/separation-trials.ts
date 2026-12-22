@@ -1,3 +1,4 @@
+import { compareRelease, releaseLabel } from './model-releases';
 import { MUSIC_MODEL_VARIANTS, type SpectralModel } from './music-model';
 
 type Trial = {
@@ -15,7 +16,7 @@ const trials: Trial[] = [
   {"model":"mel","first":37.5439,"clips":[[32.0614,19.0161,24.0126],[34.1032,9.1218,12.5102],[32.7539,10.9723,13.5002]]}
 ];
 
-export function separationTrials() {
+export function separationTrials(order = '') {
   const rows = trials.map(({model, first, clips}) => {
     const spec = MUSIC_MODEL_VARIANTS[model];
     const name = model === 'fp16' ? 'HTDemucs' : spec.label;
@@ -27,10 +28,11 @@ export function separationTrials() {
   const best = rows[0].vocal;
   const fastest = Math.min(...rows.map(r => r.time));
   const baseline = rows.find(r => r.model === 'fp16')!.time;
+  if (order) rows.sort((a, b) => compareRelease(a.model, b.model, order === 'new'));
   const details = rows.map(({model, name, time, precision, spec, first, clips, vocal, music}) => `
     <details class="sep-row">
       <summary class="sep-scores">
-        <span>${name}<small>${precision} · ${Math.round(spec.bytes / 1e6)} MB</small></span>
+        <span>${name}<small>${precision} · ${Math.round(spec.bytes / 1e6)} MB · ${releaseLabel(model)}</small></span>
         <span>${vocal.toFixed(2)}<i style="width:${100 * vocal / best}%"></i></span>
         <span>${music.toFixed(2)}</span>
         <span>${time.toFixed(2)} s<i style="width:${100 * fastest / time}%"></i></span>

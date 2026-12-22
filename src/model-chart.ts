@@ -1,3 +1,4 @@
+import { compareRelease, releaseDate, releaseLabel } from './model-releases';
 import { compareMeasuredModels, benchmarks, type BenchmarkLanguage, type Measure } from './asr-benchmarks';
 import { browserTrials } from './browser-trials';
 import { separationTrials } from './separation-trials';
@@ -39,11 +40,15 @@ function metric(value: string, fraction: number, detail?: string): string {
 
 function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
   const data = RELEASE_BENCHMARKS[key];
-  const rows = data.rows.map(row => {
+  const items = [...data.rows];
+  const idFor = (row: typeof items[number]) => row.id ?? row.releaseId!;
+  const byDate = key === 'asr' ? order === 'release' : extraOrder !== '';
+  if (byDate) items.sort((a, b) => compareRelease(idFor(a), idFor(b), key === 'asr' ? descending : extraOrder === 'new'));
+  const rows = items.map(row => {
     const model = RESEARCH_MODELS.find(entry => entry.id === row.id);
     const local = SUPPORTED_MODELS.find(entry => entry.id === row.id);
     if (row.id && row.id !== 'ocr-vl' && !model && !local) throw new Error('Missing research model: ' + row.id);
-    const heading = `<span>#${row.rank}</span><strong>${row.name}</strong><b>${row.score}</b>`;
+    const heading = `<span>#${row.rank}</span><strong>${row.name} ${releaseLabel(idFor(row))}</strong><b>${row.score}</b>`;
     if (!row.id) return `<div class="map-ranking">${heading}</div>`;
     const details = local ? `
       <div><p>${local.description}</p><p>${local.family} · ${local.languages} · ${local.license}</p>
@@ -69,15 +74,22 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
   </section>`;
 }
 
-let benchmark = true;
+let speechScope = 'benchmark';
+let extraOrder = '';
 let benchmarkLanguage: BenchmarkLanguage = 'en';
 let hardware = 'all';
 let datasetId = 'asr';
 function separationMap(): string {
+  const published = [
+    ['scnet', 'SCNet-large', '10.86', '9.69'],
+    ['scnet', 'SCNet', '9.89', '9.00'],
+    ['fp16', 'HT Demucs', '7.93', '7.52'],
+  ];
+  if (extraOrder) published.sort(([a], [b]) => compareRelease(a, b, extraOrder === 'new'));
   const size = (key: keyof typeof MUSIC_MODEL_VARIANTS) =>
     Math.round(MUSIC_MODEL_VARIANTS[key].bytes / 1_000_000) + ' MB';
   return `
-    ${separationTrials()}
+    ${separationTrials(extraOrder)}
     <section class="map-group">
       <div class="map-caption"><h3>HTDemucs</h3><a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noreferrer">Demucs guide ↗</a></div>
       <p class="map-guide">Choose a split to open Audio Studio. For the quickest start, use FP16 and one pass. Extra passes repeat the separation and average the results.</p>
@@ -94,9 +106,8 @@ function separationMap(): string {
       <p class="map-guide">MUSDB18-HQ · No extra training songs. Higher SDR means cleaner separation. These research models differ from the downloads above.</p>
       <div class="trial-grid separation-grid">
         <b>Model</b><b>Vocals</b><b>4-stem avg.</b>
-        <span>SCNet-large</span><span>10.86 dB</span><span>9.69 dB</span>
-        <span>SCNet</span><span>9.89 dB</span><span>9.00 dB</span>
-        <span>HT Demucs</span><span>7.93 dB</span><span>7.52 dB</span>
+        ${published.map(([id, name, vocals, average]) =>
+          `<span>${name} ${releaseLabel(id)}</span><span>${vocals} dB</span><span>${average} dB</span>`).join('')}
       </div>
       <p class="map-guide">SCNet took 48% of HT Demucs’ CPU time in the authors’ test. See the local comparison above for the SCNet Small export.</p>
     </section>`;
@@ -122,20 +133,32 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         <select class="select" aria-label="Filter models" data-scope>
           <option value="benchmark">Browser benchmark</option>
           <option value="reference">Reference scores</option>
+          <option value="specs">Model specifications</option>
+          <option value="research">Research models</option>
           <option value="app">In this app</option><option value="all">All models</option>
         </select>
         <select class="select" aria-label="Sort models" data-order>
           <option value="error">Lowest error</option><option value="error-desc">Highest error</option>
           <option value="speed-desc">Fastest first</option><option value="speed">Slowest first</option>
           <option value="size">Smallest download</option><option value="size-desc">Largest download</option>
+          <option value="release-desc">Newest first</option><option value="release">Oldest first</option>
           <option value="params">Fewest parameters</option><option value="params-desc">Most parameters</option>
         </select>
       </div>
+      <select class="select map-extra-order" aria-label="Sort models" data-extra-order hidden>
+        <option value="">Default order</option><option value="new">Newest first</option><option value="old">Oldest first</option>
+      </select>
     </div>
     <div class="map-content"></div>`;
   const content = container.querySelector<HTMLElement>('.map-content')!;
   const scope = container.querySelector<HTMLSelectElement>('[data-scope]')!;
   const sort = container.querySelector<HTMLSelectElement>('[data-order]')!;
+  const extra = container.querySelector<HTMLSelectElement>('[data-extra-order]')!;
+  extra.value = extraOrder;
+  extra.onchange = () => {
+    extraOrder = extra.value;
+    draw();
+  };
   const sortValue = () => order + (descending ? '-desc' : '');
   sort.value = sortValue();
   const buttons = container.querySelectorAll<HTMLButtonElement>('[data-dataset]');
@@ -146,7 +169,9 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     };
   }
   scope.onchange = () => {
-    if (datasetId === 'asr') benchmark = scope.value === 'benchmark';
+    if (datasetId === 'asr') {
+      speechScope = scope.value;
+    }
     includeExternal = scope.value === 'all';
     draw();
   };
@@ -160,6 +185,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.dataset === datasetId));
     const standalone = !MODEL_CHART_DATASETS.some(data => data.id === datasetId);
     container.querySelector<HTMLElement>('.map-filters')!.hidden = standalone;
+    const showSpecs = datasetId === 'asr' && speechScope === 'specs';
+    const research = datasetId === 'asr' && speechScope === 'research';
+    document.getElementById('map-specifications')!.hidden = !showSpecs;
+    extra.hidden = (!standalone && !research) || datasetId === 'ocr';
+    sort.hidden = showSpecs || research;
     if (datasetId === 'music') {
       content.innerHTML = separationMap();
       for (const button of content.querySelectorAll<HTMLButtonElement>('[data-separate], [data-trial-engine]')) {
@@ -168,7 +198,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       return;
     }
     if (datasetId === 'trials') {
-      content.innerHTML = browserTrials();
+      content.innerHTML = browserTrials(extraOrder);
       for (const button of content.querySelectorAll<HTMLButtonElement>('[data-trial]')) {
         const id = button.dataset.trial!;
         button.onclick = () => {
@@ -186,10 +216,20 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
     const data = MODEL_CHART_DATASETS.find(entry => entry.id === datasetId)!;
     const speech = data.id === 'asr';
-    const measured = speech && benchmark;
+    const measured = speech && speechScope === 'benchmark';
     for (const option of scope.options) {
       option.hidden = option.value === 'app' ? speech : !speech && option.value !== 'all';
       option.disabled = option.hidden;
+    }
+    if (research) {
+      scope.value = 'research';
+      content.innerHTML = '<div class="mt-3 grid gap-2 sm:grid-cols-2">' + researchModels() + '</div>';
+      return;
+    }
+    if (showSpecs) {
+      scope.value = 'specs';
+      content.replaceChildren();
+      return;
     }
     scope.value = measured ? 'benchmark' : includeExternal ? 'all' : speech ? 'reference' : 'app';
     for (const option of sort.options) {
@@ -204,7 +244,9 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
 
     const sizeMax = Math.max(...points.map(point => downloadSize(point) ?? 0));
     const expanded = new Set(Array.from(content.querySelectorAll<HTMLDetailsElement>('.map-row[open]'), el => el.dataset.point));
-    const value = (point: ModelChartPoint) => order === 'size' ? downloadSize(point)
+    const releaseId = (point: ModelChartPoint) => point.catalogModelId ?? point.id;
+    const value = (point: ModelChartPoint) => order === 'release' ? Date.parse(releaseDate(releaseId(point)))
+      : order === 'size' ? downloadSize(point)
       : order === 'params' ? point.paramsB : point.score;
 
     function row(point: ModelChartPoint, errorMax: number) {
@@ -220,10 +262,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       ].filter(Boolean).join(' · ');
       return `<details class="map-row" data-point="${point.id}"${expanded.has(point.id) ? ' open' : ''}>
         <summary>
-          <span class="map-name">${point.name}${id === current ? '<small>Selected</small>' : ''}</span>
+          <span class="map-name"><span>${point.name}${id === current ? '<small>Selected</small>' : ''}${releaseLabel(releaseId(point))}</span></span>
           ${publisher ? `<span class="map-metric">${score}</span>` : metric(score, point.score / errorMax)}
           ${size ? metric(formatBytes(size), size / sizeMax) : '<span class="map-metric">N/A</span>'}
           <span class="map-params">${parameters(point)}</span>
+          <span class="map-date">${releaseLabel(releaseId(point))}</span>
         </summary>
         <div class="map-details">
           <div>
@@ -274,16 +317,17 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           <p>Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.</p>
           <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>
         </details>
-        <div class="map-columns"><span>Model</span>${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}</div>
+        <div class="map-columns"><span>Model</span>${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}${column('release', 'Released')}</div>
         ${rows.map(run => `<details class="map-row" data-point="${run.point.id}"${expanded.has(run.point.id) ? ' open' : ''}>
           <summary>
             <span class="map-name"><span>${run.name}${run.id === current ? ' <small>Selected</small>' : ''}
-              <span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}${benchmarkLanguage === 'pt-BR' ? run.language ? ' · PT' : ' · Auto' : ''}</span>
+              ${releaseLabel(run.id)}<span class="bench-engine" data-no-i18n>${run.backend === 'wasm' ? 'CPU' : 'WebGPU'}${run.format ? ' · ' + run.format : ''}${benchmarkLanguage === 'pt-BR' ? run.language ? ' · PT' : ' · Auto' : ''}</span>
             </span></span>
             ${metric(run.error.toFixed(2) + '%', run.error / maxError, run.errors + ' / ' + suite.words)}
             ${metric(run.speed.toFixed(2) + '×', run.speed / maxSpeed, run.seconds.toFixed(2) + ' s')}
             <span class="bench-size">${formatBytes(run.size)}</span>
             <span class="map-params">${parameters(run.point)}</span>
+            <span class="map-date">${releaseLabel(run.id)}</span>
           </summary>
           <div class="map-details">
             <div>
@@ -311,7 +355,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           ${url ? `<a href="${url}" target="_blank" rel="noreferrer">${label} ↗</a>` : ''}
         </div>
         <p class="map-guide">${guide}</p>
-        <div class="map-columns"><span>Model</span>${column('error', source === 'clarity' ? 'Unclear words' : 'Error rate')}${column('size', 'Download size')}${column('params', 'Parameters')}</div>
+        <div class="map-columns"><span>Model</span>${column('error', source === 'clarity' ? 'Unclear words' : 'Error rate')}${column('size', 'Download size')}${column('params', 'Parameters')}${column('release', 'Released')}</div>
         ${rows.map(point => row(point, errorMax)).join('')}
       </section>`;
     }
@@ -347,7 +391,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       button.onclick = () => {
         const key = button.dataset.sort as Measure;
         const source = button.closest<HTMLElement>('[data-source]')!.dataset.source;
-        descending = key === order ? !descending : key === 'speed';
+        descending = key === order ? !descending : key === 'speed' || key === 'release';
         order = key;
         sort.value = sortValue();
         draw();
@@ -369,4 +413,30 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     }
   }
   draw();
+}
+
+function researchModels() {
+  const rows = RESEARCH_MODELS.filter(model => model.status !== 'wrong-task');
+  if (extraOrder) rows.sort((a, b) => compareRelease(a.id, b.id, extraOrder === 'new'));
+  return rows.map((model) => {
+    return `
+      <div class="rounded-xl border border-white/5 bg-white/[0.03] p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs font-medium text-white">${model.name}</p>
+          <span class="badge badge-muted">${releaseLabel(model.id)}</span>
+        </div>
+        <p class="mt-1.5 text-[10px] leading-relaxed text-slate-400">${model.reason}</p>
+        <div class="mt-2 flex flex-wrap gap-1">
+          ${model.tags.map((tag) => `<span class="rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">${tag}</span>`).join('')}
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-[9px] text-slate-400">
+          ${model.size ? `<span>${model.size}</span>` : ''}
+          ${model.license ? `<span>· ${model.license}</span>` : ''}
+        </div>
+        <a class="mt-2 inline-block text-[10px] font-medium text-indigo-300 underline decoration-indigo-300/30 underline-offset-2 transition hover:text-indigo-300" href="${model.url}" target="_blank" rel="noreferrer">
+          Model details ↗
+        </a>
+      </div>
+    `;
+  }).join('');
 }

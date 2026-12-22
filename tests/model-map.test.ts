@@ -1,3 +1,4 @@
+import { releaseDate, compareRelease } from '../src/model-releases';
 import { expect, test } from 'bun:test';
 import { getModel, resolveModelFiles, SUPPORTED_MODELS } from '../src/catalog';
 import { modelNeedsWebGpu } from '../src/capabilities';
@@ -35,7 +36,7 @@ for (const language of ['en', 'pt-BR'] as const) {
   });
 
   test(language + ' device filters partition the browser results and sort numeric measurements both ways', () => {
-    for (const key of ['error', 'speed', 'size', 'params'] as const) {
+    for (const key of ['error', 'speed', 'size', 'params', 'release'] as const) {
       const ascending = compareMeasuredModels(language, key, false, 'all').map(row => row[key]);
       expect(ascending).toEqual([...ascending].sort((a, b) => a - b));
       expect(compareMeasuredModels(language, key, true, 'all').map(row => row[key])).toEqual([...ascending].reverse());
@@ -48,6 +49,17 @@ for (const language of ['en', 'pt-BR'] as const) {
     }
   });
 }
+
+test('all map rows have dates and missing research dates stay last', () => {
+  for (const dataset of MODEL_CHART_DATASETS) {
+    for (const point of dataset.points) {
+      expect(Number.isFinite(Date.parse(releaseDate(point.catalogModelId ?? point.id)))).toBe(true);
+    }
+  }
+  for (const descending of [true, false]) {
+    expect(compareRelease('fluid-pico', 'kokoro', descending)).toBeGreaterThan(0);
+  }
+});
 
 test('every supported recognizer has exactly one scored row and a valid variant', () => {
   const rows = MODEL_CHART_DATASETS.find(data => data.id === 'asr')!.points;

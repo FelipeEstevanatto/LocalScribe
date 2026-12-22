@@ -16,7 +16,6 @@ import {
   type DecodedAudio,
 } from './audio';
 import {
-  RESEARCH_MODELS,
   SUPPORTED_MODELS,
   WASM_ONLY_PIPELINES,
   STUDIO_WHISPER_MODEL_ID,
@@ -364,7 +363,6 @@ const els = {
   modelComparison: byId<HTMLTableSectionElement>('model-comparison'),
   modelChart: byId<HTMLDivElement>('model-chart'),
   downloadedModels: byId<HTMLDivElement>('downloaded-models'),
-  researchList: byId<HTMLDivElement>('research-list'),
   cleanModeField: byId<HTMLLabelElement>('clean-mode-field'),
   cleanMode: byId<HTMLInputElement>('clean-mode'),
   presetNote: byId<HTMLParagraphElement>('preset-note'),
@@ -6004,7 +6002,6 @@ function showModelPanel(id: string): void {
   if (id === 'engine-storage') renderModelsStorage();
   if (id === 'att-extra') {
     renderModelComparison();
-    renderResearchModels();
   }
 }
 
@@ -6451,39 +6448,6 @@ function renderPerformanceChart(): void {
       },
     });
   }).catch((error) => showToast(describeError(error)));
-}
-
-function renderResearchModels(): void {
-  els.researchList.innerHTML = RESEARCH_MODELS.map((model) => {
-    const statusLabel =
-      model.status === 'wrong-task'
-        ? 'Not speech-to-text'
-        : model.status === 'upcoming'
-          ? 'Coming soon'
-          : 'Research';
-    const tone = model.status === 'wrong-task' ? 'badge-warn' : 'badge-muted';
-
-    return `
-      <div class="rounded-xl border border-white/5 bg-white/[0.03] p-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="text-xs font-medium text-white">${model.name}</p>
-          <span class="badge ${tone}">${statusLabel}</span>
-        </div>
-        <p class="mt-1.5 text-[10px] leading-relaxed text-slate-400">${model.reason}</p>
-        <div class="mt-2 flex flex-wrap gap-1">
-          ${model.tags.map((tag) => `<span class="rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">${tag}</span>`).join('')}
-        </div>
-        <div class="mt-2 flex flex-wrap items-center gap-2 text-[9px] text-slate-400">
-          ${model.size ? `<span>${model.size}</span>` : ''}
-          ${model.release ? `<span>· ${model.release}</span>` : ''}
-          ${model.license ? `<span>· ${model.license}</span>` : ''}
-        </div>
-        <a class="mt-2 inline-block text-[10px] font-medium text-indigo-300 underline decoration-indigo-300/30 underline-offset-2 transition hover:text-indigo-300" href="${model.url}" target="_blank" rel="noreferrer">
-          Model details ↗
-        </a>
-      </div>
-    `;
-  }).join('');
 }
 
 function formatRelease(value: string): string {

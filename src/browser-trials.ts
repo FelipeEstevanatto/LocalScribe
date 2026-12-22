@@ -1,14 +1,22 @@
+import { compareRelease, releaseLabel } from './model-releases';
+
 // Browser measurements. Keep speed, noise suppression, layout and WER in separate groups.
-export function browserTrials() {
+export function browserTrials(order = '') {
+  function group(rows: [string, string][]) {
+    if (order) rows.sort(([a], [b]) => compareRelease(a, b, order === 'new'));
+    return rows.map(([id, row]) => row.replace('</button>', '<small>' + releaseLabel(id) + '</small></button>')).join('');
+  }
   return `
     <section class="map-group">
       <div class="map-caption"><h3>Transcription · WebGPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/datasets/google/fleurs">FLEURS ↗</a></div>
       <p class="map-guide">12 English and 12 Brazilian Portuguese clips in Edge. Mean word error per language and total decode time for 227 seconds of speech.</p>
       <div class="trial-grid trial-languages">
         <b>Model</b><b>EN</b><b>PT-BR</b><b>Decode</b>
-        <button data-trial="cohere-transcribe-2">Cohere 2 Q4F16 →</button><span>2.07%</span><span>2.77%</span><span>122.7 s</span>
-        <button data-trial="cohere-transcribe-2-nano">Nano Q4 →</button><span>3.20%</span><span>4.21%</span><span>65.9 s</span>
-        <button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>4.03%</span><span>4.97%</span><span>3.9 s</span>
+        ${group([
+          ['cohere-transcribe-2', '<button data-trial="cohere-transcribe-2">Cohere 2 Q4F16 →</button><span>2.07%</span><span>2.77%</span><span>122.7 s</span>'],
+          ['cohere-transcribe-2-nano', '<button data-trial="cohere-transcribe-2-nano">Nano Q4 →</button><span>3.20%</span><span>4.21%</span><span>65.9 s</span>'],
+          ['parakeet-ultra', '<button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>4.03%</span><span>4.97%</span><span>3.9 s</span>'],
+        ])}
       </div>
     </section>
     <section class="map-group">
@@ -16,10 +24,12 @@ export function browserTrials() {
       <p class="map-guide">Three English clips in Edge, including JFK. Lower word error and decode time are better. Downloads excluded.</p>
       <div class="trial-grid">
         <b>Model</b><b>Mean error</b><b>Decode</b>
-        <button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>3.17%</span><span>4.3 s</span>
-        <button data-trial="nemotron-streaming">Nemotron 3.5 →</button><span>7.62%</span><span>29.0 s</span>
-        <button data-trial="whistle">Whistle →</button><span>9.84%</span><span>2.9 s</span>
-        <button data-trial="omnilingual-300m" data-variant="int8">Omnilingual INT8 →</button><span>29.13%</span><span>9.8 s</span>
+        ${group([
+          ['parakeet-ultra', '<button data-trial="parakeet-ultra">Parakeet Ultra →</button><span>3.17%</span><span>4.3 s</span>'],
+          ['nemotron-streaming', '<button data-trial="nemotron-streaming">Nemotron 3.5 →</button><span>7.62%</span><span>29.0 s</span>'],
+          ['whistle', '<button data-trial="whistle">Whistle →</button><span>9.84%</span><span>2.9 s</span>'],
+          ['omnilingual-300m', '<button data-trial="omnilingual-300m" data-variant="int8">Omnilingual INT8 →</button><span>29.13%</span><span>9.8 s</span>'],
+        ])}
       </div>
     </section>
     <section class="map-group">
@@ -27,8 +37,10 @@ export function browserTrials() {
       <p class="map-guide">One English sentence. Average of two warm runs, excluding loading. Speed only, voice quality was not rated.</p>
       <div class="trial-grid">
         <b>Model</b><b>Generated</b><b>Time</b>
-        <button data-trial="tiny-voca">tiny-voca →</button><span>3.49 s</span><span>58 ms</span>
-        <button data-trial="kale">Kale TTS 1 Tiny →</button><span>3.10 s</span><span>103 ms</span>
+        ${group([
+          ['tiny-voca', '<button data-trial="tiny-voca">tiny-voca →</button><span>3.49 s</span><span>58 ms</span>'],
+          ['kale', '<button data-trial="kale">Kale TTS 1 Tiny →</button><span>3.10 s</span><span>103 ms</span>'],
+        ])}
       </div>
     </section>
     <section class="map-group">
@@ -36,8 +48,10 @@ export function browserTrials() {
       <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights.</p>
       <div class="trial-grid">
         <b>Model</b><b>Output SNR</b><b>Time</b>
-        <button data-trial="dpdf">DPDFNet2 →</button><span>20.6 dB</span><span>1.77 s</span>
-        <button data-trial="deepfilter">DeepFilterNet3 →</button><span>13.4 dB</span><span>1.43 s</span>
+        ${group([
+          ['dpdf', '<button data-trial="dpdf">DPDFNet2 →</button><span>20.6 dB</span><span>1.77 s</span>'],
+          ['deepfilter', '<button data-trial="deepfilter">DeepFilterNet3 →</button><span>13.4 dB</span><span>1.43 s</span>'],
+        ])}
       </div>
     </section>
     <section class="map-group">
@@ -45,8 +59,10 @@ export function browserTrials() {
       <p class="map-guide">One 800 × 800 test page. OCR read 17 lines. Layout detected a heading and merged the two columns across eight rows. Different tasks, no shared accuracy rank.</p>
       <div class="trial-grid">
         <b>Model</b><b>Output</b><b>Warm run</b>
-        <button data-trial="ocr">PP-OCRv6 Tiny →</button><span>17 lines</span><span>0.30 s</span>
-        <button data-trial="page-layout">PP-DocLayoutV4 →</button><span>9 regions</span><span>1.18 s</span>
+        ${group([
+          ['ocr', '<button data-trial="ocr">PP-OCRv6 Tiny →</button><span>17 lines</span><span>0.30 s</span>'],
+          ['page-layout', '<button data-trial="page-layout">PP-DocLayoutV4 →</button><span>9 regions</span><span>1.18 s</span>'],
+        ])}
       </div>
     </section>`;
 }

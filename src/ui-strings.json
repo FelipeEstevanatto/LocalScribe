@@ -1278,5 +1278,8 @@
   "Benchmark language",
   "Brazilian Portuguese",
   "clips",
-  "Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded."
+  "Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded.",
+  "Model specifications",
+  "Newest first",
+  "Oldest first"
 ]

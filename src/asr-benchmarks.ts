@@ -24,6 +24,7 @@ function measure(run: Run, words: number, audioSeconds: number) {
     name: model.name.replace(' · Word timestamps', ''),
     format: formats[run.variant] ?? run.variant.toUpperCase(),
     errors,
+    release: Date.parse(model.release),
     seconds,
     error: 100 * errors / words,
     speed: audioSeconds / seconds,
@@ -45,7 +46,7 @@ function summarize(snapshot: typeof english) {
 export const benchmarks = { en: summarize(english), 'pt-BR': summarize(portuguese) };
 export type BenchmarkLanguage = keyof typeof benchmarks;
 
-export type Measure = 'error' | 'speed' | 'size' | 'params';
+export type Measure = 'error' | 'speed' | 'size' | 'params' | 'release';
 
 export function compareMeasuredModels(language: BenchmarkLanguage, order: Measure, descending: boolean, backend: string) {
   return benchmarks[language].models

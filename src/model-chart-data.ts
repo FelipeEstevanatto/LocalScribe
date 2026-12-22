@@ -147,8 +147,8 @@ export const RELEASE_BENCHMARKS = {
     rows: [
       { name: 'Cohere Transcribe 2.0', id: 'cohere-transcribe-2', score: '4.39%', rank: 1 },
       { name: 'Cohere Transcribe 2.0 Nano', id: 'cohere-transcribe-2-nano', score: '5.22%', rank: 2 },
-      { name: 'Cohere Transcribe (March 2026)', score: '6.26%', rank: 3 },
-      { name: 'Whisper large-v3', score: '7.84%', rank: 4 },
+      { releaseId: 'cohere', name: 'Cohere Transcribe (March 2026)', score: '6.26%', rank: 3 },
+      { releaseId: 'whisper-v3', name: 'Whisper large-v3', score: '7.84%', rank: 4 },
     ],
   },
   agents: {
@@ -157,10 +157,10 @@ export const RELEASE_BENCHMARKS = {
     url: 'https://fish.audio/realtime1-mini/',
     guide: 'Speech-to-Speech Index, higher is better. Top four of 21 voice agents on December 13, 2026.',
     rows: [
-      { name: 'Gemini 4 Live (High)', score: '86.6', rank: 1 },
-      { name: 'Grok Voice 3.0', score: '85.5', rank: 2 },
+      { releaseId: 'gemini-live', name: 'Gemini 4 Live (High)', score: '86.6', rank: 1 },
+      { releaseId: 'grok-voice', name: 'Grok Voice 3.0', score: '85.5', rank: 2 },
       { name: 'Fish Audio Realtime1-Mini', id: 'fish-realtime1-mini', score: '84.9', rank: 3 },
-      { name: 'GPT-Live-1 (Astra, medium)', score: '83.6', rank: 4 },
+      { releaseId: 'gpt-live', name: 'GPT-Live-1 (Astra, medium)', score: '83.6', rank: 4 },
     ],
   },
   ocr: {
@@ -175,5 +175,5 @@ export const RELEASE_BENCHMARKS = {
   source: string;
   url: string;
   guide: string;
-  rows: { name: string; id?: string; score: string; rank: number }[];
+  rows: { name: string; id?: string; releaseId?: string; score: string; rank: number }[];
 }>;
