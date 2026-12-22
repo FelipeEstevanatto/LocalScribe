@@ -122,6 +122,19 @@ try {
     }
   });
   assert.ok(counts.some((n) => n % 16 !== 0));
+
+  // Exercise Auto through the app, including startup without a GPU adapter.
+  for (const available of [true, false]) {
+    if (!available) await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
+    await page.goto(new URL('/text-to-speech/?ui=en', page.url()).href);
+    await page.selectOption('#tts-model', 'woof', { force: true });
+    assert.equal(await page.inputValue('#tts-woof-device'), 'auto');
+    await page.selectOption('#tts-format', 'wav');
+    await page.fill('#tts-text', 'This is a voice test.');
+    await page.click('#tts-generate-btn');
+    await page.waitForSelector('#tts-meta[data-backend]', { state: 'attached', timeout: 60000 });
+    assert.equal(await page.getAttribute('#tts-meta', 'data-backend'), available ? 'WebGPU' : 'CPU');
+  }
 } finally {
   await browser.close();
 }

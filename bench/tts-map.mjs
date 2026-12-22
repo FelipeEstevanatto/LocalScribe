@@ -97,7 +97,7 @@ async function generate(browser, id, locale) {
     await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
     await page.selectOption('#tts-model', id, { force: true });
     await page.selectOption('#tts-format', 'wav');
-    if (id === 'woof') await page.selectOption('#tts-woof-device', process.env.WOOF_DEVICE ?? 'auto');
+    if (id === 'woof') await page.selectOption('#tts-woof-device', experimental ? 'webgpu' : process.env.WOOF_DEVICE ?? 'auto');
     const lang = locale === 'en' ? 'en' : 'pt';
     if (id === 'supertonic') await page.selectOption('#tts-language', lang);
     if (id === 'reverb') {
@@ -116,7 +116,7 @@ async function generate(browser, id, locale) {
     if (id === 'woof') {
       settings.backend = await page.getAttribute('#tts-meta', 'data-backend');
       console.log('Woof backend', settings.backend);
-      if (['webgpu', 'cpu', 'ar'].includes(process.env.WOOF_DEVICE) && process.env.WOOF_DEVICE !== settings.backend.toLowerCase()) throw Error('Unexpected Woof backend');
+      if (settings['woof-device'] !== 'auto' && settings['woof-device'] !== settings.backend.toLowerCase()) throw Error('Unexpected Woof backend');
     }
     const run = JSON.stringify({ id, locale, settings, browser: browser.version(), clips });
     await Bun.write(root + '/' + key + '.json', run);
@@ -202,7 +202,7 @@ async function score(report) {
   const baseline = Bun.file(root + '/woof-cpu.json');
   const cpu = await baseline.exists() ? await baseline.json() : null;
   const rows = runs.map(({id, locale, settings, clips, browser}) => {
-    const paired = id === 'woof' && settings.backend === 'WebGPU' && cpu?.id === id &&
+    const paired = id === 'woof' && ['WebGPU', 'Hybrid'].includes(settings.backend) && cpu?.id === id &&
       cpu.browser === browser && cpu.locale === locale && cpu.settings.backend === 'CPU' &&
       cpu.settings.voice === settings.voice && cpu.settings.speed === settings.speed &&
       cpu.clips.length === clips.length && cpu.clips.every((c, i) => c.ms > 0 &&

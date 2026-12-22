@@ -111,6 +111,10 @@ try {
   expect(await measured.locator('.map-row[open]').count()).toBe(0);
   await language.selectOption('en');
   expect(await measured.locator('[data-sample]').count()).toBe(7);
+  const woof = measured.locator('[data-point="woof"]');
+  expect(await woof.locator('.bench-engine').innerText()).toContain('Juno · WebGPU');
+  expect(await woof.innerText()).toContain('17.36×');
+  expect(await woof.locator('.map-details').textContent()).toContain('CPU · 28.95 s · 2.49×');
   expect(await measured.locator('[data-sample][aria-pressed="true"]').count()).toBe(0);
   await page.selectOption('[data-order]', 'release');
   expect(await page.locator('.map-row').count()).toBe(7);

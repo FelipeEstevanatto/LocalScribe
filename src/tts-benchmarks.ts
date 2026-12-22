@@ -23,7 +23,8 @@ export function voiceBenchmark(locale: BenchmarkLanguage, order: Measure | 'mos'
     const seconds = sum(row.ms) / 1000;
     const duration = sum(row.seconds);
     return {
-      id: row.id, point, name: point.name.replace(' (F2)', ''), voice: row.backend === 'WebGPU' ? labels[row.id] + ' · WebGPU + CPU' : labels[row.id],
+      id: row.id, point, name: point.name.replace(' (F2)', ''),
+      voice: [labels[row.id], row.backend === 'Hybrid' ? 'WebGPU + CPU' : row.backend].filter(Boolean).join(' · '),
       cpuSeconds: row.cpuMs ? sum(row.cpuMs) / 1000 : undefined,
       mos: sum(row.mos) / row.mos.length,
       errors, error: 100 * errors / words, seconds, duration, speed: duration / seconds,

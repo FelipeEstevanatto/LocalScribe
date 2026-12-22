@@ -176,7 +176,7 @@ export class WoofTtsEngine {
       throw new Error('Woof returned an unexpected response.');
     }
 
-    this.backend = message.ar ? 'AR' : message.webgpu ? 'WebGPU' : 'CPU';
+    this.backend = message.ar ? 'WebGPU' : message.webgpu ? 'Hybrid' : 'CPU';
     return ttsResultFromSamples(message.samples, message.sampleRate);
   }
 

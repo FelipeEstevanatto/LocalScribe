@@ -472,9 +472,9 @@ zero errors over 177 words and 4.46 mean UTMOS rounded to two decimals.
 Run `bun tests/browser-woof.mjs` with the Vite dev server running to check
 Mira output and CPU recovery after destroying the GPU device in Edge.
 
-### Woof experimental WebGPU speech generation
+### Woof WebGPU speech generation
 
-Choose WebGPU (Experimental) in the Woof compute menu. The GPU now runs
+Auto selects WebGPU when available and falls back to CPU. The GPU runs
 the transformer, conditioning, flow head, latent projection, end-of-speech
 test, Mimi decoder transformer and waveform decoder. The CPU prepares text
 and seeded noise, submits commands and reads the first stop index every
@@ -500,9 +500,11 @@ Compared with f0b0f75, the first recording shortened by one 40 ms frame and
 the remaining durations matched. None of the WAVs were byte-identical to
 that version. GPU reductions change rounding and the differences can accumulate across
 frames. The automatic scores cannot rule out changes in delivery or timbre.
-Auto keeps waveform-only acceleration.
+Choose WebGPU + CPU for waveform-only acceleration (`WOOF_DEVICE=hybrid`).
+The Model map uses the all-stage WebGPU run. A separate Auto verification
+took 4.90 s and reproduced all 16 WAVs byte for byte.
 
-Run the WebGPU baseline above first. The experimental commands use an
+Run the WebGPU baseline above first. The following commands use an
 isolated output directory and leave the Model map snapshot unchanged.
 
 ```sh

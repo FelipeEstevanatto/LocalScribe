@@ -7106,7 +7106,7 @@ function refreshTtsFormatHint(): void {
 
 function currentWoofEngine(): WoofTtsEngine {
   const webgpu = state.webgpu.supported && !state.forceCpu && els.ttsWoofDevice.value !== 'cpu';
-  const ar = webgpu && els.ttsWoofDevice.value === 'ar';
+  const ar = webgpu && els.ttsWoofDevice.value !== 'hybrid';
   if (woofEngine?.webgpu !== webgpu || woofEngine.ar !== ar) {
     woofEngine?.dispose();
     woofEngine = new WoofTtsEngine(webgpu, ar);
@@ -7122,7 +7122,7 @@ function renderTtsModel(): void {
   els.ttsModel.value = ttsModelId;
   byId('tts-woof-device-field').classList.toggle('hidden', !woof);
   for (const option of Array.from(els.ttsWoofDevice.options)) {
-    if (option.value !== 'webgpu' && option.value !== 'ar') continue;
+    if (option.value !== 'webgpu' && option.value !== 'hybrid') continue;
     option.disabled = state.forceCpu || !state.webgpu.supported;
     if (option.disabled && option.selected) els.ttsWoofDevice.value = 'auto';
   }
@@ -7199,7 +7199,7 @@ function renderTtsModel(): void {
       <div><p class="field-label">License</p><p class="mt-1 text-amber-200/80">Non-commercial</p></div>
     `;
     els.ttsModelCaveat.textContent =
-      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. Auto uses WebGPU for waveform decoding when available. Experimental mode also accelerates speech generation and may change the delivery. The speed slider does not affect Woof.`;
+      `Weights and port: ${WOOF_LICENSE}. Commercial use needs a license from Underdog. The first generation downloads about 41 MB and caches it locally. Auto uses WebGPU when available and falls back to CPU. WebGPU + CPU uses the GPU only for waveform decoding. The speed slider does not affect Woof.`;
     els.ttsModelLink.href =
       'https://huggingface.co/ConwayResearch/Underdog-Woof';
     els.ttsModelLink.textContent = 'Model card ↗';
@@ -7585,7 +7585,7 @@ async function generateSpeech(): Promise<void> {
     showSpeechResult(output);
     if (ttsModelId === 'woof' && woofEngine) {
       els.ttsMeta.dataset.backend = woofEngine.backend;
-      els.ttsMeta.textContent += ' · ' + (woofEngine.backend === 'AR' ? 'WebGPU (experimental)' : woofEngine.backend);
+      els.ttsMeta.textContent += ' · ' + (woofEngine.backend === 'Hybrid' ? 'WebGPU + CPU' : woofEngine.backend);
     }
     completed = true;
     els.ttsStatus.textContent = `The ${output.extension.toUpperCase()} audio is ready. Play it here or download it; everything was generated locally.`;
