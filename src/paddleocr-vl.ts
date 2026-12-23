@@ -2,7 +2,7 @@ import { PreTrainedTokenizer, type RawImage } from '@huggingface/transformers';
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import { getOrt, type OrtModule } from './ort-runtime';
 import {
-  PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE, PADDLEOCR_VL_CONFIG_BYTES as TOKENIZER_CONFIG_BYTES,
+  localPaddleProfile, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE, PADDLEOCR_VL_CONFIG_BYTES as TOKENIZER_CONFIG_BYTES,
   PADDLEOCR_VL_GRAPH_BYTES as GRAPH_BYTES, PADDLEOCR_VL_TOKENIZER_BYTES as TOKENIZER_BYTES,
 } from './paddleocr-vl-storage';
 import type { VisionProgress } from './vision';
@@ -101,7 +101,7 @@ async function encodeImage(ort: OrtModule, session: InferenceSession, image: Raw
   return { embeddings: output.image_embeds, rows: mergedRows, cols: mergedCols };
 }
 
-async function recognize(ort: OrtModule, sessions: Record<keyof typeof GRAPH_BYTES, InferenceSession>, tokenizer: PreTrainedTokenizer, input: RawImage) {
+async function recognize(ort: OrtModule, sessions: {vision: InferenceSession; decoder: InferenceSession; embed: (ids:number[])=>Promise<Tensor>}, tokenizer: PreTrainedTokenizer, input: RawImage) {
   const image = await encodeImage(ort, sessions.vision, input);
   const prompt = `<|begin_of_sentence|>User: <|IMAGE_START|>${'<|IMAGE_PLACEHOLDER|>'.repeat(image.rows * image.cols)}<|IMAGE_END|>OCR:\nAssistant:\n`;
   let ids = tokenizer.encode(prompt, { add_special_tokens: false });
@@ -126,9 +126,7 @@ async function recognize(ort: OrtModule, sessions: Record<keyof typeof GRAPH_BYT
     if (patch !== image.rows * image.cols) throw new Error('Could not prepare the model’s image tokens.');
 
     for (let step = 0; step < MAX_OUTPUT; step += 1) {
-      const { inputs_embeds: embedding } = await sessions.embed_tokens.run({
-        input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
-      });
+      const embedding = await sessions.embed(ids);
       const feeds: Record<string, Tensor> = {
         inputs_embeds: embedding,
         position_ids: new ort.Tensor('int64', positions, [3, 1, ids.length]),
@@ -169,19 +167,41 @@ async function recognize(ort: OrtModule, sessions: Record<keyof typeof GRAPH_BYT
   }
 }
 
-export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) => void) {
+// Local benchmark exports use a separate cache and may store block-scaled weights.
+export interface PaddleExport {
+  source: string | ((name: string) => string);
+  cache: string;
+  sizes: typeof GRAPH_BYTES;
+  lookup?: (data: ArrayBuffer,width:number)=>(ids:number[])=>Float32Array;
+  unpack?: (name: keyof typeof GRAPH_BYTES, data: ArrayBuffer) => ArrayBuffer;
+}
+
+export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) => void, variant?: PaddleExport) {
+  if (import.meta.env.DEV && localPaddleProfile && !variant) {
+    const {quantizedExport} = await import('./paddleocr-quant');
+    variant = quantizedExport('', localPaddleProfile);
+    variant.source = (name) => {
+      const directory = name.startsWith('decoder_') && localPaddleProfile === 'q4'
+        ? 'q4' : name.endsWith('_data') ? 'q8' : 'assets';
+      return '/temp/perf/paddleocr-vl/' + directory + '/' + name;
+    };
+  }
+  const sizes = variant?.sizes ?? GRAPH_BYTES;
+  const total = variant ? TOKENIZER_BYTES + TOKENIZER_CONFIG_BYTES +
+    Object.values(sizes).flat().reduce((sum, size) => sum + size, 0) : PADDLEOCR_VL_BYTES;
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter?.features.has('shader-f16')) throw new Error('PaddleOCR-VL requires WebGPU with shader-f16 support.');
   const ort = await getOrt('webgpu');
   const root = await navigator.storage.getDirectory();
-  const directory = await root.getDirectoryHandle(PADDLEOCR_VL_CACHE, { create: true });
+  const directory = await root.getDirectoryHandle(variant?.cache ?? PADDLEOCR_VL_CACHE, { create: true });
   let downloaded = 0;
   let lastProgress = 0;
   const asset = async (name: string, expected: number): Promise<File> => {
     const handle = await directory.getFileHandle(name, { create: true });
     let file = await handle.getFile();
     if (file.size !== expected) {
-      const fetched = await fetch(SOURCE + name);
+      const source = variant?.source ?? SOURCE;
+      const fetched = await fetch(typeof source === 'string' ? source + name : source(name));
       if (!fetched.ok || !fetched.body) throw new Error(`OCR model download failed (HTTP ${fetched.status}).`);
       let received = 0;
       const body = fetched.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -190,7 +210,7 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
           const now = performance.now();
           if (onProgress && (now - lastProgress >= 100 || received === expected)) {
             const loaded = downloaded + received;
-            onProgress({ phase: 'loading', text: 'Downloading PaddleOCR-VL', percent: 100 * loaded / PADDLEOCR_VL_BYTES, loaded, total: PADDLEOCR_VL_BYTES });
+            onProgress({ phase: 'loading', text: 'Downloading PaddleOCR-VL', percent: 100 * loaded / total, loaded, total });
             lastProgress = now;
           }
           controller.enqueue(bytes);
@@ -203,7 +223,7 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
         await body.pipeTo(await handle.createWritable());
       } catch (error) {
         if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error;
-        throw new Error('There is not enough browser storage for the 1.82 GB PaddleOCR-VL model.');
+        throw new Error(`There is not enough browser storage for the ${(total / 1e9).toFixed(2)} GB PaddleOCR-VL model.`);
       }
       file = await handle.getFile();
     }
@@ -214,13 +234,13 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
   const loaded: InferenceSession[] = [];
   const open = async (graph: keyof typeof GRAPH_BYTES) => {
     const stem = `${graph}_fp16.onnx`;
-    const [graphBytes, dataBytes] = GRAPH_BYTES[graph];
+    const [graphBytes, dataBytes] = sizes[graph];
     const bytes = await (await asset(stem, graphBytes)).arrayBuffer();
-    const external = await (await asset(`${stem}_data`, dataBytes)).arrayBuffer();
-    onProgress?.({ phase: 'loading', text: 'Preparing PaddleOCR-VL on the GPU', percent: 100 * downloaded / PADDLEOCR_VL_BYTES });
+    const stored = await (await asset(`${stem}_data`, dataBytes)).arrayBuffer();
+    onProgress?.({ phase: 'loading', text: 'Preparing PaddleOCR-VL on the GPU', percent: 100 * downloaded / total });
     const handle = await ort.InferenceSession.create(bytes, {
       executionProviders: ['webgpu', 'wasm'],
-      externalData: [{ path: `${stem}_data`, data: new Uint8Array(external) }],
+      externalData: [{ path: `${stem}_data`, data: new Uint8Array(variant?.unpack?.(graph, stored) ?? stored) }],
       preferredOutputLocation: graph === 'decoder' ? {
         logits: 'cpu',
         ...Object.fromEntries(CACHE_NAMES.map((name) => [`present_${name}`, 'gpu-buffer' as const])),
@@ -234,7 +254,20 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
     const vocabulary = JSON.parse(await (await asset('tokenizer.json', TOKENIZER_BYTES)).text());
     const settings = JSON.parse(await (await asset('tokenizer_config.json', TOKENIZER_CONFIG_BYTES)).text());
     const tokenizer = new PreTrainedTokenizer(vocabulary, settings);
-    const sessions = { vision: await open('vision'), embed_tokens: await open('embed_tokens'), decoder: await open('decoder') };
+    const vision = await open('vision');
+    const lookup = variant?.lookup;
+    const embed = await (async () => {
+      if (lookup) {
+        const table = await asset('embed_tokens_fp16.onnx_data', sizes.embed_tokens[1]);
+        const rows = lookup(await table.arrayBuffer(), WIDTH);
+        return async (ids: number[]) => new ort.Tensor('float32', rows(ids), [1, ids.length, WIDTH]);
+      }
+      const session = await open('embed_tokens');
+      return async (ids: number[]) => (await session.run({
+        input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
+      })).inputs_embeds;
+    })();
+    const sessions = { vision, embed, decoder: await open('decoder') };
     return Object.assign((image: RawImage) => recognize(ort, sessions, tokenizer, image), {
       dispose: async () => { await Promise.allSettled(loaded.map((handle) => handle.release())); },
     });

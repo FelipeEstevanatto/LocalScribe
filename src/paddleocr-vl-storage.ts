@@ -1,8 +1,16 @@
-export const PADDLEOCR_VL_CACHE = 'localscribe-paddleocr-vl-v1';
+const local = import.meta.env?.DEV && import.meta.env.VITE_PADDLE_LOCAL;
+export const localPaddleProfile = local === 'q4' || local === 'q8' ? local : undefined;
+export const quantizedCache = (profile: 'q4' | 'q8') => 'localscribe-paddle-local-' + profile + '-v1';
+export const quantizedSizes = (profile: 'q4' | 'q8') => ({
+  vision: [350_835, 452_664_548],
+  embed_tokens: [0, 109_215_744],
+  decoder: profile === 'q4' ? [412_887, 202_975_232] : [396_685, 372_021_408],
+});
+export const PADDLEOCR_VL_CACHE = localPaddleProfile ? quantizedCache(localPaddleProfile) : 'localscribe-paddleocr-vl-v1';
 export const PADDLEOCR_VL_GRAPH_BYTES = { vision: [350_835, 877_894_880], embed_tokens: [361, 211_812_352], decoder: [396_685, 721_496_064] };
 export const PADDLEOCR_VL_TOKENIZER_BYTES = 11_189_060;
 export const PADDLEOCR_VL_CONFIG_BYTES = 186_859;
-export const PADDLEOCR_VL_BYTES = Object.values(PADDLEOCR_VL_GRAPH_BYTES).flat()
+export const PADDLEOCR_VL_BYTES = Object.values(localPaddleProfile ? quantizedSizes(localPaddleProfile) : PADDLEOCR_VL_GRAPH_BYTES).flat()
   .reduce((sum, size) => sum + size, PADDLEOCR_VL_TOKENIZER_BYTES + PADDLEOCR_VL_CONFIG_BYTES);
 
 export async function paddleOcrVlStorageBytes(): Promise<number> {
