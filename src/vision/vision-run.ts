@@ -204,10 +204,7 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
           const all = masks[0].data as Uint8Array;
           const size = image.width * image.height;
           const mask = all.slice(best * size, (best + 1) * size);
-          const alpha = new Uint8ClampedArray(size);
-          for (let i = 0; i < size; i += 1) alpha[i] = mask[i] ? 255 : 0;
-          const cutout = image.clone().putAlpha(new transformers.RawImage(alpha, image.width, image.height, 1));
-          return { cutout, mask, width: image.width, height: image.height, score: scores[best] ?? 0, points };
+          return { mask, width: image.width, height: image.height, score: scores[best] ?? 0, points };
         };
         return Object.assign(select, {
           dispose: async () => { encoded = null; await network.dispose(); },

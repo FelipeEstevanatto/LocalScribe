@@ -8,7 +8,7 @@
  */
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -56,31 +56,32 @@ try {
     await action();
     await page.waitForFunction(() => /Result ready|failed|Timed out/.test(document.getElementById('vision-status')?.textContent ?? ''), null, { timeout: 600000, polling: 10 });
     const ms = Date.now() - start;
-    return page.evaluate(async (ms) => {
-      const status = document.getElementById('vision-status')?.textContent?.trim() ?? '';
-      const href = document.getElementById('vision-download')?.href ?? '';
-      let sha256 = '';
-      let bytes = 0;
-      if (href.startsWith('blob:')) {
-        const data = new Uint8Array(await (await fetch(href)).arrayBuffer());
-        bytes = data.length;
-        sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (v) => v.toString(16).padStart(2, '0')).join('');
-      }
-      return {
-        ms,
-        status,
-        summary: document.getElementById('vision-summary')?.textContent?.trim() ?? '',
-        caption: document.getElementById('vision-caption')?.textContent?.trim() ?? '',
-        bytes,
-        sha256,
-      };
-    }, ms);
+    const result = await page.evaluate((ms) => ({
+      ms,
+      status: document.getElementById('vision-status')?.textContent?.trim() ?? '',
+      summary: document.getElementById('vision-summary')?.textContent?.trim() ?? '',
+      caption: document.getElementById('vision-caption')?.textContent?.trim() ?? '',
+    }), ms);
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 60000 }),
+      page.click('#vision-download'),
+    ]);
+    const path = await download.path();
+    const data = path ? readFileSync(path) : Buffer.alloc(0);
+    return {
+      ...result,
+      download: {
+        filename: download.suggestedFilename(),
+        bytes: data.length,
+        sha256: createHash('sha256').update(data).digest('hex'),
+      },
+    };
   }
 
   const cases = [];
   const initial = await measure(() => page.click('#vision-run'));
   cases.push({ kind: 'cold', ...initial });
-  console.error(`cold: ${initial.ms} ms ${initial.summary} ${initial.sha256.slice(0, 12)}`);
+  console.error(`cold: ${initial.ms} ms ${initial.summary} ${initial.download.sha256.slice(0, 12)}`);
 
   const box = await page.locator('#vision-canvas').boundingBox();
   if (!box) throw new Error('Missing vision canvas');
@@ -89,7 +90,7 @@ try {
     const [fx, fy] = positions[i % positions.length];
     const result = await measure(() => page.mouse.click(box.x + box.width * fx, box.y + box.height * fy));
     cases.push({ kind: 'click', run: i + 1, ...result });
-    console.error(`click ${i + 1}: ${result.ms} ms ${result.summary} ${result.sha256.slice(0, 12)}`);
+    console.error(`click ${i + 1}: ${result.ms} ms ${result.summary} ${result.download.sha256.slice(0, 12)}`);
   }
   const report = {
     benchmark: 'sam-prompt',

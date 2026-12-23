@@ -57,7 +57,7 @@ function pack(result: VisionResult, transfer: Transferable[]): PackedVisionResul
     case 'depth': return { ...result, image: plain(result.image, transfer) };
     case 'mask': return { ...result, items: result.items.map((item) => ({ ...item, mask: plain(item.mask, transfer) })) };
     case 'select': {
-      const packed = { ...result, cutout: plain(result.cutout, transfer) };
+      const packed = { ...result };
       if (result.mask.buffer instanceof ArrayBuffer && !transfer.includes(result.mask.buffer)) transfer.push(result.mask.buffer);
       return packed;
     }

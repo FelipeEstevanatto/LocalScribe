@@ -13,6 +13,54 @@ import { updateTtsCount } from '../tts/tts-controller.ts';
 import { TTS_TEXT_LIMIT, VISION_COLORS, ocrPrecision, runtime, state, visionMeter, visionModelByTask, visionPrecisionByModel } from '../main.ts';
 import { els } from '../app/dom.ts';
 
+interface VisionDownload {
+  filename: string;
+  make: () => Blob | null | Promise<Blob | null>;
+  blob?: Blob;
+  busy?: boolean;
+}
+
+let visionDownloadTask: VisionDownload | null = null;
+let visionDownloadBound = false;
+
+function bindVisionDownload(): void {
+  if (visionDownloadBound) return;
+  visionDownloadBound = true;
+  els.visionDownload.addEventListener('click', (event) => {
+    const task = visionDownloadTask;
+    if (!task) return;
+    if (task.blob) return;
+    event.preventDefault();
+    if (task.busy) return;
+    task.busy = true;
+    void Promise.resolve()
+      .then(task.make)
+      .then((blob) => {
+        if (!blob || visionDownloadTask !== task) return;
+        task.blob = blob;
+        if (runtime.visionResultUrl) URL.revokeObjectURL(runtime.visionResultUrl);
+        const url = URL.createObjectURL(blob);
+        runtime.visionResultUrl = url;
+        els.visionDownload.href = url;
+        els.visionDownload.download = task.filename;
+        els.visionDownload.click();
+      })
+      .catch((error) => showToast(describeError(error)))
+      .finally(() => { task.busy = false; });
+  });
+}
+
+function setVisionDownload(filename: string, make: VisionDownload['make']): void {
+  bindVisionDownload();
+  if (runtime.visionResultUrl) {
+    URL.revokeObjectURL(runtime.visionResultUrl);
+    runtime.visionResultUrl = null;
+  }
+  visionDownloadTask = { filename, make };
+  els.visionDownload.href = '#';
+  els.visionDownload.download = filename;
+  els.visionDownload.classList.remove('hidden');
+}
 
 export function showVisionPreview(result: boolean): void {
   els.visionDrop.hidden = result;
@@ -217,6 +265,7 @@ export function clearVisionResult(): void {
   els.visionLegend.replaceChildren();
   els.visionCaption.classList.add('hidden');
   els.visionCaption.textContent = '';
+  visionDownloadTask = null;
   els.visionDownload.classList.add('hidden');
   els.visionProgress.classList.add('hidden');
 
@@ -303,6 +352,7 @@ export function visionDownloadBlob(
   blob: Blob,
   filename: string,
 ): void {
+  visionDownloadTask = null;
   if (runtime.visionResultUrl) URL.revokeObjectURL(runtime.visionResultUrl);
   runtime.visionResultUrl = URL.createObjectURL(blob);
   els.visionDownload.href = runtime.visionResultUrl;
@@ -397,8 +447,7 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
       updateVisionComparison();
       els.visionComparison.hidden = false;
     }
-    const blob = await result.image.toBlob('image/png');
-    visionDownloadBlob(blob, `${runtime.visionTaskId}.png`);
+    setVisionDownload(`${runtime.visionTaskId}.png`, () => result.image.toBlob('image/png'));
     const source = runtime.visionSourceFile;
     if (source) {
       const row = document.createElement('div');
@@ -410,7 +459,9 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
       refine.textContent = 'Refine mask';
       refine.addEventListener('click', () => {
         navigate('tools');
-        void loadQuickTools().then(studio => studio.refine(source, blob)).catch(error => showToast(describeError(error)));
+        void loadQuickTools()
+          .then(async studio => studio.refine(source, await result.image.toBlob('image/png')))
+          .catch(error => showToast(describeError(error)));
       });
       row.append(refine);
       els.visionCaption.after(row);
@@ -421,8 +472,7 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
 
   if (result.kind === 'depth') {
     drawRawImage(els.visionCanvas, result.image);
-    const blob = await result.image.toBlob('image/png');
-    visionDownloadBlob(blob, 'depth-map.png');
+    setVisionDownload('depth-map.png', () => result.image.toBlob('image/png'));
     els.visionSummary.textContent = `Depth map · ${result.image.width}×${result.image.height} · near is bright`;
     return;
   }
@@ -502,8 +552,17 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
       context.stroke();
     }
     els.visionCanvas.style.cursor = 'crosshair';
-    const blob = await result.cutout.toBlob('image/png');
-    visionDownloadBlob(blob, 'selection.png');
+    const image = runtime.visionSource;
+    const mask = result.mask;
+    if (image) {
+      setVisionDownload('selection.png', async () => {
+        const { RawImage } = await import('@huggingface/transformers');
+        const alpha = new Uint8ClampedArray(mask.length);
+        for (let i = 0; i < mask.length; i += 1) alpha[i] = mask[i] ? 255 : 0;
+        const cutout = image.clone().putAlpha(new RawImage(alpha, result.width, result.height, 1));
+        return cutout.toBlob('image/png');
+      });
+    }
     const area = result.mask.reduce((sum, value) => sum + (value ? 1 : 0), 0) / result.mask.length;
     els.visionSummary.textContent = `Selection · ${Math.round(area * 100)}% of the image · confidence ${Math.round(result.score * 100)}%`;
     els.visionCaption.textContent = runtime.visionPoints.length
@@ -586,10 +645,9 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
       result.items.length === 1 ? '' : 's'
     } detected`;
     renderVisionLegend(result.labels, true);
-    const blob = await new Promise<Blob | null>((resolve) =>
+    setVisionDownload('object-detection.png', () => new Promise<Blob | null>((resolve) =>
       els.visionCanvas.toBlob(resolve, 'image/png'),
-    );
-    if (blob) visionDownloadBlob(blob, 'object-detection.png');
+    ));
     return;
   }
 
@@ -649,10 +707,9 @@ export async function drawVisionResult(result: VisionResult): Promise<void> {
       result.items.length === 1 ? '' : 's'
     } found`;
     renderVisionLegend(result.labels, true);
-    const blob = await new Promise<Blob | null>((resolve) =>
+    setVisionDownload('segmentation.png', () => new Promise<Blob | null>((resolve) =>
       els.visionCanvas.toBlob(resolve, 'image/png'),
-    );
-    if (blob) visionDownloadBlob(blob, 'segmentation.png');
+    ));
     return;
   }
 

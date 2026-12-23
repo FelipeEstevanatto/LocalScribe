@@ -369,7 +369,7 @@ export type VisionResult =
   | { kind: 'ocr'; lines: OcrLine[] }
   | { kind: 'ocr-vl'; text: string; truncated: boolean }
   | { kind: 'scene'; scene: MirageScene }
-  | { kind: 'select'; cutout: RawImage; mask: Uint8Array; width: number; height: number; score: number; points: SelectPoint[] };
+  | { kind: 'select'; mask: Uint8Array; width: number; height: number; score: number; points: SelectPoint[] };
 
 export interface VisionSelection {
   signal?: AbortSignal;
@@ -578,7 +578,6 @@ async function unpack(result: VisionResult): Promise<VisionResult> {
     case 'image': return { ...result, image: raw(result.image) };
     case 'depth': return { ...result, image: raw(result.image) };
     case 'mask': return { ...result, items: result.items.map((item) => ({ ...item, mask: raw(item.mask) })) };
-    case 'select': return { ...result, cutout: raw(result.cutout) };
     default: return result;
   }
 }
