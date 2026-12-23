@@ -21,6 +21,6 @@ bun tests/browser/browser-directory.mjs
 
 ## CI and local checks
 
-`bun run smoke` and `bun run smoke:media` run in pull request and deployment checks. Most other scripts in this folder are manual checks because they need model downloads, WebGPU, local fixtures, or a visible browser window.
+`bun run smoke` and `bun run smoke:media` run in pull request and deployment checks. `bun run check:browser` runs the deterministic shell, converter, queue, settings, and review checks in sequence against a running server. The remaining scripts in this folder are manual checks because they need model downloads, WebGPU, local fixtures, or a visible browser window.
 
 The scripts with hardcoded `/src/` imports run against the Vite dev server. Scripts that inspect the production shell, storage, routing, or SEO can run against a preview build.

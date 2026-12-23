@@ -1,0 +1,416 @@
+/* Audio studio ----------------------------------------------------------- */
+#view-audio,
+#view-video {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#view-audio.hidden,
+#view-video.hidden {
+  display: none;
+}
+
+.studio-dragging .studio-drop,
+.studio-dragging #studio-track,
+.studio-dragging .join-timeline,
+.video-dragging .video-drop,
+.video-dragging .vt-shell {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 4px rgb(99 102 241 / 0.18);
+}
+
+.studio-drop-icon {
+  display: inline-grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #6366f1, #22d3ee);
+  box-shadow: 0 16px 40px rgb(79 70 229 / 0.35);
+}
+
+.studio-drop-icon svg {
+  width: 30px;
+  height: 30px;
+  color: white;
+}
+
+.studio-progress {
+  padding: 12px 14px;
+  border: 1px solid rgb(129 140 248 / 0.25);
+  border-radius: 14px;
+  background: rgb(15 23 42 / 0.85);
+}
+
+.studio-progress.hidden {
+  display: none;
+}
+
+.studio-status {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.studio-status:empty {
+  display: none;
+}
+
+.progress-indeterminate {
+  width: 100% !important;
+  background: linear-gradient(90deg, transparent, #38bdf8, transparent) !important;
+  background-size: 40% 100% !important;
+  background-repeat: no-repeat !important;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+
+.waveform-view {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(2 6 23 / 0.55);
+  overflow: hidden;
+}
+
+.waveform-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.waveform-scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: pointer;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(129 140 248 / 0.45) transparent;
+}
+
+.waveform-scroller:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: -2px;
+}
+
+.studio-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.play-btn {
+  display: inline-grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: #6366f1;
+  color: white;
+  box-shadow: 0 8px 20px rgb(79 70 229 / 0.4);
+  transition: transform 120ms ease, background-color 150ms ease;
+}
+
+.play-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.play-btn:hover {
+  background: #818cf8;
+}
+
+.play-btn:active {
+  transform: scale(0.94);
+}
+
+.play-btn:disabled {
+  background: #1e293b;
+  color: #64748b;
+  box-shadow: none;
+}
+
+.studio-range {
+  width: 100%;
+  margin-top: 6px;
+  accent-color: #818cf8;
+  cursor: pointer;
+}
+
+.studio-export {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid rgb(129 140 248 / 0.25);
+  border-radius: 16px;
+  background: rgb(11 18 32 / 0.92);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(16px);
+}
+
+.studio-export.hidden {
+  display: none;
+}
+
+/* One control height across the studio's action rows and the export bar. */
+.studio-panel :is(.btn-primary, .btn-secondary, .btn-ghost),
+.studio-export :is(.btn-primary, .btn-secondary, .btn-ghost) {
+  height: 40px;
+  padding-block: 0;
+}
+
+.studio-panel .select,
+.studio-export .select {
+  height: 40px;
+}
+
+.studio-export-notes {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.studio-export-notes:not(:has(> :not(.hidden, :empty))) {
+  display: none;
+}
+
+.studio-repair-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.studio-repair-row .effect-chip {
+  height: 40px;
+}
+
+.studio-repair-row .sfield {
+  margin: 0;
+}
+
+.effect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.effect-chip:has(input:checked) {
+  border-color: rgb(129 140 248 / 0.6);
+  background: rgb(99 102 241 / 0.18);
+  color: #eef2ff;
+}
+
+.effect-chip input {
+  accent-color: #818cf8;
+}
+
+.stem-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--stem-color, #818cf8);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.02);
+  transition: opacity 150ms ease;
+}
+
+.stem-silent {
+  opacity: 0.45;
+}
+
+@media (max-width: 640px) {
+  .stem-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.stem-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--stem-color, white);
+}
+
+.stem-toggle {
+  display: inline-grid;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.stem-toggle:hover:not(:disabled) {
+  color: white;
+  border-color: rgb(255 255 255 / 0.3);
+}
+
+.stem-toggle:disabled {
+  opacity: 0.3;
+}
+
+.stem-toggle[aria-pressed="true"] {
+  background: rgb(251 191 36 / 0.2);
+  border-color: rgb(251 191 36 / 0.5);
+  color: #fde68a;
+}
+
+.stem-volume {
+  margin-top: 0;
+  accent-color: var(--stem-color, #818cf8);
+}
+
+.join-timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 116px;
+  padding: 10px;
+  overflow-x: auto;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: rgb(2 6 23 / 0.45);
+}
+
+.join-empty {
+  margin: auto;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.join-clip {
+  flex: none;
+  padding: 10px;
+  border: 1px solid rgb(129 140 248 / 0.35);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgb(99 102 241 / 0.18), rgb(99 102 241 / 0.06));
+  cursor: grab;
+}
+
+.join-clip.dragging {
+  opacity: 0.45;
+}
+
+.join-index {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(99 102 241 / 0.4);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.join-fade {
+  align-self: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgb(34 211 238 / 0.14);
+  color: #67e8f9;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.tap-pad {
+  display: grid;
+  width: 100%;
+  height: 120px;
+  place-items: center;
+  border: 1px solid rgb(129 140 248 / 0.35);
+  border-radius: 16px;
+  background: rgb(99 102 241 / 0.12);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.tap-flash {
+  animation: tap-flash 180ms ease-out;
+}
+
+@keyframes tap-flash {
+  from { background: rgb(129 140 248 / 0.45); transform: scale(0.98); }
+  to { background: rgb(99 102 241 / 0.12); transform: scale(1); }
+}
+
+.record-pad {
+  display: grid;
+  width: 88px;
+  height: 88px;
+  place-items: center;
+  border: 3px solid rgb(244 63 94 / 0.45);
+  border-radius: 999px;
+  background: rgb(244 63 94 / 0.1);
+  transition: transform 120ms ease;
+}
+
+.record-pad span {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #f43f5e;
+  transition: border-radius 150ms ease, width 150ms ease, height 150ms ease;
+}
+
+.record-pad.recording {
+  animation: record-pulse 1.4s ease-in-out infinite;
+}
+
+.record-pad.recording span {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.record-pad:disabled {
+  opacity: 0.4;
+}
+
+@keyframes record-pulse {
+  50% { box-shadow: 0 0 0 10px rgb(244 63 94 / 0.12); }
+}

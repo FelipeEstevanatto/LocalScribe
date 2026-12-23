@@ -1,4 +1,4 @@
-# Model radar — November 2026
+# Model radar - November 2026
 
 Research pass over Hugging Face, the Transformers.js / ONNX ecosystem, npm, Hacker News,
 Reddit, X, and model-publisher blogs. The goal: find small audio and vision models that are
@@ -53,13 +53,13 @@ SAM 3 tracker Nov 2025, SmolVLM2 Feb 2025, Depth Anything 3 Small Nov 2025.
 
 ### Do not add (yet)
 
-- **RMBG 3.0** — 16 GB diffusion transformer, 32 GB GPU requirement, self-hosted license. Not a browser model.
-- **Cohere Transcribe 2B** — best q4 artifact is a 1.5 GB custom `.oasr` file. Too large and not ONNX.
-- **Voxtral Mini 4B Realtime / Nemotron 3.5 Transcribe 30B / VibeVoice 7B** — server-class.
-- **Fluid Speech Pico** — still announced, not released.
-- **YOLO26** — strong, but AGPL-3.0 weights; D-FINE and RF-DETR are Apache-2.0.
-- **SigLIP 2 Base** — 1 GB+; too heavy for a small zero-shot classifier.
-- **Moonshine Streaming Tiny** — excellent 27M multilingual candidate, but no ONNX export yet.
+- **RMBG 3.0** - 16 GB diffusion transformer, 32 GB GPU requirement, self-hosted license. Not a browser model.
+- **Cohere Transcribe 2B** - best q4 artifact is a 1.5 GB custom `.oasr` file. Too large and not ONNX.
+- **Voxtral Mini 4B Realtime / Nemotron 3.5 Transcribe 30B / VibeVoice 7B** - server-class.
+- **Fluid Speech Pico** - still announced, not released.
+- **YOLO26** - strong, but AGPL-3.0 weights; D-FINE and RF-DETR are Apache-2.0.
+- **SigLIP 2 Base** - 1 GB+; too heavy for a small zero-shot classifier.
+- **Moonshine Streaming Tiny** - excellent 27M multilingual candidate, but no ONNX export yet.
 
 ---
 
@@ -79,7 +79,7 @@ SAM 3 tracker Nov 2025, SmolVLM2 Feb 2025, Depth Anything 3 Small Nov 2025.
 
 ## Audio
 
-### 1. Parakeet Ultra — the best drop-in upgrade
+### 1. Parakeet Ultra - the best drop-in upgrade
 
 **Repo:** [`ryusei-46/parakeet-ultra-ONNX-WebGPU`](https://huggingface.co/ryusei-46/parakeet-ultra-ONNX-WebGPU)
 (revision `9c2bb9be4df050e495f0765470fff9335d8a3bd0`)
@@ -114,7 +114,7 @@ Files:
 | `int4/encoder.onnx.data` | 423.8 MB |
 | `fp32/decoder_joint.onnx` | 72.5 MB |
 | `vocab.txt` | 94 KB |
-| `config.json` | — |
+| `config.json` | - |
 
 Integration notes:
 
@@ -135,7 +135,7 @@ Ultra better in 24 languages and worse in none, at the same speed.
 
 ---
 
-### 2. Phonon 31M — the easiest new TTS engine
+### 2. Phonon 31M - the easiest new TTS engine
 
 **Repos:** [`gradium/phonon-31m-en`](https://huggingface.co/gradium/phonon-31m-en) and
 [`onnx-community/phonon-31m-en-ONNX`](https://huggingface.co/onnx-community/phonon-31m-en-ONNX)
@@ -171,7 +171,7 @@ and the browser demo on the model card.
 
 ---
 
-### 3. Nemotron 3 Diarization — closes the "no diarization" gap
+### 3. Nemotron 3 Diarization - closes the "no diarization" gap
 
 **Repo:** [`onnx-community/Nemotron-3-Diarization-ONNX`](https://huggingface.co/onnx-community/Nemotron-3-Diarization-ONNX)
 **Base:** [`nvidia/Nemotron-3-Diarization`](https://huggingface.co/nvidia/Nemotron-3-Diarization)
@@ -199,7 +199,7 @@ with a colored chip. No audio is stored.
 
 ---
 
-### 4. Whistle — the "fits anywhere" ASR
+### 4. Whistle - the "fits anywhere" ASR
 
 **Repo:** [`Cactus-Compute/whistle`](https://huggingface.co/Cactus-Compute/whistle)
 **Runtime:** [`cactus-needle`](https://www.npmjs.com/package/cactus-needle) 0.3.0,
@@ -238,7 +238,7 @@ next to bigger models; that matches its intended slot.
 
 ---
 
-### 5. Supertonic 3 — best small multilingual TTS
+### 5. Supertonic 3 - best small multilingual TTS
 
 **Repo:** [`Supertone/supertonic-3`](https://huggingface.co/Supertone/supertonic-3)
 **License:** OpenRAIL-M
@@ -266,7 +266,7 @@ the Open TTS Leaderboard; the browser demo at [supertonic3.github.io](https://su
 
 ---
 
-### 6. Kitten TTS 2 Mini — budget multilingual TTS
+### 6. Kitten TTS 2 Mini - budget multilingual TTS
 
 **Repo:** [`KittenML/kitten-tts-2-mini`](https://huggingface.co/KittenML/kitten-tts-2-mini)
 **License:** Apache 2.0
@@ -292,7 +292,7 @@ Quality is below Kokoro/Supertonic for English narration; the value is coverage 
 
 ## Vision
 
-### 1. BiRefNet-lite 512 — background removal upgrade
+### 1. BiRefNet-lite 512 - background removal upgrade
 
 **Repo:** [`studioludens/birefnet-lite-512`](https://huggingface.co/studioludens/birefnet-lite-512)
 **License:** MIT
@@ -326,7 +326,7 @@ Do not add RMBG 3.0: it is a 16 GB generative model that needs a 32 GB GPU.
 
 ---
 
-### 2. PP-OCRv6 — a new vision task in 6 MB
+### 2. PP-OCRv6 - a new vision task in 6 MB
 
 **Repos:**
 [`PP-OCRv6_tiny_det_onnx`](https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx) (1.8 MB),
@@ -358,7 +358,7 @@ r/LocalLLaMA's release thread, and PaddlePaddle's X thread.
 
 ---
 
-### 3. D-FINE Nano — detection upgrade
+### 3. D-FINE Nano - detection upgrade
 
 **Repo:** [`onnx-community/dfine-nano-coco-ONNX`](https://huggingface.co/onnx-community/dfine-nano-coco-ONNX)
 **License:** Apache 2.0
@@ -379,7 +379,7 @@ Community signal: r/computervision D-FINE thread; Roboflow's 2026 detector compa
 
 ---
 
-### 4. Mirage — the 22 MB multi-task vision model
+### 4. Mirage - the 22 MB multi-task vision model
 
 **Repo:** [`Cactus-Compute/mirage`](https://huggingface.co/Cactus-Compute/mirage)
 **License:** Apache 2.0
@@ -405,7 +405,7 @@ differentiating vision addition on the list.
 
 ---
 
-### 5. SAM 3 tracker — click-to-segment
+### 5. SAM 3 tracker - click-to-segment
 
 **Repo:** [`onnx-community/sam3-tracker-ONNX`](https://huggingface.co/onnx-community/sam3-tracker-ONNX)
 **License:** SAM License (royalty-free, commercial use allowed with use restrictions)
@@ -426,7 +426,7 @@ Caveat: the repo has no license tag; cite the Meta SAM License and link it in `N
 
 ---
 
-### 6. SmolVLM2-256M — captioning and VQA upgrade
+### 6. SmolVLM2-256M - captioning and VQA upgrade
 
 **Repo:** [`HuggingFaceTB/SmolVLM2-256M-Video-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM2-256M-Video-Instruct)
 **License:** Apache 2.0
@@ -447,7 +447,7 @@ captions, OCR, and phrase grounding, but needs task-prompt plumbing.
 
 ---
 
-### 7. Depth Anything 3 Small — depth upgrade with one gap
+### 7. Depth Anything 3 Small - depth upgrade with one gap
 
 **Repo:** [`onnx-community/depth-anything-v3-small`](https://huggingface.co/onnx-community/depth-anything-v3-small)
 **License:** Apache 2.0
@@ -492,7 +492,7 @@ These are small but high-leverage, even though they are not headline model cards
 
 ## Suggested rollout
 
-### Sprint 1 — low risk, clear wins
+### Sprint 1 - low risk, clear wins
 
 1. **Parakeet Ultra** as a new `fused-tdt` variant. Reuse the Redux path; verify the int4
    encoder on WebGPU and the external-data name handling.
@@ -502,13 +502,13 @@ These are small but high-leverage, even though they are not headline model cards
 
 These are all catalog/UI-level changes with existing inference idioms.
 
-### Sprint 2 — new capabilities
+### Sprint 2 - new capabilities
 
 5. **Phonon 31M** as a fifth TTS engine (WASM worker, streaming, Apache 2.0).
 6. **Nemotron 3 Diarization** with a "Speakers" toggle on the transcript.
 7. **Whistle** as the "Tiny / low-end" ASR preset and live-dictation option.
 
-### Sprint 3 — spike / watch
+### Sprint 3 - spike / watch
 
 8. **Mirage** WASM spike; if it works, replace ViT-GPT2 and add detection/OCR/segment from one
    model.
@@ -525,11 +525,11 @@ These are all catalog/UI-level changes with existing inference idioms.
 The Models page now has an interactive **Quality vs. size** map, built from the same public
 leaderboards as the FluidVoice reference chart:
 
-- **Speech to text** — 42 points. Solid points are the Open ASR Leaderboard average WER
+- **Speech to text** - 42 points. Solid points are the Open ASR Leaderboard average WER
   (20 Nov 2026 snapshot); hollow diamonds are publisher-reported averages from the LocalScribe
   catalog and the Parakeet Ultra candidate. The Pareto frontier is computed only from
   leaderboard points.
-- **Text to speech** — 22 points from the Open TTS Leaderboard (Seed-TTS English), including
+- **Text to speech** - 22 points from the Open TTS Leaderboard (Seed-TTS English), including
   Kokoro, tiny-voca and Underdog Woof, plus the Supertonic 3 and Phonon 31M candidates.
 
 The chart is a static, offline snapshot (`src/app/model-chart-data.ts`) and adds no runtime network
@@ -538,7 +538,7 @@ The source stamp links back to the live leaderboard.
 
 Readings worth noting:
 
-- **Fluid Speech Pro** sits on the ASR frontier at 0.63B / 6.06% — #4 among open models on the
+- **Fluid Speech Pro** sits on the ASR frontier at 0.63B / 6.06% - #4 among open models on the
   board, and the best accuracy per parameter among the multilingual entries.
 - **Kroko ASR XL** at 0.15B / 6.59% is the surprise of the board: tiny, English-only, custom
   license, and almost exactly Rumble-2-Flash's English WER at one-third the parameters.
@@ -547,7 +547,7 @@ Readings worth noting:
   pretend they are directly comparable.
 - **TTS:** Kokoro is 0.76% ER at 80M; **Supertonic 3** is 0.75% at 100M with 31 languages, but
   slightly lower UTMOS (4.45 vs 4.50). **tiny-voca** is excellent for 4.5M. **Underdog Woof**
-  is 0.92% at 38M — its value is voice character and licensing, not intelligibility.
+  is 0.92% at 38M - its value is voice character and licensing, not intelligibility.
 
 There is no equivalent single vision leaderboard, so a vision scatter would mix incompatible
 metrics. The next step there is small multiples per task (background-removal MAE, detection AP,

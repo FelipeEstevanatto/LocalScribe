@@ -1,0 +1,207 @@
+<div id="view-tts" class="hidden">
+        <div class="speech-workspace">
+          <section class="speech-editor card">
+            <div class="speech-heading">
+              <label for="tts-text">Text</label>
+              <button id="tts-clear" type="button" disabled>Clear</button>
+            </div>
+            <textarea id="tts-text" rows="10" placeholder="Write something to say…"></textarea>
+            <div class="speech-counter">
+              <span>Processed on this device</span>
+              <span id="tts-count">0 / 8,000</span>
+            </div>
+          </section>
+          <section class="speech-output card">
+            <div class="speech-options">
+              <label class="field" for="tts-format">
+                <span class="field-label">Output format</span>
+                <select id="tts-format" class="select"></select>
+                <span id="tts-format-hint" class="mt-1 block text-[10px] leading-relaxed text-slate-400"></span>
+              </label>
+
+              <label class="field" for="tts-speed">
+                <span class="field-label">Speed · <span id="tts-speed-value">1.0×</span></span>
+                <input id="tts-speed" type="range" min="0.5" max="2" step="0.05" value="1" class="mt-3 w-full accent-indigo-400" />
+              </label>
+            </div>
+            <div class="speech-actions">
+              <button id="tts-generate-btn" type="button" class="btn-primary">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4" />
+                </svg>
+                <span data-label>Generate speech</span>
+              </button>
+              <button id="tts-cancel-btn" type="button" class="btn-ghost hidden">Cancel</button>
+            </div>
+            <div id="tts-progress" class="mt-4 hidden">
+              <div class="flex items-baseline justify-between gap-3">
+                <p id="tts-progress-label" class="text-[11px] font-medium text-slate-300">Preparing the local voice…</p>
+                <span id="tts-progress-detail" class="font-mono text-[10px] text-slate-400">0%</span>
+              </div>
+              <div class="progress-track mt-2">
+                <div id="tts-progress-bar" class="progress-bar" role="progressbar" aria-label="Speech generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+              </div>
+            </div>
+
+            <p id="tts-status" class="mt-3 text-[11px] leading-relaxed text-slate-400" aria-live="polite"></p>
+
+            <div id="tts-result" class="mt-4 hidden rounded-xl border border-white/10 bg-white/5 p-4">
+              <audio id="tts-audio" class="w-full" controls></audio>
+              <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <p id="tts-meta" class="text-[10px] text-slate-400"></p>
+                <a id="tts-download" class="btn-ghost" download="tiny-voca.mp3" href="#">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11M8 11l4 4 4-4" />
+                <path d="M5 19h14" />
+              </svg>
+              <span data-label>Download MP3</span>
+                </a>
+              </div>
+            </div>
+          </section>
+          <aside class="speech-settings card">
+            <label class="field" for="tts-model">
+              <span class="field-label">Model</span>
+              <select id="tts-model" class="select model-menu">
+                <button type="button"><selectedcontent></selectedcontent></button>
+                <option value="tiny-voca"><span><strong>tiny-voca</strong> <small> English · 2 voices</small></span> <span class="model-size">21 MB <small>Bundled</small></span></option>
+                <option value="kokoro"><span><strong>Kokoro-82M</strong> <small> English · 28 voices</small></span> <span class="model-size">88 / 325 MB <small>Q8 / FP32</small></span></option>
+                <option value="woof"><span><strong>Underdog Woof</strong> <small> English · 2 voices</small></span> <span class="model-size">41 MB <small>Non-commercial</small></span></option>
+                <option value="reverb"><span><strong>Reverb-TTS</strong> <small> 7 languages · Voice cloning · WebGPU</small></span> <span class="model-size">191 MB + codec <small>Non-commercial</small></span></option>
+                <option value="phonon"><span><strong>Phonon 31M</strong> <small> English · 1 voice</small></span> <span class="model-size">65 MB <small>Streaming</small></span></option>
+                <option value="kale"><span><strong>Kale TTS 1 Tiny</strong> <small> English · 10 voices</small></span> <span class="model-size">87 MB <small>24 kHz</small></span></option>
+                <option value="supertonic"><span><strong>Supertonic 3</strong> <small> 31 languages · 10 voices</small></span> <span class="model-size">398 MB <small>44.1 kHz</small></span></option>
+              </select>
+            </label>
+
+            <label id="tts-language-field" class="field mt-4 hidden" for="tts-language">
+              <span class="field-label">Language</span>
+              <select id="tts-language" class="select"></select>
+            </label>
+
+            <div id="tts-reverb-fields" class="mt-4 hidden space-y-3">
+              <label class="field" for="tts-reverb-clip">
+                <span class="field-label">Reference clip · 3–20 s of clean speech</span>
+                <input
+                  id="tts-reverb-clip"
+                  type="file"
+                  accept="audio/*"
+                  class="mt-1 block w-full text-[11px] text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-500/15 file:px-3 file:py-1.5 file:text-[10px] file:font-semibold file:text-indigo-200"
+                />
+                <span id="tts-reverb-clip-status" class="mt-1 block text-[10px] leading-relaxed text-slate-500">
+                  Choose a short recording of one speaker. The clip is decoded locally and never uploaded.
+                </span>
+              </label>
+
+              <label class="field" for="tts-reverb-transcript">
+                <span class="field-label">What the clip says</span>
+                <textarea
+                  id="tts-reverb-transcript"
+                  rows="2"
+                  class="mt-1 w-full resize-y rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200 outline-none transition placeholder:text-slate-500 focus:border-indigo-400/50 focus:ring-2 focus:ring-indigo-400/10"
+                  placeholder="Type the exact words spoken in the reference clip…"
+                ></textarea>
+              </label>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="field" for="tts-reverb-language">
+                  <span class="field-label">Language</span>
+                  <select id="tts-reverb-language" class="select"></select>
+                </label>
+                <div class="flex items-end">
+                  <button id="tts-reverb-build" type="button" class="btn-secondary w-full">
+                    <span data-label>Build voice</span>
+                  </button>
+                </div>
+              </div>
+              <p id="tts-reverb-voice-status" class="text-[10px] leading-relaxed text-slate-400" aria-live="polite">
+                Add a clip and its transcript to build a reusable voice.
+              </p>
+            </div>
+
+            <p id="tts-download-hint"></p>
+            <select id="tts-voice" hidden aria-label="Voice"></select>
+            <div class="speech-voices">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <p class="field-label">Voices</p>
+                <span id="tts-voice-summary" class="text-[10px] text-slate-400"></span>
+              </div>
+              <div id="tts-voice-grid" class="mt-2"></div>
+              <audio id="tts-preview-audio" class="mt-2 hidden w-full" controls aria-label="Voice preview"></audio>
+            </div>
+            <label id="tts-woof-device-field" class="field mt-4 hidden" for="tts-woof-device">
+              <span class="field-label">Compute</span>
+              <select id="tts-woof-device" class="select">
+                <option value="auto">Auto</option>
+                <option value="webgpu">WebGPU</option>
+                <option value="hybrid">WebGPU + CPU</option>
+                <option value="cpu">CPU</option>
+              </select>
+            </label>
+            <label id="tts-kokoro-device-field" class="field mt-4 hidden" for="tts-kokoro-device">
+              <span class="field-label">Quality and compute</span>
+              <select id="tts-kokoro-device" class="select">
+                <option value="auto">Auto</option>
+                <option value="wasm">High quality · CPU · FP32 · ~325 MB</option>
+                <option value="webgpu">High quality · WebGPU · FP32 · ~325 MB</option>
+                <option value="wasm-q8">Smaller download · CPU · Q8 · ~88 MB</option>
+              </select>
+              <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
+                FP32 uses the full-precision model. Q8 downloads smaller weights.
+              </span>
+            </label>
+
+            <details class="speech-pronunciation">
+              <summary>Phonemizer</summary>
+            <label id="tts-phonemizer-field" class="field mt-4" for="tts-phonemizer">
+              <span class="sr-only">Phonemizer</span>
+              <select id="tts-phonemizer" class="select">
+                <option value="fast">Fast · JS lexicon + eSpeak · ~3 MB</option>
+                <option value="accurate">Accurate · dizione/Pyodide · ~27 MB</option>
+              </select>
+              <span class="mt-1 block text-[10px] leading-relaxed text-slate-400">
+                Accurate uses context to choose pronunciations.
+              </span>
+            </label>
+
+            </details>
+            <details>
+              <summary>Model details</summary>
+              <h2 id="tts-model-title" class="mt-1 text-lg font-semibold tracking-tight text-white">tiny-voca</h2>
+            <p id="tts-model-description" class="mt-2 text-xs leading-relaxed text-slate-400">
+              A 4.5M-parameter English text-to-speech model trained from scratch. Two voices,
+              24 kHz output, and a source-filter waveform generator. Apache 2.0.
+            </p>
+            <div id="tts-model-facts" class="mt-4 grid grid-cols-2 gap-3 border-t border-white/5 pt-4 text-[11px]">
+              <div><p class="field-label">Parameters</p><p class="mt-1 text-slate-300">4.5M</p></div>
+              <div><p class="field-label">Model size</p><p class="mt-1 text-slate-300">21 MB ONNX</p></div>
+              <div><p class="field-label">Output</p><p class="mt-1 text-slate-300">24 kHz mono</p></div>
+              <div><p class="field-label">Language</p><p class="mt-1 text-slate-300">English</p></div>
+              <div><p class="field-label">Voices</p><p class="mt-1 text-slate-300">F2, M2</p></div>
+              <div><p class="field-label">Released</p><p class="mt-1 text-slate-300">Nov 2026</p></div>
+            </div>
+            <div class="mt-4 border-t border-white/5 pt-4">
+              <p id="tts-model-caveat" class="text-[10px] leading-relaxed text-slate-400">
+                Text is phonemized by dizione inside a local Pyodide worker. The voice model runs with
+                ONNX Runtime Web. The first run loads about 25 MB of runtime files plus the 21 MB voice
+                model and 5 MB phonemizer data; no network request carries your text.
+              </p>
+              <a id="tts-model-link" class="mt-2 inline-block text-[10px] font-medium text-indigo-300 underline decoration-indigo-300/30 underline-offset-2 transition hover:text-indigo-200" href="https://github.com/n4ze3m/tiny-voca" target="_blank" rel="noreferrer">
+                Model source ↗
+              </a>
+            </div>
+
+            </details>
+            <details class="mt-4 border-t border-white/5 pt-4">
+              <summary class="cursor-pointer text-[11px] font-medium text-slate-400 transition hover:text-white">
+                Licenses &amp; credits
+              </summary>
+              <div class="mt-2 space-y-2 text-[10px] leading-relaxed text-slate-400">
+                <p><strong class="text-slate-200">tiny-voca</strong> and <strong class="text-slate-200">Kokoro-82M</strong> are Apache 2.0.</p>
+                <p><strong class="text-slate-200">Underdog Woof</strong> is non-commercial under the Underdog Non-Commercial License 1.0. Credit: “Voice by Underdog Woof”. Commercial use requires a license from Underdog.</p>
+                <p><strong class="text-slate-200">Reverb-TTS</strong> is non-commercial under CC BY-NC 4.0. Credit: “Reverb-TTS by Software Mansion”. Commercial use requires permission from the model authors.</p>
+              </div>
+            </details>
+          </aside>
+        </div>
+      </div>

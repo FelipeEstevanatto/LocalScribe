@@ -28,10 +28,10 @@ observable through frame pacing.
 | --- | ---: | ---: | ---: |
 | frame interval p95 | 6.2 ms | 6.2–6.3 ms | 6.2 ms |
 | dropped frames | 0 | 0–1 | 0 |
-| `Paint` total / 3 s | 32.0 ms (973 events) | 0.27 ms (8 events) | — |
-| `RasterTask` total / 3 s | 33.7 ms (3578 events) | 0.36 ms (6 events) | — |
-| render-call p95 | — | 0.3–0.4 ms | 0.4–0.5 ms |
-| WebGL GPU timer p95 | — | 2.94 ms | — |
+| `Paint` total / 3 s | 32.0 ms (973 events) | 0.27 ms (8 events) | - |
+| `RasterTask` total / 3 s | 33.7 ms (3578 events) | 0.36 ms (6 events) | - |
+| render-call p95 | - | 0.3–0.4 ms | 0.4–0.5 ms |
+| WebGL GPU timer p95 | - | 2.94 ms | - |
 
 The CSS trace has less main-thread animation work because it has no per-frame
 compositor render call. `EXT_disjoint_timer_query_webgl2` measures the heavy
@@ -42,19 +42,19 @@ unmet, not a measurement artifact.
 
 ## Approved acceptance criteria
 
-1. **CSS-compatible preview** — WebGPU must match the CSS preview within mean
+1. **CSS-compatible preview** - WebGPU must match the CSS preview within mean
    channel error < 2 and p95 < 4. It does on all 10 CSS fixtures (worst mean
    1.50, worst p95 4). The CSS-parity guarantee applies to the WebGPU backend;
    WebGL remains the compatibility/export-parity fallback, whose worst colour
    case is mean 2.024 / p95 6 and is recorded rather than hidden.
-2. **Simple and CSS-expressible effect-heavy playback** — GPU p95 must not
+2. **Simple and CSS-expressible effect-heavy playback** - GPU p95 must not
    exceed CSS p95 by more than one refresh interval and must not add dropped
    frames. It passes: 6.2–6.3 ms versus 6.2 ms, 0–1 dropped.
-3. **Effects CSS cannot preview** — chroma key, tone curve, and LUTs must stay
+3. **Effects CSS cannot preview** - chroma key, tone curve, and LUTs must stay
    under a 16.7 ms p95 at 720p and 1080p, and must be at least 20% faster than
    the Canvas2D export reference. They are: WebGL 3.73 ms p95 vs 146.21 ms at
    720p, and 4.08 ms vs 276.70 ms at 1080p.
-4. **High-resolution safety** — above a 1080p backing store the GPU preview
+4. **High-resolution safety** - above a 1080p backing store the GPU preview
    falls back to CSS. At 3840×2160 CSS is 6.2 ms p95; WebGL is 23.5 ms and
    WebGPU 34.5 ms. The fallback is required and tested by
    `gpuPreviewWithinBudget`.
@@ -66,6 +66,6 @@ above with owner approval.
 
 The original 20% target compared the compositor with an abstraction of the CSS
 preview that does not exist in this browser: CSS filters are GPU-composited.
-The revised gates preserve the intent — no CSS regression, live pixel effects
-that CSS cannot render, and bounded work at 4K — while measuring quantities the
+The revised gates preserve the intent - no CSS regression, live pixel effects
+that CSS cannot render, and bounded work at 4K - while measuring quantities the
 browser actually exposes.

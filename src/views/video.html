@@ -1,0 +1,1146 @@
+<div id="view-video" class="hidden">
+        <input id="video-media-input" type="file" class="sr-only" multiple accept="video/*,audio/*,image/*,.mkv,.mov,.m4v,.webm,.avi,.opus,.flac,.aac,.caf,.aiff,.wma" />
+        <input id="video-caption-file" type="file" class="sr-only" accept=".srt,.vtt,text/vtt" aria-label="Caption file (SRT or VTT)" />
+
+        <section id="video-project-bar" class="video-project-bar" aria-label="Project">
+          <div class="video-mode-tabs" role="tablist" aria-label="Editing mode">
+            <button id="video-mode-manual" type="button" class="video-mode-tab active" role="tab" aria-selected="true">Manual</button>
+            <button id="video-mode-ai" type="button" class="video-mode-tab" role="tab" aria-selected="false">AI editing</button>
+          </div>
+          <div class="video-project-title">
+            <button id="video-project-settings" type="button" class="video-project-settings" title="Project settings" aria-label="Project settings" aria-haspopup="dialog" aria-controls="video-project-settings-modal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1.03H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1.03-1.55V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.55 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+            </button>
+            <input id="video-project-name" class="video-project-name" value="Untitled project" maxlength="90" spellcheck="false" aria-label="Project name" title="Project name" />
+            <span id="video-project-state" class="video-project-state" aria-live="polite"></span>
+            <span id="video-project-meta" class="video-project-meta">No media</span>
+          </div>
+          <div class="video-project-actions">
+            <button id="video-project-reopen" type="button" class="btn-ghost video-project-reopen hidden"></button>
+            <button id="video-search" type="button" class="btn-ghost video-search-button" title="Search commands (Ctrl+K)" aria-label="Search commands" aria-haspopup="dialog" aria-controls="video-command-overlay" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+              <span>Search</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <button id="video-project-open" type="button" class="btn-ghost" aria-expanded="false" aria-controls="video-project-menu">Projects</button>
+            <button id="video-project-save" type="button" class="btn-secondary">Save</button>
+            <div id="video-export-control" class="video-export-control">
+              <button id="video-export-main" type="button" class="btn-primary video-export-main">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+                Export
+              </button>
+              <button id="video-export-toggle" type="button" class="video-export-toggle" aria-label="Export options" aria-expanded="false" aria-controls="video-export-menu">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button>
+              <div id="video-export-menu" class="video-export-menu hidden" role="menu" aria-label="Export presets">
+                <button type="button" class="video-export-item" data-export-preset="standard" role="menuitem">
+                  <span class="video-export-item-icon">⚡</span>
+                  <span class="video-export-item-copy"><strong>MP4 Standard <em>Best match</em></strong><small>Project size · H.264 · Web &amp; social</small><small class="video-export-estimate" data-export-estimate="standard"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="4k" role="menuitem">
+                  <span class="video-export-item-icon">4K</span>
+                  <span class="video-export-item-copy"><strong>4K Standard</strong><small>3840×2160 · YouTube 4K</small><small class="video-export-estimate" data-export-estimate="4k"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="1080p" role="menuitem">
+                  <span class="video-export-item-icon">HD</span>
+                  <span class="video-export-item-copy"><strong>1080p High Quality</strong><small>1920×1080 · high bitrate</small><small class="video-export-estimate" data-export-estimate="1080p"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="720p" role="menuitem">
+                  <span class="video-export-item-icon">SD</span>
+                  <span class="video-export-item-copy"><strong>720p Compact</strong><small>1280×720 · smaller file</small><small class="video-export-estimate" data-export-estimate="720p"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="vertical" role="menuitem">
+                  <span class="video-export-item-icon">9:16</span>
+                  <span class="video-export-item-copy"><strong>Vertical 9:16</strong><small>1080×1920 · Reels, Shorts, TikTok</small><small class="video-export-estimate" data-export-estimate="vertical"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="audio" role="menuitem">
+                  <span class="video-export-item-icon">♪</span>
+                  <span class="video-export-item-copy"><strong>Audio Only (MP3)</strong><small>Compact, widely compatible audio</small><small class="video-export-estimate" data-export-estimate="audio"></small></span>
+                </button>
+                <button type="button" class="video-export-item" data-export-preset="custom" role="menuitem">
+                  <span class="video-export-item-icon">⚙</span>
+                  <span class="video-export-item-copy"><strong>Custom export…</strong><small>Every setting, platform presets, range</small></span>
+                </button>
+                <p id="video-export-note" class="video-export-note"></p>
+              </div>
+            </div>
+          </div>
+          <div id="video-project-menu" class="video-project-menu hidden" role="dialog" aria-label="Saved projects">
+            <div class="video-project-menu-head">
+              <span>Saved projects</span>
+              <button id="video-project-new" type="button" class="btn-ghost">New project</button>
+            </div>
+            <div class="video-project-file-actions">
+              <button id="video-project-export" type="button" class="btn-ghost">Export .zip</button>
+              <button id="video-project-import" type="button" class="btn-ghost">Import .zip</button>
+              <button id="video-project-link" type="button" class="btn-ghost" hidden>Import linked media…</button>
+              <button id="video-project-relink" type="button" class="btn-ghost">Relink media…</button>
+              <button id="video-reset" type="button" class="btn-ghost">Start over</button>
+              <input id="video-project-file" type="file" accept=".zip,application/zip" class="sr-only" />
+              <input id="video-project-relink-file" type="file" multiple class="sr-only" />
+            </div>
+            <div id="video-project-list" class="video-project-list"></div>
+          </div>
+        </section>
+
+        <div id="video-progress" class="studio-progress hidden" aria-live="polite">
+          <div class="flex items-center justify-between gap-3 text-xs">
+            <span id="video-progress-label" class="min-w-0 truncate font-medium text-slate-200">Working…</span>
+            <span id="video-progress-detail" class="shrink-0 font-mono text-[11px] text-slate-400"></span>
+          </div>
+          <div class="progress-track mt-2">
+            <div id="video-progress-bar" class="progress-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between gap-2">
+            <span id="video-progress-sub" class="text-[10px] text-slate-500"></span>
+            <button id="video-cancel" type="button" class="btn-ghost">Cancel</button>
+          </div>
+        </div>
+
+        <section id="video-editor" class="video-editor-grid grid items-start">
+          <nav class="edit-workspaces" aria-label="Video tools">
+            <div id="video-tool-rail" class="video-tool-rail"></div>
+            <button type="button" id="video-inspector-toggle" title="Inspector" aria-label="Inspector" aria-controls="video-inspector-panel" aria-expanded="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></svg>
+              Inspector
+            </button>
+          </nav>
+          <aside id="video-media-pool" class="card video-pool xl:col-start-1 xl:row-start-1" aria-label="Library">
+            <div class="video-library-head">
+              <div class="min-w-0">
+                <p id="video-library-kicker" class="eyebrow">Library</p>
+                <h2 id="video-library-title" class="mt-1 truncate text-sm font-semibold tracking-tight text-white">Media pool</h2>
+              </div>
+              <button id="video-library-collapse" type="button" class="icon-btn video-library-collapse" title="Minimize library" aria-label="Minimize library" aria-controls="video-media-pool" aria-expanded="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg>
+              </button>
+            </div>
+
+            <div data-video-library-panel="media" class="video-library-panel">
+              <div class="video-library-subhead">
+                <p id="video-media-count" class="text-[10px] text-slate-500">No media yet</p>
+
+              </div>
+              <div class="video-media-actions">
+                <label for="video-media-input" class="video-media-action">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+                  Import
+                </label>
+                <select id="video-media-sort" class="video-media-kind" aria-label="Sort media">
+                  <option value="name">A–Z</option>
+                  <option value="duration">Longest</option>
+                  <option value="recent">Recent</option>
+                </select>
+              </div>
+              <div class="video-media-filters">
+                <input id="video-media-search" type="search" placeholder="Search media" autocomplete="off" class="video-media-search" aria-label="Search media" />
+                <select id="video-media-kind" class="video-media-kind" aria-label="Media type">
+                  <option value="all">All</option>
+                  <option value="video">Video</option>
+                  <option value="audio">Audio</option>
+                  <option value="image">Image</option>
+                </select>
+              </div>
+              <div id="video-media-list" class="video-pool-list"></div>
+              <label class="empty-bin" for="video-media-input">
+                <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3h8M12 11v7M8.5 14.5h7"/></svg>
+                Drop a file here
+              </label>
+            </div>
+
+            <div data-video-library-panel="text" class="video-library-panel hidden">
+              <div class="video-title-library-toolbar">
+                <select id="video-title-preset-filter" class="select" aria-label="Filter title presets"></select>
+                <button id="video-title-add" type="button" class="btn-secondary">＋ Blank title</button>
+              </div>
+              <p class="video-library-note">Click a preset to add it at the playhead, or drag it onto a video track.</p>
+              <div id="video-title-preset-grid" class="video-title-preset-grid"></div>
+            </div>
+
+            <div data-video-library-panel="graphics" class="video-library-panel hidden">
+              <p class="video-library-note">Add a shape over the picture. Shapes are placed on video tracks like clips, then edited in the inspector.</p>
+              <div class="video-generator-grid three">
+                <button type="button" class="video-generator-card" draggable="true" data-graphic-add="rect"><span class="video-generator-icon">▭</span><strong>Rectangle</strong><small>Box or panel</small></button>
+                <button type="button" class="video-generator-card" draggable="true" data-graphic-add="ellipse"><span class="video-generator-icon">◯</span><strong>Ellipse</strong><small>Circle or ring</small></button>
+                <button type="button" class="video-generator-card" draggable="true" data-graphic-add="line"><span class="video-generator-icon">╱</span><strong>Line</strong><small>Rule or divider</small></button>
+              </div>
+
+              <p class="video-library-section-label">Patterns</p>
+              <div id="video-pattern-grid" class="video-swatch-grid"></div>
+
+              <p class="video-library-section-label">Gradients</p>
+              <div id="video-gradient-grid" class="video-swatch-grid"></div>
+
+              <p class="video-library-section-label">SVG</p>
+              <div class="flex gap-2">
+                <button id="video-svg-import" type="button" class="btn-ghost flex-1">Import SVG</button>
+                <input id="video-svg-input" type="file" class="sr-only" accept=".svg,image/svg+xml" />
+              </div>
+              <div id="video-svg-list" class="video-generator-grid three"></div>
+
+              <p class="video-library-section-label">Emoji</p>
+              <div id="video-emoji-grid" class="video-emoji-grid"></div>
+
+              <p class="video-library-note">Every graphic can be moved, trimmed, and put on any video track. Gradients and patterns are also available as fills for any shape.</p>
+            </div>
+
+            <div data-video-library-panel="effects" class="video-library-panel hidden">
+              <input id="video-effects-search" type="search" class="select video-effects-search" placeholder="Search effects" aria-label="Search effects" />
+              <div class="video-effects-filters" role="group" aria-label="Effect categories">
+                <button type="button" class="video-effects-filter active" data-effect-filter="all">All <span></span></button>
+                <button type="button" class="video-effects-filter" data-effect-filter="basic">Basic <span></span></button>
+                <button type="button" class="video-effects-filter" data-effect-filter="color">Color <span></span></button>
+                <button type="button" class="video-effects-filter" data-effect-filter="blur">Blur <span></span></button>
+                <button type="button" class="video-effects-filter" data-effect-filter="creative">Creative <span></span></button>
+                <button type="button" class="video-effects-filter" data-effect-filter="stylize">Stylize <span></span></button>
+              </div>
+              <div class="video-effects-head">
+                <p id="video-effects-count" class="video-library-note"></p>
+                <button id="video-effects-reset" type="button" class="btn-ghost">Reset effects</button>
+              </div>
+              <div id="video-effects-grid" class="video-effects-grid"></div>
+              <p class="video-library-note">Select a video clip, then click an effect to stack it. Reset clears the colour and blur stack; masks, keying, LUTs, and speed are untouched.</p>
+            </div>
+
+            <div data-video-library-panel="transitions" class="video-library-panel hidden">
+              <p class="video-library-note">Click to apply to the selection, or drag a transition onto any clip, title, subtitle, or shape in the timeline.</p>
+              <div class="video-transition-grid">
+                <p class="video-transition-section">Opacity</p>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="fade-in" title="Drag onto a timeline object, or click to apply to the selection">
+                  <span class="video-transition-preview fade-in" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Fade in</strong><small>Start from black</small><em>Drag to timeline</em></span>
+                </button>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="fade-out" title="Drag onto a timeline object, or click to apply to the selection">
+                  <span class="video-transition-preview fade-out" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Fade out</strong><small>End on black</small><em>Drag to timeline</em></span>
+                </button>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="dip" title="Drag onto a timeline object, or click to apply to the selection">
+                  <span class="video-transition-preview dip" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Dip to black</strong><small>Fade out and in</small><em>Drag to timeline</em></span>
+                </button>
+                <p class="video-transition-section">Motion · video clips</p>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="push" title="Push the clip in from the right at its start">
+                  <span class="video-transition-preview push" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Push</strong><small>Enter from the right</small><em>Drag to timeline</em></span>
+                </button>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="slide" title="Slide the clip up from the bottom at its start">
+                  <span class="video-transition-preview slide" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Slide</strong><small>Enter from the bottom</small><em>Drag to timeline</em></span>
+                </button>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="barn-door" title="Reveal the clip from the centre outward at its start">
+                  <span class="video-transition-preview barn-door" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Barn door</strong><small>Open horizontally</small><em>Drag to timeline</em></span>
+                </button>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="split" title="Reveal the clip from the centre vertically at its start">
+                  <span class="video-transition-preview split" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span></span>
+                  <span class="video-transition-copy"><strong>Split</strong><small>Open vertically</small><em>Drag to timeline</em></span>
+                </button>
+                <p class="video-transition-section">Remove</p>
+                <button type="button" draggable="true" class="video-transition-btn" data-transition="none" title="Drag onto a timeline object, or click to remove its transition">
+                  <span class="video-transition-preview none" aria-hidden="true"><span class="video-transition-scene"></span><span class="video-transition-veil"></span><span class="video-transition-remove">×</span></span>
+                  <span class="video-transition-copy"><strong>Remove</strong><small>Clear the transition</small><em>Drag to timeline</em></span>
+                </button>
+              </div>
+            </div>
+
+            <div data-video-library-panel="captions" class="video-library-panel hidden">
+              <div class="video-library-form">
+                <label class="sfield"><span class="field-label">Captions</span>
+                  <select id="video-caption-source" class="select">
+                    <option value="none">None</option>
+                    <option value="transcript">From Audio to text</option>
+                    <option value="file">From .srt / .vtt file…</option>
+                    <option value="embedded">From embedded video tracks</option>
+                  </select>
+                </label>
+                <label class="sfield"><span class="field-label">Export as</span>
+                  <select id="video-caption-mode" class="select" disabled>
+                    <option value="soft">Subtitle track (can be turned off)</option>
+                    <option value="burn">Burned into the picture</option>
+                  </select>
+                </label>
+                <label class="sfield"><span class="field-label">Caption offset (s)</span><input id="video-caption-offset" type="number" step="0.1" value="0" class="select font-mono" /></label>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="sfield"><span class="field-label">Position</span>
+                    <select id="video-caption-position" class="select" disabled>
+                      <option value="bottom">Lower third</option>
+                      <option value="top">Upper third</option>
+                    </select>
+                  </label>
+                  <label class="sfield"><span class="field-label">Text size</span>
+                    <select id="video-caption-size" class="select" disabled>
+                      <option value="small">Small</option>
+                      <option value="medium" selected>Medium</option>
+                      <option value="large">Large</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <div id="video-caption-presets" class="video-caption-preset-grid" role="group" aria-label="Subtitle presets"></div>
+              <p id="video-caption-preset-note" class="video-library-note hidden"></p>
+              <p id="video-caption-status" class="video-library-note"></p>
+              <p id="video-caption-warning" class="text-[10px] leading-relaxed text-amber-300/90"></p>
+              <button id="video-caption-download" type="button" class="btn-ghost" disabled>Download .srt</button>
+            </div>
+
+            <div data-video-library-panel="audio" class="video-library-panel hidden">
+              <div class="video-library-form">
+                <label class="flex items-center gap-2 text-xs text-slate-200">
+                  <input id="video-keep-original" type="checkbox" class="checkbox" checked />
+                  Keep the video's own sound
+                </label>
+                <div class="flex items-baseline justify-between"><label for="video-original-volume" class="field-label">Original sound volume</label><output id="video-original-volume-value" class="font-mono text-xs text-slate-300">100%</output></div>
+                <input id="video-original-volume" type="range" min="0" max="200" step="5" value="100" class="studio-range" />
+                <p class="video-library-note">Turn it off to replace the soundtrack with your audio.</p>
+                <label class="flex items-center gap-2 text-xs text-slate-200">
+                  <input id="video-duck" type="checkbox" class="checkbox" />
+                  Lower the added audio under speech
+                </label>
+                <label class="flex items-center gap-2 text-[11px] text-slate-300">
+                  <input id="video-duck-captions" type="checkbox" class="checkbox" disabled />
+                  Duck only while captions speak
+                </label>
+              </div>
+              <div class="video-mixer-head">
+                <span class="field-label">Tracks</span>
+                <span class="text-[9px] text-slate-500">Double-click a fader to reset</span>
+              </div>
+              <div id="video-mixer" class="video-mixer"></div>
+            </div>
+
+            <div data-video-library-panel="ai" class="video-library-panel hidden">
+              <div class="video-ai-head"><span>AI editor</span><span class="video-ai-badge">MCP tools</span></div>
+              <div class="video-ai-connect-row">
+                <span id="video-ai-connection" class="video-ai-connection">Not connected</span>
+                <button id="video-ai-settings" type="button" class="btn-ghost video-ai-settings-btn" title="AI provider and API key">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15a1.7 1.7 0 0 0-1.55-1.03H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63a1.7 1.7 0 0 0 1.03-1.55V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9a1.7 1.7 0 0 0 1.55 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+                  Settings
+                </button>
+              </div>
+              <div id="video-ai-chat-log" class="video-ai-chat-log" aria-live="polite"></div>
+              <div id="video-ai-pending" class="video-ai-pending hidden"></div>
+              <div class="video-ai-compose">
+                <textarea id="video-ai-message" rows="2" placeholder="Ask the AI to edit your timeline…" aria-label="Message the AI editor"></textarea>
+                <div class="video-ai-compose-actions">
+                  <span id="video-ai-step" class="video-ai-step"></span>
+                  <button id="video-ai-clear" type="button" class="btn-ghost">Clear</button>
+                  <button id="video-ai-send" type="button" class="btn-primary">Send</button>
+                </div>
+              </div>
+              <p class="video-library-note">The model can call LocalScribe's editing tools. The API key stays in this tab and clears on reload.</p>
+              <div class="video-ai-head"><span>Quick local edits</span><span class="video-ai-badge">On this device</span></div>
+              <div class="video-ai-actions">
+                <button type="button" class="video-ai-action" data-ai-action="silence"><strong>Remove silences</strong><small>Cut pauses over 0.7 s</small></button>
+                <button type="button" class="video-ai-action" data-ai-action="filler"><strong>Remove filler words</strong><small>um, uh, erm, hmm</small></button>
+                <button type="button" class="video-ai-action" data-ai-action="captions"><strong>Add captions</strong><small>From the local transcript</small></button>
+                <button type="button" class="video-ai-action" data-ai-action="vertical"><strong>Make it vertical</strong><small>9:16 for Shorts and Reels</small></button>
+                <button type="button" class="video-ai-action" data-ai-action="normalize"><strong>Normalize speech</strong><small>Podcast loudness · -16 LUFS</small></button>
+                <button type="button" class="video-ai-action" data-ai-action="title"><strong>Add a title</strong><small>Text over the playhead</small></button>
+              </div>
+              <p class="field-label">Project templates</p>
+              <div class="video-template-grid">
+                <button type="button" data-template="youtube">YouTube 16:9</button>
+                <button type="button" data-template="shorts">Shorts 9:16</button>
+                <button type="button" data-template="square">Square 1:1</button>
+                <button type="button" data-template="audio">Audio only</button>
+              </div>
+              <p class="field-label">Recipes</p>
+              <div class="video-recipe-grid">
+                <button type="button" data-recipe="clean">Clean cut</button>
+                <button type="button" data-recipe="social">Social clip</button>
+                <button type="button" data-recipe="podcast">Podcast</button>
+              </div>
+            </div>
+          </aside>
+          <div class="video-resize xl:col-start-2 xl:row-start-1" data-video-resize="pool" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize library" title="Drag to resize the library"></div>
+          <div id="video-preview-card" class="card video-preview-card p-3 sm:p-4 xl:col-start-3 xl:row-start-1">
+            <div id="video-stage-wrap" class="video-stage-wrap">
+              <div id="video-stage" class="video-stage">
+                <video id="video-preview" playsinline preload="auto" aria-label="Preview"></video>
+                <img id="video-still" class="hidden" alt="" />
+                <div id="video-graphics-layer" class="video-graphics-layer" aria-hidden="true"></div>
+                <div id="video-text-layer" class="video-text-layer" aria-hidden="true"></div>
+                <div id="video-composition-grid" class="video-composition-grid hidden" aria-hidden="true"></div>
+                <div id="video-safe" class="video-safe hidden" aria-hidden="true"></div>
+                <div id="video-empty-stage" class="video-empty-stage">
+                  <span class="studio-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="13" height="14" rx="2.5" /><path d="m16 10 5-3v10l-5-3" /></svg></span>
+                  <p id="video-empty-title" class="mt-2 text-base font-semibold text-white">Start a project</p>
+                  <label for="video-media-input" class="btn-primary mt-2 cursor-pointer">Add media</label>
+                  <p id="video-empty-hint" class="mt-2 max-w-sm text-center text-[11px] text-slate-400">Drop video, audio, or images anywhere. Everything stays on this device.</p>
+                </div>
+              </div>
+            </div>
+            <div class="studio-transport">
+              <button id="video-skip-back" type="button" class="icon-btn skip-btn" title="Back 5 seconds" aria-label="Back 5 seconds">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6 5 12l6 6"/><path d="M19 6l-6 6 6 6"/></svg>
+                <span class="skip-seconds" aria-hidden="true">5</span>
+              </button>
+              <button id="video-play" type="button" class="play-btn" aria-label="Play">
+                <svg data-icon="play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z" /></svg>
+                <svg data-icon="pause" class="hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+              </button>
+              <button id="video-skip-forward" type="button" class="icon-btn skip-btn" title="Forward 5 seconds" aria-label="Forward 5 seconds">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 6l6 6-6 6"/><path d="M5 6l6 6-6 6"/></svg>
+                <span class="skip-seconds" aria-hidden="true">5</span>
+              </button>
+              <span id="video-time" class="font-mono text-xs tabular-nums text-slate-300">0:00.00 / 0:00.00</span>
+              <button id="video-loop" type="button" class="icon-btn" title="Loop playback" aria-label="Loop playback" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <span class="video-transport-divider" aria-hidden="true"></span>
+              <button type="button" class="edit-menu-toggle" popovertarget="video-view-options">Viewer <span aria-hidden="true">⌄</span></button>
+              <div id="video-view-options" class="edit-menu" popover>
+              <label>Aspect ratio<select id="video-aspect" class="video-aspect-select" aria-label="Preview aspect ratio" title="Preview aspect ratio">
+                <option value="source">Auto</option>
+                <option value="vertical">9:16</option>
+                <option value="square">1:1</option>
+              </select></label>
+              <label>Preview quality<select id="video-quality" class="video-aspect-select" aria-label="Preview quality" title="Preview quality">
+                <option value="auto">Auto</option>
+                <option value="full">Full</option>
+                <option value="proxy">Proxy</option>
+              </select></label>
+              <label>Zoom<select id="video-preview-zoom" class="video-aspect-select" aria-label="Preview zoom" title="Preview zoom">
+                <option value="fit">Fit</option>
+                <option value="0.5">50%</option>
+                <option value="0.75">75%</option>
+                <option value="1">100%</option>
+                <option value="1.5">150%</option>
+              </select></label>
+              <button id="video-grid-toggle" type="button" class="icon-btn" title="Composition grid" aria-label="Toggle composition grid" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16M3 9.33h18M3 14.67h18"/></svg>
+              Composition grid</button>
+              <button id="video-stage-snap" type="button" class="icon-btn active" title="Canvas snapping" aria-label="Toggle canvas snapping" aria-pressed="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
+              Canvas snapping</button>
+              <button id="video-safe-toggle" type="button" class="icon-btn" title="Title and action safe margins" aria-label="Toggle safe margins" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><rect x="7" y="8" width="10" height="8" rx="1" stroke-dasharray="2 2"/></svg>
+              Safe margins</button>
+              </div>
+              <button id="video-fullscreen" type="button" class="icon-btn" title="Full screen preview" aria-label="Full screen preview">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+              </button>
+              <button id="video-maximize" type="button" class="icon-btn" title="Maximize preview" aria-label="Maximize preview" aria-pressed="false" aria-keyshortcuts="Escape">
+                <svg data-maximize-icon viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16"/></svg>
+                <svg data-restore-icon class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+              </button>
+              <span class="video-transport-divider video-transport-divider-edit" aria-hidden="true"></span>
+              <div class="flex items-center gap-1">
+                <button id="video-undo" type="button" class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button>
+                <button id="video-redo" type="button" class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+                <button id="video-split" type="button" class="btn-secondary split-btn" title="Split at the playhead (S)" aria-label="Split at the playhead">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="m7 7-4 5 4 5M17 7l4 5-4 5"/></svg>
+                  <span class="split-key" aria-hidden="true">S</span>
+                </button>
+              </div>
+              <div class="ml-auto flex flex-wrap items-center gap-2">
+                <button id="video-record" type="button" class="btn-ghost video-voiceover" title="Record a voiceover at the playhead">
+                  <svg class="video-voiceover-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="2.5" width="6" height="11" rx="3" />
+                    <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7" />
+                  </svg>
+                  <span data-record-label>Voiceover</span>
+                </button>
+              </div>
+            </div>
+            <div id="video-record-panel" class="video-record hidden" aria-live="polite">
+              <span class="inline-flex items-center gap-2 text-xs font-medium text-rose-200"><span class="video-record-dot" aria-hidden="true"></span>Recording voiceover</span>
+              <span id="video-record-time" class="font-mono text-xs tabular-nums text-slate-200">0:00</span>
+              <div class="progress-track min-w-24 flex-1"><div id="video-record-level" class="progress-bar" style="width:2%"></div></div>
+              <button id="video-record-stop" type="button" class="btn-secondary">Stop</button>
+              <button id="video-record-cancel" type="button" class="btn-ghost">Cancel</button>
+            </div>
+          </div>
+          <div class="video-resize xl:col-start-4 xl:row-start-1" data-video-resize="inspector" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize clip properties" title="Drag to resize clip properties"></div>
+          <div id="video-timeline-resize" class="video-resize video-resize-h" data-video-resize="timeline" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize timeline" title="Drag to resize the timeline height"></div>
+          <section id="video-timeline-box" class="min-w-0 xl:col-span-5 xl:row-start-2" aria-label="Timeline">
+            <div class="video-timeline-bar">
+              <div class="video-timeline-bar-start">
+                <p class="video-timeline-title">Timeline</p>
+                <div id="video-timeline-tools" class="video-timeline-tools" role="toolbar" aria-label="Timeline tools"></div>
+                <button type="button" class="edit-menu-toggle" popovertarget="video-edit-options">Edit <span aria-hidden="true">⌄</span></button>
+                <div id="video-edit-options" class="edit-menu" popover>
+                  <div id="video-edit-commands"></div>
+                  <div id="video-clip-tools"></div>
+                </div>
+              </div>
+              <p id="video-status" class="video-timeline-status" role="status"></p>
+              <div class="video-timeline-bar-end">
+                <div class="video-range-tools" role="group" aria-label="Export range">
+                  <button id="video-mark-in" type="button" class="btn-ghost" title="Mark export start (I)">In</button>
+                  <button id="video-mark-out" type="button" class="btn-ghost" title="Mark export end (O)">Out</button>
+                  <button id="video-mark-clear" type="button" class="icon-btn" title="Clear export range" aria-label="Clear export range">×</button>
+                </div>
+                <button id="video-animation-toggle" type="button" class="btn-ghost" aria-controls="video-animation-panel" aria-expanded="false">◇ Keyframes</button>
+                <div class="video-add-track-wrap">
+                  <button id="video-add-track" type="button" class="btn-ghost" aria-expanded="false" aria-controls="video-add-track-menu" title="Add a track">＋ Track</button>
+                  <div id="video-add-track-menu" class="video-add-track-menu hidden" role="menu" aria-label="Add track">
+                    <button type="button" data-add-track="video" role="menuitem"><strong>Video track</strong><small>Picture and its own sound</small></button>
+                    <button type="button" data-add-track="audio" role="menuitem"><strong>Audio track</strong><small>Music, voice, or effects</small></button>
+                  </div>
+                </div>
+                <button id="video-fit" type="button" class="btn-ghost" title="Fit the whole timeline">Fit</button>
+                <div class="video-zoom-tools">
+                  <button id="video-zoom-out" type="button" class="icon-btn" aria-label="Zoom out">−</button>
+                  <input id="video-zoom" type="range" min="0" max="100" value="0" class="video-zoom-slider" aria-label="Timeline zoom" />
+                  <button id="video-zoom-in" type="button" class="icon-btn" aria-label="Zoom in">+</button>
+                </div>
+                <div class="video-master-volume" role="group" aria-label="Preview volume">
+                  <button id="video-mute" type="button" class="icon-btn" title="Mute the preview" aria-label="Mute the preview" aria-pressed="false">
+                    <svg data-icon="volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+                    <svg data-icon="muted" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="M4 4l16 16"/></svg>
+                  </button>
+                  <input id="video-volume" type="range" min="0" max="100" value="100" class="video-volume-slider" aria-label="Preview volume" />
+                  <output id="video-volume-value" class="video-volume-value" for="video-volume">100%</output>
+                </div>
+              </div>
+            </div>
+            <div id="video-history-panel" class="video-history-panel hidden" role="dialog" aria-label="Action history">
+              <div class="video-history-head">
+                <span>Action history</span>
+                <button id="video-history-close" type="button" class="icon-btn" title="Close history" aria-label="Close history">×</button>
+              </div>
+              <div id="video-history-list" class="video-history-list"></div>
+            </div>
+            <div id="video-track-menu" class="video-track-menu hidden" role="menu" aria-label="Track options"></div>
+            <div id="video-timeline-menu" class="video-track-menu video-timeline-menu hidden" role="menu" aria-label="Timeline options"></div>
+            <div class="vt-shell">
+              <div class="vt-editor">
+                <div id="video-track-headers" class="vt-headers" aria-label="Track controls">
+                  <div class="vt-headers-ruler"><span id="video-timecode" class="vt-timecode" title="Playhead timecode">00:00:00:00</span></div>
+                  <div id="video-track-header-list"></div>
+                </div>
+                <div id="video-scroll" class="vt-scroll">
+                  <div id="video-content" class="vt-content">
+                    <div id="video-ruler" class="vt-ruler" title="Click to move the playhead"></div>
+                    <div id="video-grid" class="vt-grid" aria-hidden="true"></div>
+                    <div id="video-range-region" class="vt-range-region hidden" aria-hidden="true"></div>
+                    <div id="video-range-in" class="vt-range-marker hidden" aria-hidden="true"></div>
+                    <div id="video-range-out" class="vt-range-marker hidden" aria-hidden="true"></div>
+                    <div id="video-lane-caption" class="vt-lane vt-lane-caption hidden"><span class="vt-lane-label">Captions</span></div>
+                    <div id="video-lane-video" class="vt-lane vt-lane-tracks" aria-label="Video tracks"></div>
+                    <div id="video-lane-audio" class="vt-lane vt-lane-tracks" aria-label="Audio tracks"></div>
+                    <div id="video-end" class="vt-video-end hidden"></div>
+                    <div id="video-playhead" class="vt-playhead"><span class="vt-playhead-head" aria-hidden="true"></span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <section id="video-animation-panel" class="video-animation-panel" aria-label="Clip animation" hidden></section>
+          </section>
+          <button type="button" id="video-inspector-open" aria-controls="video-inspector-panel" title="Open Inspector" aria-label="Open Inspector">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg>
+            <span>Inspector</span>
+          </button>
+          <aside id="video-inspector-panel" class="card video-inspector-panel p-3 xl:col-start-5 xl:row-start-1">
+            <div class="video-inspector-head">
+              <span class="eyebrow">Inspector</span>
+              <button id="video-panel-settings" class="edit-menu-toggle" type="button" aria-haspopup="dialog">Project settings</button>
+              <button id="video-inspector-close" type="button" class="icon-btn video-inspector-close" title="Close clip properties" aria-label="Close clip properties">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+              </button>
+            </div>
+            <div class="video-tabs" role="tablist" aria-label="Selected clip and overlay properties">
+              <button type="button" class="video-tab" data-video-side="video" role="tab" aria-selected="false">Video</button>
+              <button type="button" class="video-tab" data-video-side="audio" role="tab" aria-selected="false">Audio</button>
+              <button type="button" class="video-tab" data-video-side="effects" role="tab" aria-selected="false">Effects</button>
+              <button type="button" class="video-tab" data-video-side="file" role="tab" aria-selected="false">File</button>
+            </div>
+            <div data-video-panel="clip" class="video-panel mt-3"><div id="video-inspector"></div></div>
+            <div data-video-panel="export" class="video-panel mt-3 hidden space-y-3">
+              <label class="sfield"><span class="field-label">Container</span><select id="video-format" class="select"></select></label>
+              <label class="sfield"><span class="field-label">Size</span><select id="video-preset" class="select"></select></label>
+              <label class="sfield"><span class="field-label">Target file size (MB, optional)</span><input id="video-target-size" type="number" min="1" step="1" placeholder="Best quality" class="select font-mono" /></label>
+              <label class="flex items-start gap-2 text-[11px] leading-relaxed text-slate-300">
+                <input id="video-exact-cuts" type="checkbox" class="checkbox mt-0.5" />
+                <span>Exact cuts when trimming <span class="text-slate-500">· re-encodes instead of snapping to keyframes</span></span>
+              </label>
+              <label class="sfield"><span class="field-label">Loudness</span>
+                <select id="video-normalize" class="select">
+                  <option value="off">Off · keep the mix as recorded</option>
+                  <option value="podcast">Podcast · -16 LUFS</option>
+                  <option value="social">Social · -14 LUFS</option>
+                </select>
+              </label>
+              <p id="video-output-summary" class="text-[10px] text-slate-500"></p>
+              <p id="video-export-warning" class="text-[10px] leading-relaxed text-amber-300/90"></p>
+            </div>
+
+            <div data-video-panel="text" class="video-panel mt-3 hidden space-y-3">
+              <div id="video-title-summary" class="video-inspector-summary hidden"></div>
+              <div id="video-title-list" class="video-title-list hidden"></div>
+              <div id="video-embedded-cue-editor" class="video-caption-inspector hidden"></div>
+              <div id="video-title-editor" class="hidden space-y-2">
+                <label class="sfield"><span class="field-label">Title text</span><textarea id="video-title-text" class="select min-h-20" rows="3"></textarea></label>
+                <div class="grid grid-cols-3 gap-2">
+                  <label class="sfield"><span class="field-label">Start (s)</span><input id="video-title-start" type="number" min="0" step="0.1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Duration (s)</span><input id="video-title-duration" type="number" min="0.2" step="0.1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Track</span><select id="video-title-track" class="select"></select></label>
+                </div>
+                <p class="text-[10px] leading-relaxed text-slate-500">Titles live on normal video tracks like clips. Drag one sideways to retime it, up or down to change tracks, or in the preview to move it. Use the round handle to rotate.</p>
+              </div>
+              <div id="video-text-style-editor" class="video-text-style-editor hidden">
+                <span id="video-text-style-target" class="sr-only"></span>
+                <details class="video-caption-style-group" open>
+                  <summary>Typography</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-2 gap-2">
+                      <div class="sfield">
+                        <span class="field-label">Font</span>
+                        <button id="video-font-open" type="button" class="video-font-trigger" aria-haspopup="dialog" aria-controls="video-font-dialog" title="Choose a font">
+                          <span id="video-font-current" class="video-font-current">System UI</span>
+                          <span id="video-font-aa" class="video-font-aa" aria-hidden="true">Aa</span>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <select id="video-text-font" class="sr-only" tabindex="-1" aria-hidden="true"></select>
+                      </div>
+                      <label class="sfield"><span class="field-label">Size %</span><input id="video-text-size" type="number" min="1" max="30" step="0.1" class="select font-mono" /></label>
+                    </div>
+                    <div class="video-caption-type-options">
+                      <label class="sfield"><span class="field-label">Weight</span>
+                        <select id="video-text-weight" class="select">
+                          <option value="300">Light</option>
+                          <option value="400">Regular</option>
+                          <option value="500">Medium</option>
+                          <option value="600">Semibold</option>
+                          <option value="700">Bold</option>
+                          <option value="800">Heavy</option>
+                          <option value="900">Black</option>
+                        </select>
+                      </label>
+                      <label class="sfield"><span class="field-label">Align</span>
+                        <select id="video-text-align" class="select">
+                          <option value="left">Left</option>
+                          <option value="center">Center</option>
+                          <option value="right">Right</option>
+                        </select>
+                      </label>
+                      <label class="sfield"><span class="field-label">Color</span><input id="video-text-color" type="color" class="video-color-input" /></label>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+                      <label class="flex items-center gap-2"><input id="video-text-italic" type="checkbox" class="checkbox" />Italic</label>
+                      <label class="flex items-center gap-2"><input id="video-text-uppercase" type="checkbox" class="checkbox" />Uppercase</label>
+                    </div>
+                  </div>
+                </details>
+                <details class="video-caption-style-group">
+                  <summary>Layout</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-4 gap-2">
+                      <label class="sfield"><span class="field-label">X %</span><input id="video-text-x" type="number" min="-50" max="150" step="0.5" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Y %</span><input id="video-text-y" type="number" min="-20" max="120" step="0.5" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Max W %</span><input id="video-text-max-width" type="number" min="5" max="100" step="0.5" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Rotate°</span><input id="video-text-rotation" type="number" min="-180" max="180" step="1" class="select font-mono" /></label>
+                    </div>
+                    <label class="flex items-center gap-2"><span class="field-label">Line height</span><input id="video-text-line-height" type="number" min="0.8" max="3" step="0.05" class="select w-16 font-mono" /></label>
+                  </div>
+                </details>
+                <details class="video-caption-style-group">
+                  <summary>Outline</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="sfield"><span class="field-label">Width (720p px)</span><input id="video-text-outline-width" type="number" min="0" max="30" step="0.5" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Color</span><input id="video-text-outline-color" type="color" class="video-color-input" /></label>
+                    </div>
+                  </div>
+                </details>
+                <details class="video-caption-style-group">
+                  <summary>Shadow</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-4 gap-2">
+                      <label class="sfield"><span class="field-label">Blur</span><input id="video-text-shadow-blur" type="number" min="0" max="80" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">X</span><input id="video-text-shadow-x" type="number" min="-80" max="80" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Y</span><input id="video-text-shadow-y" type="number" min="-80" max="80" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Color</span><input id="video-text-shadow-color" type="color" class="video-color-input" /></label>
+                    </div>
+                  </div>
+                </details>
+                <details class="video-caption-style-group">
+                  <summary>Background box</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-4 gap-2">
+                      <label class="sfield"><span class="field-label">Color</span><input id="video-text-background" type="color" class="video-color-input" /></label>
+                      <label class="sfield"><span class="field-label">Opacity %</span><input id="video-text-background-opacity" type="number" min="0" max="100" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Padding</span><input id="video-text-padding" type="number" min="0" max="80" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Radius</span><input id="video-text-radius" type="number" min="0" max="100" step="1" class="select font-mono" /></label>
+                    </div>
+                  </div>
+                </details>
+                <details id="video-title-details" class="video-caption-style-group hidden">
+                  <summary>Title details</summary>
+                  <div class="video-caption-style-fields">
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="sfield"><span class="field-label">Accent</span>
+                        <select id="video-title-accent" class="select" aria-label="Accent">
+                          <option value="">None</option>
+                          <option value="side">Side bar</option>
+                          <option value="rule">Underline</option>
+                          <option value="frame">Frame</option>
+                        </select>
+                      </label>
+                      <label class="sfield"><span class="field-label">Accent color</span><input id="video-title-accent-color" type="color" class="video-color-input" /></label>
+                      <label class="sfield col-span-2"><span class="field-label">Supporting text</span>
+                        <select id="video-title-detail-line" class="select" aria-label="Supporting text">
+                          <option value="">None</option>
+                          <option value="first">First line</option>
+                          <option value="last">Last line</option>
+                        </select>
+                      </label>
+                      <label class="sfield"><span class="field-label">Relative size %</span><input id="video-title-detail-scale" type="number" min="20" max="150" step="1" class="select font-mono" /></label>
+                      <label class="sfield"><span class="field-label">Supporting color</span><input id="video-title-detail-color" type="color" class="video-color-input" /></label>
+                    </div>
+                    <p class="video-subtitle-note">Use a line break in the title text to separate the supporting line.</p>
+                  </div>
+                </details>
+                <p id="video-text-soft-note" class="video-subtitle-note">Soft subtitle exports use plain text.</p>
+                <button id="video-text-style-reset" type="button" class="btn-ghost">Reset text style</button>
+              </div>
+            </div>
+            <div data-video-panel="graphics" class="video-panel mt-3 hidden space-y-3">
+              <div id="video-graphic-summary" class="video-inspector-summary hidden"></div>
+              <div id="video-graphic-list" class="video-graphic-list hidden"></div>
+              <div id="video-graphic-editor" class="hidden space-y-2">
+                <div id="video-graphic-special-note" class="hidden rounded-lg border border-white/10 bg-white/[0.03] p-2 text-[10px] leading-relaxed text-slate-400"></div>
+                <div id="video-graphic-paint-fields" class="space-y-2">
+                  <div class="grid grid-cols-2 gap-2">
+                    <label class="sfield"><span class="field-label">Fill</span><input id="video-graphic-fill" type="color" class="video-color-input" value="#6366f1" /></label>
+                    <label class="sfield"><span class="field-label">Fill 2</span><input id="video-graphic-fill2" type="color" class="video-color-input" value="#22d3ee" /></label>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <label class="sfield"><span class="field-label">Fill style</span>
+                      <select id="video-graphic-fill-type" class="select">
+                        <option value="solid">Solid</option>
+                        <option value="linear">Linear gradient</option>
+                        <option value="radial">Radial gradient</option>
+                      </select>
+                    </label>
+                    <label class="sfield"><span class="field-label">Angle</span><input id="video-graphic-gradient-angle" type="number" min="0" max="360" step="1" class="select font-mono" /></label>
+                    <label class="sfield"><span class="field-label">Pattern</span>
+                      <select id="video-graphic-pattern" class="select">
+                        <option value="none">None</option>
+                        <option value="stripes">Stripes</option>
+                        <option value="diagonal">Diagonal</option>
+                        <option value="dots">Dots</option>
+                        <option value="grid">Grid</option>
+                        <option value="checker">Checker</option>
+                        <option value="crosshatch">Crosshatch</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="video-graphic-pattern-fields" class="grid grid-cols-2 gap-2 hidden">
+                    <label class="sfield"><span class="field-label">Pattern color</span><input id="video-graphic-pattern-color" type="color" class="video-color-input" value="#ffffff" /></label>
+                    <label class="sfield"><span class="field-label">Pattern size</span><input id="video-graphic-pattern-scale" type="number" min="4" max="80" step="1" class="select font-mono" /></label>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <label class="sfield"><span class="field-label">Stroke</span><input id="video-graphic-stroke" type="color" class="video-color-input" value="#ffffff" /></label>
+                    <label class="sfield"><span class="field-label">Stroke px</span><input id="video-graphic-stroke-width" type="number" min="0" max="40" step="1" class="select font-mono" /></label>
+                    <label class="sfield"><span class="field-label">Corner radius</span><input id="video-graphic-radius" type="number" min="0" max="200" step="1" class="select font-mono" /></label>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="sfield"><span class="field-label">Opacity</span><input id="video-graphic-opacity" type="number" min="0" max="100" step="1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Rotate°</span><input id="video-graphic-rotation" type="number" min="-180" max="180" step="1" class="select font-mono" /></label>
+                </div>
+                <div class="grid grid-cols-4 gap-2">
+                  <label class="sfield"><span class="field-label">X %</span><input id="video-graphic-x" type="number" min="-50" max="150" step="1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Y %</span><input id="video-graphic-y" type="number" min="-50" max="150" step="1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">W %</span><input id="video-graphic-width" type="number" min="1" max="100" step="1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">H %</span><input id="video-graphic-height" type="number" min="1" max="100" step="1" class="select font-mono" /></label>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  <label class="sfield"><span class="field-label">Start (s)</span><input id="video-graphic-start" type="number" min="0" step="0.1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Duration (s)</span><input id="video-graphic-duration" type="number" min="0.2" step="0.1" class="select font-mono" /></label>
+                  <label class="sfield"><span class="field-label">Track</span><select id="video-graphic-track" class="select"></select></label>
+                </div>
+                <p class="text-[10px] leading-relaxed text-slate-500">Shapes, patterns, gradients, SVG imports, and emojis live on normal video tracks like clips. Drag one sideways to retime it, up or down to change tracks, or in the preview to move and resize it. Press Del to remove the selected graphic.</p>
+              </div>
+            </div>
+            <div data-video-panel="multicam" class="video-panel mt-3 hidden space-y-3">
+              <div class="video-ai-head"><span>Multi-camera</span><span class="video-ai-badge">Angles</span></div>
+              <p class="text-[10px] leading-relaxed text-slate-500">Stack synchronized clips on different video tracks, then cut between their angles at the playhead.</p>
+              <div id="video-multicam-angles" class="video-multicam-angles"></div>
+              <p class="field-label">Camera cuts</p>
+              <div id="video-multicam-cuts" class="video-multicam-cuts"></div>
+              <button id="video-multicam-clear" type="button" class="btn-ghost">Clear camera cuts</button>
+            </div>
+          </aside>
+        </section>
+
+        <div id="video-command-overlay" class="video-command-overlay hidden" role="dialog" aria-modal="true" aria-label="Command palette" aria-hidden="true">
+          <div class="video-command-box">
+            <div class="video-command-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+              <input id="video-command-input" type="text" placeholder="Search tools, clips, and actions…" autocomplete="off" spellcheck="false" aria-label="Search commands" />
+              <kbd>Esc</kbd>
+              <button id="video-command-close" type="button" class="video-command-close" title="Close search" aria-label="Close search">×</button>
+            </div>
+            <div id="video-command-list" class="video-command-list" role="listbox" aria-label="Commands"></div>
+            <div class="video-command-foot"><span>↑ ↓ navigate</span><span>Enter run</span><span>Ctrl K toggle</span></div>
+          </div>
+        </div>
+
+        <div id="video-ai-settings-modal" class="video-ai-settings-modal hidden" role="dialog" aria-modal="true" aria-labelledby="video-ai-settings-title">
+          <div class="video-ai-settings-dialog">
+            <header class="video-ai-settings-head">
+              <div>
+                <h2 id="video-ai-settings-title">Settings</h2>
+                <p>Configure the AI editor and its session API key.</p>
+              </div>
+              <button id="video-ai-settings-close" type="button" class="icon-btn" aria-label="Close AI settings">×</button>
+            </header>
+            <div class="video-ai-settings-tabs" role="tablist" aria-label="AI settings">
+              <button type="button" class="video-ai-settings-tab active" data-ai-settings-tab="connection" role="tab" aria-selected="true">AI Editor</button>
+              <button type="button" class="video-ai-settings-tab" data-ai-settings-tab="keys" role="tab" aria-selected="false">API Keys</button>
+            </div>
+            <div data-ai-settings-panel="connection" class="video-ai-settings-panel">
+              <p class="video-ai-settings-section-title">Model connection</p>
+              <p class="video-ai-settings-note">Choose the provider and model that edits your timeline.</p>
+              <div class="video-ai-settings-grid">
+                <label class="sfield"><span class="field-label">Provider</span>
+                  <select id="video-ai-provider" class="select">
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="opencode">OpenCode</option>
+                    <option value="custom">Custom (OpenAI-compatible)</option>
+                  </select>
+                </label>
+                <label class="sfield"><span class="field-label">Model ID</span>
+                  <input id="video-ai-model" type="text" class="select font-mono" placeholder="gpt-4o" autocomplete="off" spellcheck="false" />
+                </label>
+              </div>
+              <label class="sfield"><span class="field-label">Base URL</span>
+                <input id="video-ai-base" type="url" class="select font-mono" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
+              </label>
+              <p id="video-ai-cors-note" class="video-ai-settings-note hidden">OpenCode Console may block direct browser requests. If connecting fails, point the base URL at a CORS-enabled proxy or use the custom provider.</p>
+              <label class="sfield"><span class="field-label">API format</span>
+                <select id="video-ai-style" class="select">
+                  <option value="auto">Auto-detect from provider/model</option>
+                  <option value="openai">OpenAI Chat Completions</option>
+                  <option value="anthropic">Anthropic Messages</option>
+                </select>
+              </label>
+              <div class="video-ai-settings-toggle">
+                <div><strong>Preview edits only</strong><small>Show the planned tool calls before changing the timeline.</small></div>
+                <input id="video-ai-preview" type="checkbox" class="checkbox" checked />
+              </div>
+              <div class="video-ai-settings-toggle">
+                <div><strong>Auto-approve edits</strong><small>Run tool calls without asking for confirmation.</small></div>
+                <input id="video-ai-auto" type="checkbox" class="checkbox" disabled />
+              </div>
+            </div>
+            <div data-ai-settings-panel="keys" class="video-ai-settings-panel hidden">
+              <p class="video-ai-settings-section-title">Session API key</p>
+              <p class="video-ai-settings-note">The key stays in this tab and clears on reload. It is sent directly to your provider.</p>
+              <label class="sfield"><span class="field-label">API key for <span id="video-ai-key-provider">OpenAI</span></span>
+                <input id="video-ai-key" type="password" class="select font-mono" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+              </label>
+              <p id="video-ai-key-note" class="video-ai-settings-note"></p>
+              <p class="video-ai-settings-note">Only your messages and timeline metadata go to the provider. Video and audio files stay on this device.</p>
+              <button id="video-ai-key-clear" type="button" class="btn-ghost">Clear session keys</button>
+            </div>
+            <footer class="video-ai-settings-foot">
+              <span id="video-ai-settings-status" class="video-ai-settings-status"></span>
+              <button id="video-ai-settings-done" type="button" class="btn-primary">Done</button>
+            </footer>
+          </div>
+        </div>
+
+        <div id="video-project-settings-modal" class="video-ps-modal hidden" role="dialog" aria-modal="true" aria-labelledby="video-ps-title" aria-hidden="true">
+          <div class="video-ps-dialog">
+            <header class="video-ps-head">
+              <div>
+                <p class="video-ps-eyebrow">Project</p>
+                <h2 id="video-ps-title">Project Settings</h2>
+              </div>
+              <button id="video-ps-close" type="button" class="icon-btn" aria-label="Close project settings">×</button>
+            </header>
+            <div class="video-ps-body">
+              <nav class="video-ps-nav" role="tablist" aria-orientation="vertical" aria-label="Project settings sections">
+                <button type="button" class="video-ps-nav-item active" data-project-settings-tab="master" role="tab" aria-selected="true">Master Settings</button>
+                <button type="button" class="video-ps-nav-item" data-project-settings-tab="audio" role="tab" aria-selected="false">Audio</button>
+                <button type="button" class="video-ps-nav-item" data-project-settings-tab="captions" role="tab" aria-selected="false">Subtitles and Transcript</button>
+                <button type="button" class="video-ps-nav-item" data-project-settings-tab="playback" role="tab" aria-selected="false">Playback</button>
+              </nav>
+              <div class="video-ps-content">
+                <section class="video-ps-panel" data-project-settings-panel="master" role="tabpanel">
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Timeline Format</p>
+                    <div class="video-ps-rows">
+                      <label class="video-ps-row">
+                        <span>Project name</span>
+                        <input id="video-ps-name" type="text" class="select" maxlength="90" autocomplete="off" spellcheck="false" />
+                      </label>
+                      <label class="video-ps-row">
+                        <span>Timeline resolution</span>
+                        <select id="video-ps-resolution" class="select"></select>
+                      </label>
+                      <div id="video-ps-custom-row" class="video-ps-row video-ps-custom-row hidden">
+                        <span>Custom size</span>
+                        <span class="video-ps-custom-size">
+                          <input id="video-ps-custom-width" type="number" min="2" max="7680" step="2" class="select font-mono" aria-label="Custom width" />
+                          <span aria-hidden="true">×</span>
+                          <input id="video-ps-custom-height" type="number" min="2" max="7680" step="2" class="select font-mono" aria-label="Custom height" />
+                        </span>
+                      </div>
+                      <div class="video-ps-row">
+                        <span>Canvas</span>
+                        <output id="video-ps-canvas" class="video-ps-value"></output>
+                      </div>
+                      <label class="video-ps-row">
+                        <span>Timeline frame rate</span>
+                        <select id="video-ps-fps" class="select"></select>
+                      </label>
+                      <div id="video-ps-custom-fps-row" class="video-ps-row video-ps-custom-row hidden">
+                        <span>Custom frame rate</span>
+                        <span class="video-ps-custom-size">
+                          <input id="video-ps-custom-fps" type="number" min="1" max="240" step="0.001" class="select font-mono" aria-label="Custom frame rate" />
+                          <span aria-hidden="true">fps</span>
+                        </span>
+                      </div>
+                      <div class="video-ps-row">
+                        <span>Color management</span>
+                        <output class="video-ps-value">Rec.709 · sRGB · 8-bit web preview</output>
+                      </div>
+                    </div>
+                    <p class="video-ps-note">Resolution changes the preview canvas and every export preset. Frame rate drives timecode, ruler ticks, saved project metadata, and generated export clips. Source media is never rewritten on disk.</p>
+                  </div>
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Project Details</p>
+                    <div class="video-ps-rows">
+                      <div class="video-ps-row">
+                        <span>Duration</span>
+                        <output id="video-ps-duration" class="video-ps-value"></output>
+                      </div>
+                      <div class="video-ps-row">
+                        <span>Timeline contents</span>
+                        <output id="video-ps-summary" class="video-ps-value"></output>
+                      </div>
+                      <div class="video-ps-row">
+                        <span>Timeline start</span>
+                        <output class="video-ps-value">00:00:00:00</output>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="video-ps-panel hidden" data-project-settings-panel="audio" role="tabpanel">
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Mix and Loudness</p>
+                    <div class="video-ps-rows">
+                      <label class="video-ps-row">
+                        <span>Loudness normalization</span>
+                        <select id="video-ps-normalize" class="select">
+                          <option value="off">Off · keep the mix as recorded</option>
+                          <option value="podcast">Podcast · -16 LUFS</option>
+                          <option value="social">Social · -14 LUFS</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row video-ps-row-check">
+                        <span>Keep the video's own sound</span>
+                        <input id="video-ps-keep-original" type="checkbox" class="checkbox" />
+                      </label>
+                      <label class="video-ps-row video-ps-row-volume">
+                        <span>Video sound level</span>
+                        <span class="video-ps-range-wrap">
+                          <input id="video-ps-original-volume" type="range" min="0" max="200" step="5" value="100" class="studio-range" />
+                          <output id="video-ps-original-volume-value" class="video-ps-value">100%</output>
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Ducking</p>
+                    <div class="video-ps-rows">
+                      <label class="video-ps-row video-ps-row-check">
+                        <span>Lower added audio under speech</span>
+                        <input id="video-ps-duck" type="checkbox" class="checkbox" />
+                      </label>
+                      <label class="video-ps-row video-ps-row-check">
+                        <span>Duck only while captions speak</span>
+                        <input id="video-ps-duck-captions" type="checkbox" class="checkbox" />
+                      </label>
+                    </div>
+                    <p class="video-ps-note">Ducking compares the added music or ambience against the video's own dialogue and caption timing.</p>
+                  </div>
+                </section>
+
+                <section class="video-ps-panel hidden" data-project-settings-panel="captions" role="tabpanel">
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Subtitles and Transcript</p>
+                    <div class="video-ps-rows">
+                      <label class="video-ps-row">
+                        <span>Caption source</span>
+                        <select id="video-ps-caption-source" class="select">
+                          <option value="none">None</option>
+                          <option value="transcript">From Audio to text</option>
+                          <option value="file">From .srt / .vtt file…</option>
+                          <option value="embedded">From embedded video tracks</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row">
+                        <span>Caption style</span>
+                        <select id="video-ps-caption-mode" class="select">
+                          <option value="soft">Subtitle track (can be turned off)</option>
+                          <option value="burn">Burned into the picture</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row">
+                        <span>Position</span>
+                        <select id="video-ps-caption-position" class="select">
+                          <option value="bottom">Lower third</option>
+                          <option value="top">Upper third</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row">
+                        <span>Text size</span>
+                        <select id="video-ps-caption-size" class="select">
+                          <option value="small">Small</option>
+                          <option value="medium">Medium</option>
+                          <option value="large">Large</option>
+                        </select>
+                      </label>
+                    </div>
+                    <p class="video-ps-note">Caption timing comes from Audio to text or a loaded SRT/VTT file. Burned captions are rendered into the exported picture.</p>
+                  </div>
+                </section>
+
+                <section class="video-ps-panel hidden" data-project-settings-panel="playback" role="tabpanel">
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Preview</p>
+                    <div class="video-ps-rows">
+                      <label class="video-ps-row">
+                        <span>Preview quality</span>
+                        <select id="video-ps-quality" class="select">
+                          <option value="auto">Auto</option>
+                          <option value="full">Full source</option>
+                          <option value="proxy">Preview proxy</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row">
+                        <span>Preview zoom</span>
+                        <select id="video-ps-zoom" class="select">
+                          <option value="fit">Fit</option>
+                          <option value="0.5">50%</option>
+                          <option value="0.75">75%</option>
+                          <option value="1">100%</option>
+                          <option value="1.5">150%</option>
+                        </select>
+                      </label>
+                      <label class="video-ps-row video-ps-row-check">
+                        <span>GPU preview (beta)</span>
+                        <input id="video-ps-gpu-preview" type="checkbox" class="checkbox" />
+                      </label>
+                    </div>
+                    <p class="video-ps-note">GPU preview composites colour, blur, chroma key, masks, LUTs, and transitions on the graphics card. WebGPU is preferred when available, with WebGL and the standard preview as automatic fallbacks.</p>
+                  </div>
+                  <div class="video-ps-section">
+                    <p class="video-ps-section-title">Optimized Media and Render Cache</p>
+                    <p class="video-ps-note">Preview proxies are built per clip from the media pool. Export always reads the original files. Proxies and project settings are saved with the project in IndexedDB on this device.</p>
+                  </div>
+                </section>
+              </div>
+            </div>
+            <footer class="video-ps-foot">
+              <span id="video-ps-status" class="video-ps-status">Changes apply when you save.</span>
+              <button id="video-ps-cancel" type="button" class="btn-ghost">Cancel</button>
+              <button id="video-ps-save" type="button" class="btn-primary" disabled>Save</button>
+            </footer>
+          </div>
+        </div>
+
+        <div id="video-export-modal" class="video-export-modal hidden" role="dialog" aria-modal="true" aria-labelledby="video-export-modal-title">
+          <div class="video-export-dialog">
+            <header class="video-export-head">
+              <div>
+                <h2 id="video-export-modal-title">Export video</h2>
+                <p>Choose a ready-made preset or fine-tune every setting.</p>
+              </div>
+              <button id="video-export-close" type="button" class="icon-btn" aria-label="Close export settings">×</button>
+            </header>
+
+            <section class="video-export-section" aria-label="Export section">
+              <p class="field-label">Export section</p>
+              <div class="video-export-range-options">
+                <label><input id="video-export-range-all" type="radio" name="video-export-range" value="all" checked /> Entire timeline</label>
+                <label><input id="video-export-range-marked" type="radio" name="video-export-range" value="marked" disabled /> Marked In/Out <span id="video-export-range-hint" class="text-slate-500">Set I and O on the timeline</span></label>
+              </div>
+            </section>
+
+            <section class="video-export-section" aria-label="Export mode">
+              <p class="field-label">Export mode</p>
+              <div class="video-export-range-options">
+                <label><input id="video-export-mode-video" type="radio" name="video-export-mode" value="video" checked /> Video</label>
+                <label><input id="video-export-mode-audio" type="radio" name="video-export-mode" value="audio" /> Audio only</label>
+              </div>
+              <label id="video-export-audio-format-field" class="sfield hidden"><span class="field-label">Audio format</span><select id="video-export-audio-format" class="select"></select></label>
+            </section>
+
+            <section id="video-export-platform-section" class="video-export-section" aria-label="Platform presets">
+              <p class="field-label">Platform presets</p>
+              <div class="video-export-platform-grid">
+                <button type="button" class="video-export-platform" data-export-platform="source"><strong>Project settings</strong><span>Keep the canvas and frame rate</span><small id="video-export-source-meta"></small></button>
+                <button type="button" class="video-export-platform" data-export-platform="youtube"><strong>YouTube 1080p HD</strong><span>Standard HD for YouTube</span><small>1920×1080 · 16:9</small></button>
+                <button type="button" class="video-export-platform" data-export-platform="tiktok"><strong>TikTok / Reels</strong><span>Vertical short-form</span><small>1080×1920 · 9:16</small></button>
+                <button type="button" class="video-export-platform" data-export-platform="square"><strong>Instagram square</strong><span>Feed post</span><small>1080×1080 · 1:1</small></button>
+                <button type="button" class="video-export-platform" data-export-platform="twitter"><strong>Twitter / X</strong><span>Landscape feed</span><small>1920×1080 · 16:9</small></button>
+              </div>
+            </section>
+
+            <section id="video-export-video-settings" class="video-export-grid" aria-label="Custom export settings">
+              <label class="sfield"><span class="field-label">Container</span><select id="video-export-container" class="select"></select></label>
+              <label class="sfield"><span class="field-label">Resolution</span><select id="video-export-resolution" class="select"></select></label>
+              <div class="video-export-quality-field">
+                <div class="flex items-baseline justify-between gap-2"><span class="field-label">Quality</span><output id="video-export-quality-value" class="font-mono text-[11px] text-slate-300">85%</output></div>
+                <input id="video-export-quality" type="range" min="30" max="100" step="1" value="85" class="studio-range" />
+              </div>
+              <label class="sfield"><span class="field-label">Target size (MB, optional)</span><input id="video-export-target" type="number" min="1" step="1" placeholder="Best quality" class="select font-mono" /></label>
+              <label class="sfield"><span class="field-label">Loudness</span>
+                <select id="video-export-loudness" class="select">
+                  <option value="off">Off · keep the mix as recorded</option>
+                  <option value="podcast">Podcast · -16 LUFS</option>
+                  <option value="social">Social · -14 LUFS</option>
+                </select>
+              </label>
+              <label class="flex items-start gap-2 text-[11px] leading-relaxed text-slate-300">
+                <input id="video-export-exact" type="checkbox" class="checkbox mt-0.5" />
+                <span>Exact cuts <span class="text-slate-500">· re-encodes instead of snapping to keyframes</span></span>
+              </label>
+            </section>
+
+            <p id="video-export-summary" class="video-export-summary"></p>
+            <div class="video-export-destination">
+              <span class="video-export-destination-icon">↓</span>
+              <span><strong>Download to this device</strong><small>Streams to disk when the browser supports it. Export uses the original media at the selected quality.</small></span>
+            </div>
+
+            <footer class="video-export-foot">
+              <button id="video-export-cancel" type="button" class="btn-ghost">Cancel</button>
+              <button id="video-export" type="button" class="btn-primary">Export video</button>
+            </footer>
+          </div>
+        </div>
+
+        <dialog id="video-font-dialog" class="video-font-dialog" aria-labelledby="video-font-dialog-title">
+          <header class="video-font-dialog-head">
+            <div class="min-w-0">
+              <p class="eyebrow">Typography</p>
+              <h2 id="video-font-dialog-title" class="video-font-dialog-title">Choose a font</h2>
+              <p id="video-font-count" class="video-font-count">Built-in families</p>
+            </div>
+            <button id="video-font-close" type="button" class="icon-btn" title="Close font picker" aria-label="Close font picker">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </header>
+          <div class="video-font-toolbar">
+            <input id="video-font-search" type="search" class="video-font-search" placeholder="Search fonts…" autocomplete="off" aria-label="Search fonts" autofocus />
+            <button id="video-font-load" type="button" class="btn-ghost video-font-load">Load installed fonts</button>
+          </div>
+          <div id="video-font-categories" class="video-font-categories" role="tablist" aria-label="Font categories"></div>
+          <div id="video-font-list" class="video-font-list" role="listbox" aria-label="Fonts"></div>
+          <footer class="video-font-dialog-foot">
+            <p id="video-font-status" class="video-font-status">Fonts render locally. Nothing is uploaded.</p>
+            <p class="video-font-hint">Previews use your title text. Families not installed on this device fall back automatically.</p>
+          </footer>
+        </dialog>
+      </div>

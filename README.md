@@ -55,13 +55,13 @@ bun run typecheck
 
 ## Repository layout
 
-- `src/`: app shell, tool modules, workers, and local inference code
-- `tests/`: Bun unit tests and Playwright browser checks
+- `src/`: app entry (`main.ts`), feature folders (`app`, `asr`, `tts`, `audio`, `video`, `vision`, `ocr`, `documents`, `quick-tools`), HTML view partials (`views/`), and split styles (`styles/`)
+- `tests/`: Bun unit tests; `tests/browser/`: Playwright browser checks
 - `bench/`: reproducible load, media, video, and model benchmarks
 - `bench/results/`: saved benchmark results, golden images, and reports
-- `docs/`: feature guide (split by area under `docs/features/`) and dated design notes
+- `docs/`: feature guide (`docs/features/`), current benchmark notes, and dated research notes (`docs/notes/`)
 - `public/`: static assets, sample media, model files, and social images
-- `scripts/`: build and SEO helpers
+- `scripts/`: build, SEO, and HTML view expansion helpers
 - `seo/`: generated page sources
 - `.github/workflows/`: GitHub Pages deployment
 - `AGENTS.md`: contributor rules
@@ -71,6 +71,7 @@ bun run typecheck
 **Current reference**
 
 - [Detailed feature guide](docs/FEATURES.md)
+- [Browser check guide](tests/browser/README.md)
 - [Media engine plan](docs/notes/media-engine-plan.md)
 - [Stem Splitter benchmarks](docs/stem-splitter.md)
 - [Compact OCR candidates](docs/compact-ocr.md)

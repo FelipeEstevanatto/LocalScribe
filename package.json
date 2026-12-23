@@ -20,7 +20,9 @@
     "bench:load": "bun bench/load.mjs",
     "typecheck": "tsc --noEmit",
     "smoke": "bun scripts/smoke.mjs",
-    "smoke:media": "bun tests/browser/browser-media.mjs"
+    "smoke:media": "bun tests/browser/browser-media.mjs",
+    "check:browser": "bun tests/browser/browser-directory.mjs && bun tests/browser/browser-quick-tools.mjs && bun tests/browser/browser-converter.mjs && bun tests/browser/browser-history.mjs && bun tests/browser/browser-jobs.mjs && bun tests/browser/browser-settings.mjs && bun tests/browser/browser-review.mjs",
+    "test:docs": "bun test tests/docs-links.test.ts"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",

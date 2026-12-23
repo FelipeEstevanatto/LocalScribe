@@ -13,8 +13,8 @@ is deleted before a production build so it never ships.
 
 Harnesses:
 
-- `bench-media.html` + `src/app/bench-baseline.ts` — baseline FFmpeg path.
-- `bench-compare.html` + `src/app/bench-compare.ts` — router + direct Mediabunny path.
+- `bench-media.html` + `src/app/bench-baseline.ts` - baseline FFmpeg path.
+- `bench-compare.html` + `src/app/bench-compare.ts` - router + direct Mediabunny path.
 - Raw results: `bench/results/baseline-ffmpeg.json` and
   `bench/results/after-mediabunny-final.json`.
 
@@ -29,7 +29,7 @@ Harnesses:
 | 60 s FLAC decode | 325 ms | 194 ms (**1.7×**) |
 | 60 s FLAC trim to 10 s | 91 ms | 52 ms (**1.75×**) |
 | Initial JS entry | 453.8 kB raw / 151.1 kB gzip | 529.7 kB raw / 178.2 kB gzip (+27.1 kB gzip) |
-| Fast media code | — | Mediabunny core loaded on first use: 693.3 kB raw / 179.2 kB gzip |
+| Fast media code | - | Mediabunny core loaded on first use: 693.3 kB raw / 179.2 kB gzip |
 
 The first common audio action now loads a ~179 kB gzip Mediabunny chunk instead of a
 32.2 MB FFmpeg/WASM core. MP3, FLAC, and AAC encoder extensions are separate lazy chunks
@@ -173,17 +173,17 @@ Date: 2026-11-23. Machine: Windows, Chrome 157, RTX 3060 Ti, ANGLE D3D11.
 
 Harnesses:
 
-- `scripts/preview-parity.html` — WebGL2 vs the exporter's Canvas2D path.
-- `scripts/gpu-parity.html` — WebGPU vs WebGL2 vs the same Canvas2D path, plus
+- `scripts/preview-parity.html` - WebGL2 vs the exporter's Canvas2D path.
+- `scripts/gpu-parity.html` - WebGPU vs WebGL2 vs the same Canvas2D path, plus
   `window.testOffscreenCapture()` for `renderPreviewToTarget`.
-- `scripts/css-parity.html` — actual CSS preview vs WebGL/WebGPU screenshots for
+- `scripts/css-parity.html` - actual CSS preview vs WebGL/WebGPU screenshots for
   the same paused video frame. Goldens live in `bench/results/golden/`.
-- `scripts/preview-benchmark.html` — throughput, Canvas2D reference, seek
+- `scripts/preview-benchmark.html` - throughput, Canvas2D reference, seek
   latency, 4K-source-at-720p profiling, and a visible-tab CSS/WebGL/WebGPU
   pacing comparison. Use `window.runBenchmark()`,
   `window.runPacingBenchmark()`, `window.runPacingCase(name, backend, width,
   height)`, or `window.runFourKSourceBenchmark()`.
-- `bench/results/generate-preview-4k.ps1` — deterministic 3840×2160 testsrc2
+- `bench/results/generate-preview-4k.ps1` - deterministic 3840×2160 testsrc2
   video/PNG fixture in git-ignored `public/bench/`.
 
 Open them from a Vite dev server with HMR disabled for long runs
@@ -205,20 +205,20 @@ antialiasing on transformed or masked edges.
 
 | 1280×720, 120 frames | WebGL p50 / p95 | WebGPU p50 / p95 | Canvas2D p50 / p95 |
 | --- | ---: | ---: | ---: |
-| identity | 0.33 / 0.69 ms | 3.03 / 4.01 ms | — |
+| identity | 0.33 / 0.69 ms | 3.03 / 4.01 ms | - |
 | colour | 0.32 / 0.50 ms | 3.14 / 4.29 ms | 17.93 / 46.67 ms |
 | blur 7 px | 0.67 / 1.30 ms | 3.13 / 4.45 ms | 12.13 / 14.31 ms |
 | chroma + tone + LUT | 0.33 / 0.64 ms | 3.13 / 4.33 ms | 88.20 / 104.83 ms |
-| mask feather + transform | 1.36 / 2.38 ms | 3.47 / 4.61 ms | — |
+| mask feather + transform | 1.36 / 2.38 ms | 3.47 / 4.61 ms | - |
 | everything | 1.59 / 3.73 ms | 3.22 / 4.81 ms | 116.80 / 146.21 ms |
 
 | 1920×1080, 60 frames | WebGL p50 / p95 | WebGPU p50 / p95 | Canvas2D p50 / p95 |
 | --- | ---: | ---: | ---: |
-| identity | 1.05 / 5.86 ms | 3.04 / 4.52 ms | — |
+| identity | 1.05 / 5.86 ms | 3.04 / 4.52 ms | - |
 | colour | 1.00 / 2.05 ms | 3.09 / 4.42 ms | 35.97 / 35.99 ms |
 | blur 7 px | 2.06 / 6.22 ms | 3.36 / 12.41 ms | 25.45 / 25.54 ms |
 | chroma + tone + LUT | 0.39 / 0.80 ms | 2.88 / 7.32 ms | 191.50 / 192.16 ms |
-| mask feather + transform | 2.52 / 3.71 ms | 3.53 / 5.13 ms | — |
+| mask feather + transform | 2.52 / 3.71 ms | 3.53 / 5.13 ms | - |
 | everything | 2.83 / 4.08 ms | 4.02 / 5.98 ms | 273.14 / 276.70 ms |
 
 Seek-to-first-frame on the 5 s sample: CSS 43.1 ms p50 / 95.4 ms p95; WebGL

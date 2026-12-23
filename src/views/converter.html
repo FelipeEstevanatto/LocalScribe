@@ -1,0 +1,266 @@
+<div id="view-converter" class="hidden">
+        <div class="converter-intro">
+          <p>Convert video, audio, images, and documents in your browser. Files stay on this device.</p>
+          <a class="btn-ghost" href="./video-converter/" data-view-link="tools">Quick tools</a>
+        </div>
+        <section id="converter-drop-zone" aria-label="Drop files to convert">
+          <input id="converter-file-input" type="file" multiple hidden />
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+          <div><h2>Drop files here</h2><p>Audio, video, images, documents or data</p></div>
+          <button type="button" class="btn-primary" id="converter-browse-btn">Choose files</button>
+        </section>
+        <div id="converter-preselect">
+          <span>Output format</span>
+          <button id="converter-default" class="cv-target" type="button"><span>Automatic</span></button>
+          <button id="converter-auto" type="button" class="btn-ghost" hidden>Reset</button>
+        </div>
+        <section id="converter-queue-section" class="hidden" aria-label="Conversion queue">
+          <div class="cv-toolbar">
+            <strong id="converter-queue-count"></strong>
+            <button type="button" id="converter-batch-target-btn" class="cv-target"><span>Output format</span><b id="converter-batch-target-label"></b></button>
+            <button type="button" id="converter-batch-settings" class="btn-secondary">Batch settings</button>
+            <button id="converter-clear-all" type="button" class="btn-ghost">Clear</button>
+          </div>
+          <p id="converter-feedback" role="status"></p>
+          <div id="converter-queue-list"></div>
+          <div class="cv-actions">
+            <span id="converter-summary" role="status"></span>
+            <button id="converter-download-zip" type="button" class="btn-secondary" disabled>Download All (ZIP)</button>
+            <button id="converter-cancel-all" type="button" class="btn-secondary hidden">Cancel</button>
+            <button id="converter-convert-all" type="button" class="btn-primary"><span>Convert All</span><span>Convert</span></button>
+          </div>
+        </section>
+
+        <dialog id="converter-format-modal" aria-labelledby="converter-format-heading">
+          <div class="cv-dialog">
+            <header><div><h3 id="converter-format-heading">Output format</h3><p id="converter-format-scope"></p></div>
+              <button id="converter-format-close" type="button" class="icon-btn" aria-label="Close modal">×</button>
+            </header>
+            <input id="converter-format-search" type="search" placeholder="Search formats" aria-label="Search formats" autofocus />
+            <div id="converter-format-tabs">
+              <button type="button" data-tab="all">All</button>
+              <button type="button" data-tab="video">Video</button>
+              <button type="button" data-tab="audio">Audio</button>
+              <button type="button" data-tab="image">Image</button>
+              <button type="button" data-tab="document">Document</button>
+            </div>
+            <div id="converter-format-grid"></div>
+          </div>
+        </dialog>
+
+        <dialog id="converter-settings-modal" aria-labelledby="converter-settings-title">
+          <div class="cv-dialog">
+            <header><div>
+              <h3 id="converter-settings-title">Conversion Settings</h3>
+              <p id="converter-settings-scope"></p>
+              <p id="converter-settings-hint">Only changed settings apply to the group.</p>
+            </div>
+            <button id="converter-settings-close" type="button" class="icon-btn" aria-label="Close modal">×</button></header>
+            <select id="converter-settings-group" class="select" aria-label="Output format" hidden></select>
+            <form id="converter-settings-form" class="flex flex-col flex-1 overflow-y-auto p-4 space-y-4">
+              <!-- Video Settings Group -->
+              <div id="converter-settings-video-group" class="space-y-3 hidden">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-rose-300">Video Options</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="field">
+                    <label class="field-label" for="conv-v-res">Resolution</label>
+                    <select id="conv-v-res" class="select">
+                      <option value="source">Source (Original)</option>
+                      <option value="1080p">1080p (FHD)</option>
+                      <option value="720p">720p (HD)</option>
+                      <option value="480p">480p (SD)</option>
+                      <option value="360p">360p (Low)</option>
+                      <option value="240p">240p (Small)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-v-codec">Video Codec</label>
+                    <select id="conv-v-codec" class="select">
+                      <option value="auto">Auto (Recommended)</option>
+                      <option value="libx264">H.264 (x264)</option>
+                      <option value="libvpx">VP8</option>
+                      <option value="mpeg4">MPEG-4 (AVI)</option>
+                      <option value="copy">Copy compatible video</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-v-fps">Frame Rate</label>
+                    <select id="conv-v-fps" class="select">
+                      <option value="source">Source (Original)</option>
+                      <option value="60">60 FPS</option>
+                      <option value="30">30 FPS</option>
+                      <option value="24">24 FPS (Film)</option>
+                      <option value="15">15 FPS</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <div class="flex justify-between items-center">
+                      <label class="field-label" for="conv-v-crf">CRF Quality (Lower = Higher)</label>
+                      <span id="conv-v-crf-val" class="text-xs font-semibold text-indigo-300">23</span>
+                    </div>
+                    <input id="conv-v-crf" type="range" min="15" max="35" value="23" class="mt-2 w-full accent-indigo-500" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-v-audio">Audio Track</label>
+                    <select id="conv-v-audio" class="select">
+                      <option value="keep">Keep audio (automatic codec)</option>
+                      <option value="mute">Mute (No Audio)</option>
+                      <option value="aac">AAC</option>
+                      <option value="opus">Opus</option>
+                      <option value="mp3">MP3</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-v-abitrate">Audio Bitrate</label>
+                    <select id="conv-v-abitrate" class="select">
+                      <option value="128k">128 kbps</option>
+                      <option value="192k" selected>192 kbps</option>
+                      <option value="256k">256 kbps</option>
+                      <option value="320k">320 kbps</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Audio Settings Group -->
+              <div id="converter-settings-audio-group" class="space-y-3 hidden">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-300">Audio Options</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="field">
+                    <label class="field-label" for="conv-a-bitrate">Bitrate</label>
+                    <select id="conv-a-bitrate" class="select">
+                      <option value="64k">64 kbps (Voice)</option>
+                      <option value="96k">96 kbps</option>
+                      <option value="128k">128 kbps</option>
+                      <option value="192k" selected>192 kbps (Standard)</option>
+                      <option value="256k">256 kbps (High)</option>
+                      <option value="320k">320 kbps (Maximum)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-a-samplerate">Sample Rate</label>
+                    <select id="conv-a-samplerate" class="select">
+                      <option value="source">Source (Original)</option>
+                      <option value="48000">48,000 Hz</option>
+                      <option value="44100">44,100 Hz (CD)</option>
+                      <option value="22050">22,050 Hz</option>
+                      <option value="16000">16,000 Hz</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-a-channels">Channels</label>
+                    <select id="conv-a-channels" class="select">
+                      <option value="source">Source (Original)</option>
+                      <option value="stereo">Stereo (2 Channels)</option>
+                      <option value="mono">Mono (1 Channel)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <div class="flex justify-between items-center">
+                      <label class="field-label" for="conv-a-volume">Volume Level</label>
+                      <span id="conv-a-volume-val" class="text-xs font-semibold text-emerald-300">100%</span>
+                    </div>
+                    <input id="conv-a-volume" type="range" min="0.2" max="2.0" step="0.05" value="1.0" class="mt-2 w-full accent-emerald-500" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Image Settings Group -->
+              <div id="converter-settings-image-group" class="space-y-3 hidden">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-sky-300">Image Options</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="field">
+                    <div class="flex justify-between items-center">
+                      <label class="field-label" for="conv-i-quality">Compression Quality</label>
+                      <span id="conv-i-quality-val" class="text-xs font-semibold text-sky-300">90%</span>
+                    </div>
+                    <input id="conv-i-quality" type="range" min="10" max="100" value="90" class="mt-2 w-full accent-sky-500" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-i-resize">Resize Mode</label>
+                    <select id="conv-i-resize" class="select">
+                      <option value="none">Original Dimensions</option>
+                      <option value="percent">Scale Percentage</option>
+                      <option value="custom">Custom dimensions</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-i-scale">Scale Percentage</label>
+                    <select id="conv-i-scale" class="select">
+                      <option value="25">25% (Quarter)</option>
+                      <option value="50">50% (Half)</option>
+                      <option value="75">75%</option>
+                      <option value="100" selected>100% (No change)</option>
+                      <option value="150">150%</option>
+                      <option value="200">200% (Double)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-i-rotation">Rotation</label>
+                    <select id="conv-i-rotation" class="select">
+                      <option value="0">0° (No rotation)</option>
+                      <option value="90">90° Clockwise</option>
+                      <option value="180">180°</option>
+                      <option value="270">270° Clockwise</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-i-bg">Background Color (for JPG/BMP)</label>
+                    <select id="conv-i-bg" class="select">
+                      <option value="white">White</option>
+                      <option value="black">Black</option>
+                      <option value="transparent">Transparent</option>
+                    </select>
+                  </div>
+                  <div class="field justify-center">
+                    <div id="conv-dimensions">
+                      <label>Width (px)<input id="conv-width" type="number" min="1" max="16384" class="select" required /></label>
+                      <label>Height (px)<input id="conv-height" type="number" min="1" max="16384" class="select" required /></label>
+                    </div>
+                    <label class="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
+                      <input id="conv-i-aspect" type="checkbox" class="checkbox" checked />
+                      <span>Maintain Aspect Ratio</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer mt-2">
+                      <input id="conv-i-grayscale" type="checkbox" class="checkbox" />
+                      <span>Grayscale / Black &amp; White</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Document Settings Group -->
+              <div id="converter-settings-document-group" class="space-y-3 hidden">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-amber-300">Document Options</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="field">
+                    <label class="field-label" for="conv-d-dpi">Render DPI (PDF to Image)</label>
+                    <select id="conv-d-dpi" class="select">
+                      <option value="72">72 DPI (Screen preview)</option>
+                      <option value="150" selected>150 DPI (Standard)</option>
+                      <option value="300">300 DPI (High-definition print)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="conv-d-pages">Pages to Export</label>
+                    <select id="conv-d-pages" class="select">
+                      <option value="all">All Pages</option>
+                      <option value="first">First Page Only</option>
+                      <option value="range">Page range</option>
+                    </select>
+                  </div>
+                  <label id="conv-d-range-field" class="field hidden">Page range
+                    <input id="conv-d-range" class="select" type="text" placeholder="1-3, 5" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="flex justify-end gap-2 pt-4 border-t border-white/10">
+                <button type="button" id="converter-reset" class="btn-ghost">Reset</button>
+                <button type="button" id="converter-cancel-settings" class="btn-ghost">Cancel</button>
+                <button type="submit" class="btn-primary">Apply Settings</button>
+              </div>
+            </form>
+          </div>
+        </dialog>
+      </div>

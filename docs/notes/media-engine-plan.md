@@ -9,14 +9,14 @@ optional zero-FFmpeg project. Benchmark results are in [`bench/results/README.md
 
 ## What landed
 
-- `src/audio/media-types.ts` — engine interface, PCM/DecodedAudio, capability types.
-- `src/audio/media-router.ts` — Mediabunny first, FFmpeg fallback, capability cache, feature flag.
-- `src/audio/mediabunny-engine.ts` — lazy dynamic import, probe, decode, trim, WAV/MP3/FLAC/M4A/
+- `src/audio/media-types.ts` - engine interface, PCM/DecodedAudio, capability types.
+- `src/audio/media-router.ts` - Mediabunny first, FFmpeg fallback, capability cache, feature flag.
+- `src/audio/mediabunny-engine.ts` - lazy dynamic import, probe, decode, trim, WAV/MP3/FLAC/M4A/
   AAC/Opus/WebM encode, capability checks.
-- `src/audio/ffmpeg-engine.ts` — adapter around the existing worker.
-- `src/audio/pcm-audio.ts` — planar PCM and float-WAV read/write.
-- `src/audio/audio-dsp.ts` — sample-DSP path for trim/cut, gain, fades, mono, reverse.
-- `audio-studio.ts` and `tts.ts` — open/export now go through the router.
+- `src/audio/ffmpeg-engine.ts` - adapter around the existing worker.
+- `src/audio/pcm-audio.ts` - planar PCM and float-WAV read/write.
+- `src/audio/audio-dsp.ts` - sample-DSP path for trim/cut, gain, fades, mono, reverse.
+- `audio-studio.ts` and `tts.ts` - open/export now go through the router.
 - Format hints show “Fast local encoder” or “FFmpeg fallback” on focus/change.
 - FFmpeg remains lazy and is still used for AIFF/CAF/Vorbis, denoise, loudness, limiting,
   pitch/tempo, reverb, joins/stems, and legacy inputs.
@@ -158,9 +158,9 @@ Add `src/audio/mediabunny-engine.ts`:
 Add `src/audio/pcm-audio.ts`:
 
 - `PcmAudio` assembly from `AudioSample` chunks with timestamp gaps filled by silence.
-- `pcmToFloatWav(pcm): Blob` — writes the float WAV the studio already uses.
-- `readFloatWav(blob): Promise<PcmAudio>` — inverse for DSP/legacy paths.
-- `analyzePcm(pcm, channelMask): EditorAudio` — refactor the analysis currently inside
+- `pcmToFloatWav(pcm): Blob` - writes the float WAV the studio already uses.
+- `readFloatWav(blob): Promise<PcmAudio>` - inverse for DSP/legacy paths.
+- `analyzePcm(pcm, channelMask): EditorAudio` - refactor the analysis currently inside
   `inspectEditorAudio` so both engines can use it without writing/re-reading a WAV.
 - Keep `inspectEditorAudio` as a wrapper over `readFloatWav` + `analyzePcm` for
   compatibility and tests.
@@ -172,11 +172,11 @@ channels until channel-layout mapping is tested.
 
 | Format | Container | Codec | Fast path | Fallback |
 | --- | --- | --- | --- | --- |
-| WAV | WAVE | pcm-s16 | ✅ built-in | — |
-| MP3 | MP3 | mp3 | ✅ `@mediabunny/mp3-encoder` | — |
-| FLAC | FLAC | flac | ✅ `@mediabunny/flac-encoder` | — |
-| M4A | MP4 | aac | ✅ WebCodecs or `@mediabunny/aac-encoder` | — |
-| AAC | ADTS | aac | ✅ same | — |
+| WAV | WAVE | pcm-s16 | ✅ built-in | - |
+| MP3 | MP3 | mp3 | ✅ `@mediabunny/mp3-encoder` | - |
+| FLAC | FLAC | flac | ✅ `@mediabunny/flac-encoder` | - |
+| M4A | MP4 | aac | ✅ WebCodecs or `@mediabunny/aac-encoder` | - |
+| AAC | ADTS | aac | ✅ same | - |
 | OPUS | Ogg | opus | ✅ WebCodecs, if available | FFmpeg |
 | WEBM | WebM | opus | ✅ WebCodecs, if available | FFmpeg |
 | OGG | Ogg | vorbis | ❌ no browser encoder / no extension | FFmpeg |
@@ -191,7 +191,7 @@ TTS uses the same matrix minus AIFF/CAF; Ogg Vorbis remains the only TTS fallbac
 
 ## Phase plan
 
-### Phase 0 — Baseline and guardrails (1–2 days)
+### Phase 0 - Baseline and guardrails (1–2 days)
 
 - Add a benchmark corpus: 10 s, 1 min, 10 min of WAV, MP3, M4A, FLAC, Ogg, WebM, MP4.
 - Record today's numbers: cold/warm open, export, peak memory, FFmpeg core download.
@@ -201,7 +201,7 @@ TTS uses the same matrix minus AIFF/CAF; Ogg Vorbis remains the only TTS fallbac
 
 Exit: benchmarks and flags committed; current behavior covered by tests.
 
-### Phase 1 — Seam and adapters (2–3 days)
+### Phase 1 - Seam and adapters (2–3 days)
 
 - Add `media-types.ts`, `media-router.ts`, `ffmpeg-engine.ts`.
 - Implement `MediabunnyEngine.canHandle` and `probe` only.
@@ -212,7 +212,7 @@ Exit: benchmarks and flags committed; current behavior covered by tests.
 
 Exit: seam compiles and is tested; behavior unchanged.
 
-### Phase 2 — Studio open/probe via Mediabunny (3–5 days)
+### Phase 2 - Studio open/probe via Mediabunny (3–5 days)
 
 - Implement `decode` + `trim` in `MediabunnyEngine`.
 - Refactor `inspectEditorAudio` into `analyzePcm`; add `readFloatWav`/`pcmToFloatWav`.
@@ -227,7 +227,7 @@ Exit: seam compiles and is tested; behavior unchanged.
 Exit: opening common formats makes **zero** FFmpeg requests; AIFF/CAF/AVI/WMV/FLV still
 work through fallback; WAV/FLAC PCM matches FFmpeg, lossy formats are within tolerance.
 
-### Phase 3 — Common-format export and gating (3–4 days)
+### Phase 3 - Common-format export and gating (3–4 days)
 
 - Implement `encode` in `MediabunnyEngine` using the format matrix.
 - Lazily import and register the MP3/AAC/FLAC encoders only when needed. The MP3
@@ -250,17 +250,17 @@ work through fallback; WAV/FLAC PCM matches FFmpeg, lossy formats are within tol
 Exit: common exports make zero FFmpeg requests; fallback formats still work; output files
 play, seek, and have the expected duration/sample rate/channels.
 
-### Phase 4 — Easy effects on Web Audio/sample DSP (5–8 days, incremental)
+### Phase 4 - Easy effects on Web Audio/sample DSP (5–8 days, incremental)
 
 Add `src/audio/audio-dsp.ts` and route effects by capability:
 
 | Effect | Phase 4 fast path | Keep on FFmpeg |
 | --- | --- | --- |
-| Trim/cut/splice | ✅ sample slicing | — |
-| Gain, fades | ✅ sample math | — |
-| Highpass/lowpass, bass/treble | ✅ BiquadFilter / biquad | — |
-| Mono | ✅ downmix | — |
-| Reverse | ✅ sample reverse | — |
+| Trim/cut/splice | ✅ sample slicing | - |
+| Gain, fades | ✅ sample math | - |
+| Highpass/lowpass, bass/treble | ✅ BiquadFilter / biquad | - |
+| Mono | ✅ downmix | - |
+| Reverse | ✅ sample reverse | - |
 | Join/crossfade | ✅ sample concat/crossfade | until validated |
 | Stem mix | 🟡 gains; limiter still FFmpeg at first | until limiter validated |
 | Reverb/echo | later | ✅ initially |
@@ -295,7 +295,7 @@ function needsFfmpeg(edit: AudioEdit): boolean {
 Exit: easy edits no longer load FFmpeg; hard edits still do; outputs match within agreed
 tolerances.
 
-### Phase 5 — Optional zero-FFmpeg mode (2–4 weeks, separate decision)
+### Phase 5 - Optional zero-FFmpeg mode (2–4 weeks, separate decision)
 
 Only if the product no longer needs FFmpeg at all:
 
@@ -314,7 +314,7 @@ common path.
 
 - Studio format select: add a capability hint per option; do not fail after the click.
 - TTS format select: same.
-- Settings: "Media engine — Mediabunny/WebCodecs fast path, FFmpeg fallback on demand";
+- Settings: "Media engine - Mediabunny/WebCodecs fast path, FFmpeg fallback on demand";
   show the last fallback reason and a "Prefer FFmpeg" diagnostic toggle.
 - Errors: when a container/codec is unsupported by both engines, say which format to use.
 - Keep the privacy receipt honest: extension WASM is same-origin and loaded only on use;

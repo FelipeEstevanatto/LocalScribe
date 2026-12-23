@@ -1,0 +1,35 @@
+/* Video editor at phone width: the project title gets its own row (it was
+   squeezed to a few letters), and the timeline tools wrap instead of hiding
+   in a strip that scrolls with no visible cue. */
+@media (max-width: 640px) {
+  .video-project-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .video-project-title {
+    order: -1;
+    flex: 1 0 100%;
+  }
+
+  .video-project-name {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .video-project-actions {
+    margin-left: auto;
+  }
+
+  .video-timeline-bar-start {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .video-timeline-tools {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 2px;
+  }
+}

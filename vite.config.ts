@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { appDevPages, seoPages } from './scripts/seo-plugin';
 import { ffmpegMultithread } from './scripts/ffmpeg-mt-plugin';
+import { htmlViews } from './scripts/html-views-plugin';
 
 /**
  * GitHub Pages-friendly config.
@@ -15,7 +16,7 @@ import { ffmpegMultithread } from './scripts/ffmpeg-mt-plugin';
  */
 export default defineConfig({
   base: './',
-  plugins: [tailwindcss(), seoPages(), ffmpegMultithread(), appDevPages()],
+  plugins: [htmlViews(), tailwindcss(), seoPages(), ffmpegMultithread(), appDevPages()],
   worker: { format: 'es' },
   // Local dev and preview can send isolation headers directly. GitHub Pages
   // cannot, so public/coi-serviceworker.js provides the same headers there.

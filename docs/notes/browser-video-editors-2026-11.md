@@ -1,4 +1,4 @@
-# Browser video editors — landscape and performance, November 2026
+# Browser video editors - landscape and performance, November 2026
 
 Scope: editors that open local files, edit, and export **without uploading the media**.
 Cloud editors (CapCut Online, VEED, Kapwing, Flixier, Canva, 123apps' editor) are out
@@ -29,7 +29,7 @@ Measured examples:
 | --- | --- | --- |
 | Same MP4 → WebM/VP8 conversion, M2 MacBook Air, Chrome 131 | **7.4 s** | **113.3 s** (Remotion benchmark) |
 | 30 s 1080p H.264 encode | **2–5 s** | **30–60 s** (Velocaption) |
-| 10-min 1080p H.264 compress | — | **45 min** vs 81 s native x264, single-threaded (ffmpeg-webCLI paper) |
+| 10-min 1080p H.264 compress | - | **45 min** vs 81 s native x264, single-threaded (ffmpeg-webCLI paper) |
 
 The gap is roughly 15–30×, mostly because one path uses the GPU and the other runs
 software codecs inside a WASM sandbox.
@@ -96,16 +96,16 @@ GitHub stars or marketing. "Best at" is the one job it would be chosen for.
 
 ### Boundary cases
 
-- **OpenCut (classic)** — huge mindshare (~88k stars at peak), MIT, CapCut-like UI.
+- **OpenCut (classic)** - huge mindshare (~88k stars at peak), MIT, CapCut-like UI.
   But the classic repo was **archived 17 May 2026**, the Rust rewrite is not ready, and
   contributions are paused. Basic MP4/WebM, no effects depth. Watch the rewrite; don't
   copy the classic.
-- **editing.video, SnipStudio, BrowserCut, edit.video** — simple local timelines or
+- **editing.video, SnipStudio, BrowserCut, edit.video** - simple local timelines or
   single-job tools. BrowserCut is FFmpeg.wasm with an 8 GB file claim; it is a
   converter, not an editor.
-- **FFmpeg WebCLI** — full FFmpeg in an offline PWA, 30+ operations, parity with native
+- **FFmpeg WebCLI** - full FFmpeg in an offline PWA, 30+ operations, parity with native
   output except memory-bound cases. Great utility, no timeline.
-- **Diffusion Studio** — commercial local editor with AI agents; its core engine is
+- **Diffusion Studio** - commercial local editor with AI agents; its core engine is
   MPL-2.0 but renders a watermark unless licensed. Strong engine, not a direct consumer
   competitor.
 - **SDK/engine layer**: Mediabunny (mux/demux, what we and several above use),
@@ -128,20 +128,20 @@ The gaps are concentrated in four areas:
 
 | Gap | Who has it | Impact | Effort |
 | --- | --- | --- | --- |
-| **Text-based editing** — delete words to cut video, remove silences from the transcript | wide.video, Descript, VidStudio (captions only) | Highest. We already have ASR, segment timings, and a transcript UI. Turns a 40-minute interview edit into minutes | M |
-| **Keyframes and animation** — animate transform, opacity, volume, effect params with easing | Pikimov, OpenReel, Tooscut, KubeezCut, FreeCut | High. "Static transform" is the single biggest capability gap vs every editor above us | M–L |
-| **Color/effects pipeline** — LUTs, curves, brightness/contrast/saturation, blur, sharpen, chroma key, blend modes, masks, speed ramps | wide.video, Pikimov, OpenReel, KubeezCut | High for social/marketing work; also the reason these feel like "real" editors | L |
-| **Proxy workflow for 4K** — generate a 540p/720p preview copy, switch on demand | wide.video, FreeCut (folder/proxy ideas) | Medium now, high as 4K footage grows. Prevents the 4 GB cliff and keeps scrubbing smooth | S–M |
-| **Project portability** — export/import a project file, relink missing media | FreeCut (folder), wide.video (folder projects) | Medium. IndexedDB-only means "clear site data" deletes the edit | S |
-| **Caption styling** — presets, per-word karaoke highlight, speaker colors | wide.video, VidStudio (karaoke), Submagic-style tools | Medium. We already have karaoke in Audio studio; reuse it | S–M |
+| **Text-based editing** - delete words to cut video, remove silences from the transcript | wide.video, Descript, VidStudio (captions only) | Highest. We already have ASR, segment timings, and a transcript UI. Turns a 40-minute interview edit into minutes | M |
+| **Keyframes and animation** - animate transform, opacity, volume, effect params with easing | Pikimov, OpenReel, Tooscut, KubeezCut, FreeCut | High. "Static transform" is the single biggest capability gap vs every editor above us | M–L |
+| **Color/effects pipeline** - LUTs, curves, brightness/contrast/saturation, blur, sharpen, chroma key, blend modes, masks, speed ramps | wide.video, Pikimov, OpenReel, KubeezCut | High for social/marketing work; also the reason these feel like "real" editors | L |
+| **Proxy workflow for 4K** - generate a 540p/720p preview copy, switch on demand | wide.video, FreeCut (folder/proxy ideas) | Medium now, high as 4K footage grows. Prevents the 4 GB cliff and keeps scrubbing smooth | S–M |
+| **Project portability** - export/import a project file, relink missing media | FreeCut (folder), wide.video (folder projects) | Medium. IndexedDB-only means "clear site data" deletes the edit | S |
+| **Caption styling** - presets, per-word karaoke highlight, speaker colors | wide.video, VidStudio (karaoke), Submagic-style tools | Medium. We already have karaoke in Audio studio; reuse it | S–M |
 
 ### What not to chase
 
-- **Pikimov's 3D compositing, particles, expressions** — a different product with a
+- **Pikimov's 3D compositing, particles, expressions** - a different product with a
   different audience. Adding it dilutes the "local media studio" position.
-- **Real-time collaboration** — only Omniclip and cloud editors have it; it contradicts
+- **Real-time collaboration** - only Omniclip and cloud editors have it; it contradicts
   the no-backend promise.
-- **A full FFmpeg.wasm pipeline** — slower, memory-bound, and worse than what we have.
+- **A full FFmpeg.wasm pipeline** - slower, memory-bound, and worse than what we have.
   Keep FFmpeg for what WebCodecs cannot do (legacy containers, DSP, odd codecs), which
   is exactly the current split.
 

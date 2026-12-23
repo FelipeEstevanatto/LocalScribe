@@ -1,0 +1,456 @@
+<div id="view-audio" class="hidden">
+        <nav id="studio-tabs" class="studio-tabs" role="tablist" aria-label="Audio tools">
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="remover" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h6m4 0h8"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="19" r="2"/></svg>
+            Stem Splitter
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="pitch" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
+            Pitch &amp; tempo
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="cutter" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></svg>
+            Cutter
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="effects" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
+            Effects
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="joiner" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="2" y="7" width="8" height="10" rx="2" /><rect x="14" y="7" width="8" height="10" rx="2" /><path d="M10 12h4" /></svg>
+            Joiner
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="keybpm" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></svg>
+            Key &amp; BPM
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="record" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" fill="currentColor" /></svg>
+            Recorder &amp; karaoke
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="lyrics" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7" /><circle cx="18" cy="17" r="2.5" /><path d="M20.5 17V9" /></svg>
+            Lyrics
+          </button>
+          <button type="button" role="tab" class="studio-tab" data-studio-tab="batch" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="14" height="4" rx="1" /><rect x="3" y="10" width="14" height="4" rx="1" /><rect x="3" y="16" width="14" height="4" rx="1" /><path d="m19 10 2 2-2 2" /></svg>
+            Batch
+          </button>
+        </nav>
+
+        <input id="studio-input" type="file" class="sr-only" accept="audio/*,video/*,.mkv,.opus,.flac,.aac,.caf,.aiff,.wma" />
+
+        <section id="studio-progress" class="studio-progress hidden" aria-live="polite">
+          <div class="flex items-center justify-between gap-3 text-xs">
+            <span id="studio-progress-label" class="min-w-0 truncate font-medium text-slate-200">Working…</span>
+            <span id="studio-progress-detail" class="shrink-0 font-mono text-[11px] text-slate-400"></span>
+          </div>
+          <div class="progress-track mt-2">
+            <div id="studio-progress-bar" class="progress-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between gap-2">
+            <span id="studio-progress-sub" class="text-[10px] text-slate-500"></span>
+            <button id="studio-cancel" type="button" class="btn-ghost">Cancel</button>
+          </div>
+        </section>
+
+        <p id="studio-status" class="studio-status" role="status"></p>
+        <div id="studio-next" class="studio-next hidden" aria-label="Suggested next steps"></div>
+
+        <section id="studio-track" class="card hidden p-4 sm:p-5" aria-label="Current track">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p id="studio-name" class="truncate text-sm font-semibold text-white"></p>
+              <p id="studio-meta" class="mt-0.5 text-[11px] text-slate-400"></p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="studio-undo" type="button" class="icon-btn" aria-label="Undo" title="Undo (Ctrl+Z)">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+              </button>
+              <button id="studio-redo" type="button" class="icon-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+              </button>
+              <button id="studio-revert" type="button" class="btn-ghost">Revert to original</button>
+              <label for="studio-input" class="btn-ghost cursor-pointer">Open another file</label>
+            </div>
+          </div>
+          <div id="studio-wave" class="mt-3"></div>
+          <div class="studio-transport">
+            <button id="studio-play" type="button" class="play-btn" aria-label="Play">
+              <svg data-icon="play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z" /></svg>
+              <svg data-icon="pause" class="hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+            </button>
+            <span id="studio-time" class="font-mono text-xs tabular-nums text-slate-300">0:00.00 / 0:00.00</span>
+            <span id="studio-history" class="hidden truncate text-[10px] text-slate-500 sm:inline"></span>
+            <div class="ml-auto flex items-center gap-1.5">
+              <button id="studio-zoom-out" type="button" class="icon-btn" aria-label="Zoom out">−</button>
+              <input id="studio-zoom" type="range" min="0" max="100" value="0" class="w-20 accent-indigo-400 sm:w-28" aria-label="Waveform zoom" />
+              <button id="studio-zoom-in" type="button" class="icon-btn" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <p id="studio-preview-note" class="mt-2 hidden text-[10px] text-amber-300/90">You are hearing a live preview of unapplied changes.</p>
+          <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
+            <span><kbd class="kbd">M</kbd> add marker</span>
+            <span><kbd class="kbd">[</kbd> <kbd class="kbd">]</kbd> jump between markers</span>
+            <span><kbd class="kbd">R</kbd> or double-click: select between markers</span>
+            <span id="studio-markers" class="hidden text-amber-300/90"></span>
+            <button id="studio-markers-clear" type="button" class="hidden text-indigo-300 hover:underline">Clear markers</button>
+          </div>
+        </section>
+
+        <div class="studio-workbench">
+        <section id="studio-drop" class="studio-drop" aria-labelledby="studio-drop-title">
+          <span class="studio-drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 13v-2M8 16V8M12 19V5M16 15V9M20 13v-2" /></svg>
+          </span>
+          <h2 id="studio-drop-title" class="mt-3 text-lg font-semibold tracking-tight">Stem Splitter</h2>
+          <p id="studio-drop-desc" class="mx-auto mt-1 max-w-md text-[13px] text-slate-400">Separate the voice from the music with AI.</p>
+          <div class="mt-5 flex flex-wrap justify-center gap-2">
+            <label for="studio-input" class="btn-primary cursor-pointer px-6">Browse my files</label>
+            <button id="studio-sample" type="button" class="btn-secondary">Try the sample</button>
+            <button id="studio-use-transcribe" type="button" class="btn-ghost hidden">Use the Transcribe file</button>
+          </div>
+          <p class="mt-3 text-xs text-slate-400">Drop a file here</p>
+        </section>
+
+        <!-- Stem Splitter -->
+        <section data-studio-panel="remover" class="studio-panel card p-4 sm:p-5" aria-label="Stem Splitter">
+          <div class="separation-layout">
+            <div class="stem-choice">
+              <span class="field-label">Separate into</span>
+              <div role="group" aria-label="Separation mode">
+                <button type="button" data-stem-mode="vocals" aria-pressed="true">Vocals + music</button>
+                <button type="button" data-stem-mode="stems" aria-pressed="false">4 stems</button>
+                <button type="button" data-stem-mode="stems6" aria-pressed="false">6 stems</button>
+              </div>
+              <div id="studio-outputs" aria-live="polite"></div>
+            </div>
+            <div id="studio-separation-slot">
+              <div id="studio-separation-settings">
+                <div class="separation-model">
+                  <span class="field-label">Model</span>
+                  <button id="studio-model-toggle" type="button" aria-haspopup="dialog" aria-controls="studio-model-dialog">
+                    <span><strong id="studio-model-name"></strong><small id="studio-model-hint"></small></span>
+                    <span id="studio-separate-size" aria-live="polite"></span>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+                  </button>
+                  <dialog id="studio-model-dialog" aria-labelledby="studio-model-title">
+                    <header><strong id="studio-model-title">Select model</strong><button type="button" id="studio-model-close" aria-label="Cancel">✕</button></header>
+                    <div id="studio-model-options"></div>
+                    <small id="studio-model-note"></small>
+                  </dialog>
+                </div>
+                <label class="sfield">
+                  <span class="field-label">Precision</span>
+                  <select id="studio-model-variant" class="select">
+                    <option value="fp16">FP16 · Standard</option>
+                    <option value="fp32">FP32 · Full precision</option>
+                  </select>
+                </label>
+                <label class="sfield">
+                  <span class="field-label">Quality</span>
+                  <select id="studio-passes" class="select">
+                    <option value="1">Fast · one pass</option>
+                    <option value="2">High · two passes, 2× time</option>
+                    <option value="3">Best · three passes, 3× time</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <button id="studio-separate" type="button" class="btn-primary">Separate</button>
+          </div>
+          <div id="studio-mixer" class="mt-4 hidden border-t border-white/10 pt-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <button id="studio-mixer-play" type="button" class="play-btn" aria-label="Play stems">
+                <svg data-icon="play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z" /></svg>
+                <svg data-icon="pause" class="hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+              </button>
+              <span id="studio-mixer-time" class="font-mono text-xs tabular-nums text-slate-300">0:00 / 0:00</span>
+              <div id="studio-mixer-presets" class="ml-auto flex flex-wrap gap-1.5"></div>
+            </div>
+            <div id="studio-stems" class="mt-3 space-y-2"></div>
+            <div class="mt-4 flex flex-wrap items-center gap-2">
+              <button id="studio-mix-download" type="button" class="btn-primary">Download mix</button>
+              <button id="studio-mix-open" type="button" class="btn-secondary">Edit mix in studio</button>
+              <button id="studio-stems-zip" type="button" class="btn-ghost">All stems (ZIP)</button>
+              <span class="text-[11px] text-slate-500">Uses the export format below. Muted stems are left out.</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pitch & tempo -->
+        <section data-studio-panel="pitch" class="studio-panel card hidden p-4 sm:p-5" aria-label="Pitch and tempo">
+          <div class="grid gap-5 md:grid-cols-2">
+            <div>
+              <div class="flex items-baseline justify-between">
+                <label for="studio-pitch" class="field-label">Key</label>
+                <output id="studio-pitch-value" class="font-mono text-sm text-white">0 semitones</output>
+              </div>
+              <input id="studio-pitch" type="range" min="-12" max="12" step="0.5" value="0" class="studio-range" />
+              <div class="mt-1 flex justify-between text-[10px] text-slate-500"><span>−12</span><span>0</span><span>+12</span></div>
+              <p id="studio-key-line" class="mt-2 text-xs text-slate-400">Original key unknown. <button type="button" class="text-indigo-300 underline-offset-2 hover:underline" data-studio-detect>Detect key &amp; BPM</button></p>
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between">
+                <label for="studio-tempo" class="field-label">Tempo</label>
+                <output id="studio-tempo-value" class="font-mono text-sm text-white">100%</output>
+              </div>
+              <input id="studio-tempo" type="range" min="50" max="200" step="1" value="100" class="studio-range" />
+              <div class="mt-1 flex justify-between text-[10px] text-slate-500"><span>50%</span><span>100%</span><span>200%</span></div>
+              <p id="studio-bpm-line" class="mt-2 text-xs text-slate-400">Tempo changes keep the pitch.</p>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
+            <button id="studio-pitch-apply" type="button" class="btn-primary">Apply to track</button>
+            <button id="studio-pitch-reset" type="button" class="btn-ghost">Reset</button>
+            <span class="text-[11px] text-slate-500">Press play to hear changes live. Downloads render at full quality.</span>
+          </div>
+        </section>
+
+        <!-- Cutter -->
+        <section data-studio-panel="cutter" class="studio-panel card hidden p-4 sm:p-5" aria-label="Cutter">
+          <p class="text-[11px] leading-relaxed text-slate-400">
+            Drag across the waveform to select. Drag the handles to adjust, Shift-drag inside to move the selection, and Ctrl + scroll to zoom.
+          </p>
+          <div class="mt-3 flex flex-wrap items-end gap-3">
+            <label class="sfield w-28"><span class="field-label">Start (s)</span><input id="studio-sel-start" type="number" min="0" step="0.01" class="select font-mono" /></label>
+            <label class="sfield w-28"><span class="field-label">End (s)</span><input id="studio-sel-end" type="number" min="0" step="0.01" class="select font-mono" /></label>
+            <div class="sfield"><span class="field-label">Length</span><output id="studio-sel-length" class="py-2 font-mono text-sm text-slate-200">-</output></div>
+            <button id="studio-sel-all" type="button" class="btn-ghost">Select all</button>
+            <button id="studio-sel-play" type="button" class="btn-secondary">Play selection</button>
+            <label class="flex items-center gap-2 text-[11px] text-slate-300"><input id="studio-sel-loop" type="checkbox" class="checkbox" /> Loop</label>
+          </div>
+          <div class="mt-4 grid gap-4 border-t border-white/10 pt-4 md:grid-cols-3">
+            <div class="sfield">
+              <span class="field-label">Action</span>
+              <div class="segmented" role="group" aria-label="Cut action">
+                <button type="button" class="segmented-btn" data-cut-mode="keep" aria-pressed="true">Keep selection</button>
+                <button type="button" class="segmented-btn" data-cut-mode="remove" aria-pressed="false">Delete selection</button>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-fade-in" class="field-label">Fade in</label><output id="studio-fade-in-value" class="font-mono text-xs text-slate-300">Off</output></div>
+              <input id="studio-fade-in" type="range" min="0" max="10" step="0.1" value="0" class="studio-range" />
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-fade-out" class="field-label">Fade out</label><output id="studio-fade-out-value" class="font-mono text-xs text-slate-300">Off</output></div>
+              <input id="studio-fade-out" type="range" min="0" max="10" step="0.1" value="0" class="studio-range" />
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <button id="studio-cut-apply" type="button" class="btn-primary">Apply cut</button>
+            <span id="studio-cut-summary" class="text-[11px] text-slate-500"></span>
+          </div>
+        </section>
+
+        <!-- Effects -->
+        <section data-studio-panel="effects" class="studio-panel card hidden p-4 sm:p-5" aria-label="Effects">
+          <div class="grid gap-5 md:grid-cols-3">
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-gain" class="field-label">Volume</label><output id="studio-gain-value" class="font-mono text-xs text-slate-300">0 dB</output></div>
+              <input id="studio-gain" type="range" min="-24" max="24" step="0.5" value="0" class="studio-range" data-live />
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-bass" class="field-label">Bass</label><output id="studio-bass-value" class="font-mono text-xs text-slate-300">0 dB</output></div>
+              <input id="studio-bass" type="range" min="-12" max="12" step="0.5" value="0" class="studio-range" data-live />
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-treble" class="field-label">Treble</label><output id="studio-treble-value" class="font-mono text-xs text-slate-300">0 dB</output></div>
+              <input id="studio-treble" type="range" min="-12" max="12" step="0.5" value="0" class="studio-range" data-live />
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between"><label for="studio-denoise" class="field-label">Noise reduction</label><output id="studio-denoise-value" class="font-mono text-xs text-slate-300">Off</output></div>
+              <input id="studio-denoise" type="range" min="0" max="30" step="1" value="0" class="studio-range" />
+            </div>
+            <label class="sfield">
+              <span class="field-label">Normalize loudness</span>
+              <select id="studio-loudness" class="select"><option value="">Off</option><option value="-14">−14 LUFS · streaming</option><option value="-16">−16 LUFS · podcast</option><option value="-19">−19 LUFS · mono podcast</option><option value="-23">−23 LUFS · broadcast</option></select>
+            </label>
+            <label class="sfield">
+              <span class="field-label">Peak limiter</span>
+              <select id="studio-ceiling" class="select"><option value="">Off</option><option value="-1">−1 dBFS</option><option value="-3">−3 dBFS</option><option value="-6">−6 dBFS</option></select>
+            </label>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Extra effects">
+            <label class="effect-chip"><input type="checkbox" data-effect="rumble" /> Remove rumble</label>
+            <label class="effect-chip"><input type="checkbox" data-effect="voice" /> Voice clarity</label>
+            <label class="effect-chip"><input type="checkbox" data-effect="reverb" /> Reverb</label>
+            <label class="effect-chip"><input type="checkbox" data-effect="mono" /> Mono</label>
+            <label class="effect-chip"><input type="checkbox" data-effect="reverse" /> Reverse</label>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
+            <button id="studio-effects-apply" type="button" class="btn-primary">Apply effects</button>
+            <button id="studio-effects-reset" type="button" class="btn-ghost">Reset</button>
+            <button id="studio-effects-preview" type="button" class="btn-secondary">Render a 10 s preview</button>
+            <span class="text-[11px] text-slate-500">Most effects play live. Noise reduction, loudness, and the limiter are heard in the rendered preview.</span>
+          </div>
+          <details class="studio-repair mt-4 border-t border-white/10 pt-4">
+            <summary class="field-label">Repair speech</summary>
+            <p class="mt-1 text-[11px] text-slate-500">For voice recordings that are noisy or distorted by clipping. Noise removal runs locally after the first download.</p>
+            <div class="studio-repair-row mt-3">
+              <label class="effect-chip"><input id="studio-repair-declip" type="checkbox" checked /> Fix clipping</label>
+              <label class="effect-chip"><input id="studio-repair-denoise" type="checkbox" checked /> AI noise removal</label>
+              <label class="effect-chip" title="Brings back high frequencies lost to a covered microphone, phone audio, or low-bitrate files."><input id="studio-repair-demuffle" type="checkbox" /> Fix muffled sound</label>
+              <label class="sfield min-w-[180px]">
+                <span class="field-label">Noise removal model</span>
+                <select id="studio-repair-model" class="select"><option value="deepfilter">DeepFilterNet3 · 16 MB</option><option value="dpdf">DPDFNet2 · 10.5 MB</option></select>
+              </label>
+              <label class="sfield min-w-[180px]">
+                <span class="field-label">Noise removal strength</span>
+                <select id="studio-repair-strength" class="select"><option value="100">Full</option><option value="24">Strong (up to 24 dB)</option><option value="12">Gentle (up to 12 dB)</option></select>
+              </label>
+              <button id="studio-repair" type="button" class="btn-primary">Repair speech</button>
+            </div>
+          </details>
+        </section>
+
+        <!-- Joiner -->
+        <section data-studio-panel="joiner" class="studio-panel card hidden p-4 sm:p-5" aria-label="Joiner">
+          <input id="studio-join-input" type="file" class="sr-only" multiple accept="audio/*,video/*,.mkv,.opus,.flac,.aac,.caf,.aiff,.wma" />
+          <div class="flex flex-wrap items-end gap-3">
+            <label for="studio-join-input" class="btn-primary cursor-pointer">Add tracks</label>
+            <button id="studio-join-current" type="button" class="btn-secondary">Add the studio track</button>
+            <div class="min-w-[180px] flex-1 sm:max-w-xs">
+              <div class="flex items-baseline justify-between"><label for="studio-crossfade" class="field-label">Crossfade</label><output id="studio-crossfade-value" class="font-mono text-xs text-slate-300">Off</output></div>
+              <input id="studio-crossfade" type="range" min="0" max="8" step="0.1" value="0" class="studio-range" />
+            </div>
+          </div>
+          <div id="studio-join-timeline" class="join-timeline mt-4" aria-label="Playback order. Drag clips to reorder.">
+            <p class="join-empty">Add two or more tracks. Drag them to change the order.</p>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button id="studio-join" type="button" class="btn-primary">Join tracks</button>
+            <span id="studio-join-total" class="text-[11px] text-slate-500"></span>
+          </div>
+        </section>
+
+        <!-- Key & BPM -->
+        <section data-studio-panel="keybpm" class="studio-panel hidden" aria-label="Key and BPM finder">
+          <div class="grid gap-4 lg:grid-cols-3">
+            <div class="card p-4 sm:p-5">
+              <p class="field-label">Studio track</p>
+              <div class="mt-3 grid grid-cols-2 gap-2">
+                <div class="stat-tile"><p class="field-label">Key</p><p id="studio-key" class="mt-1 text-2xl font-semibold text-white">-</p></div>
+                <div class="stat-tile"><p class="field-label">Tempo</p><p id="studio-bpm" class="mt-1 text-2xl font-semibold text-white">-</p></div>
+              </div>
+              <button id="studio-analyze" type="button" class="btn-primary mt-3 w-full">Find key &amp; BPM</button>
+              <p class="mt-2 text-[10px] text-slate-500">Open a file first. Estimates work best on music with a steady beat.</p>
+            </div>
+            <div class="card p-4 sm:p-5">
+              <p class="field-label">Check several files</p>
+              <input id="studio-analyze-files" type="file" class="sr-only" multiple accept="audio/*,video/*,.mkv,.opus,.flac,.aac,.caf,.aiff,.wma" />
+              <label for="studio-analyze-files" class="btn-secondary mt-3 w-full cursor-pointer justify-center">Choose files</label>
+              <ul id="studio-analysis-results" class="mt-3 space-y-1.5 text-xs text-slate-300" aria-live="polite"></ul>
+            </div>
+            <div class="card p-4 sm:p-5">
+              <p class="field-label">Tap tempo</p>
+              <button id="studio-tap" type="button" class="tap-pad mt-3">Tap</button>
+              <div class="mt-2 flex items-center justify-between">
+                <output id="studio-tap-result" class="text-sm text-slate-300" aria-live="polite">Tap along to the beat.</output>
+                <button id="studio-tap-reset" type="button" class="btn-ghost">Reset</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Recorder & karaoke -->
+        <section data-studio-panel="record" class="studio-panel card hidden p-4 sm:p-5" aria-label="Recorder and karaoke">
+          <div class="flex flex-col items-center text-center">
+            <button id="studio-record" type="button" class="record-pad" aria-label="Start recording"><span></span></button>
+            <output id="studio-record-time" class="mt-3 font-mono text-2xl tabular-nums text-white">0:00</output>
+            <div class="mt-2 h-1.5 w-48 overflow-hidden rounded-full bg-white/10"><div id="studio-record-level" class="h-full w-0 rounded-full bg-emerald-400 transition-[width] duration-75"></div></div>
+            <div class="mt-3 flex gap-2">
+              <button id="studio-record-stop" type="button" class="btn-primary hidden">Stop</button>
+              <button id="studio-record-cancel" type="button" class="btn-ghost hidden">Discard</button>
+            </div>
+            <label class="mt-4 flex items-center gap-2 text-xs text-slate-300">
+              <input id="studio-karaoke" type="checkbox" class="checkbox" />
+              Karaoke: play the studio track while I sing
+            </label>
+            <p class="mt-1 text-[10px] text-slate-500">Use headphones so the backing track stays out of the microphone.</p>
+          </div>
+          <div id="studio-karaoke-lyrics" class="karaoke-lyrics mt-4 hidden" aria-live="off"></div>
+          <div id="studio-take" class="mt-5 hidden border-t border-white/10 pt-4">
+            <p class="text-sm font-semibold">Mix your take</p>
+            <div class="mt-3 grid gap-4 md:grid-cols-4">
+              <div><div class="flex justify-between"><label for="studio-backing-gain" class="field-label">Backing</label><output id="studio-backing-gain-value" class="font-mono text-xs text-slate-300">0 dB</output></div><input id="studio-backing-gain" type="range" min="-24" max="12" step="0.5" value="0" class="studio-range" /></div>
+              <div><div class="flex justify-between"><label for="studio-vocal-gain" class="field-label">Voice</label><output id="studio-vocal-gain-value" class="font-mono text-xs text-slate-300">0 dB</output></div><input id="studio-vocal-gain" type="range" min="-24" max="12" step="0.5" value="0" class="studio-range" /></div>
+              <div><div class="flex justify-between"><label for="studio-vocal-pitch" class="field-label">Voice pitch</label><output id="studio-vocal-pitch-value" class="font-mono text-xs text-slate-300">0 st</output></div><input id="studio-vocal-pitch" type="range" min="-12" max="12" step="0.5" value="0" class="studio-range" /></div>
+              <div><div class="flex justify-between"><label for="studio-vocal-offset" class="field-label">Voice timing</label><output id="studio-vocal-offset-value" class="font-mono text-xs text-slate-300">0 ms</output></div><input id="studio-vocal-offset" type="range" min="-1000" max="1000" step="5" value="0" class="studio-range" /></div>
+            </div>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button id="studio-mix" type="button" class="btn-primary">Mix and open in studio</button>
+              <button id="studio-take-voice" type="button" class="btn-ghost">Open voice only</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Lyrics -->
+        <section data-studio-panel="lyrics" class="studio-panel card hidden p-4 sm:p-5" aria-label="Lyrics">
+          <div class="studio-lyrics-settings">
+            <label class="sfield"><span class="field-label">Model</span>
+              <select class="select model-menu" id="studio-lyrics-model"></select>
+            </label>
+            <a href="./transcribe/" data-view-link="transcribe" class="btn-ghost">Model settings &amp; presets</a>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="studio-lyrics-run" type="button" class="btn-primary">Transcribe lyrics</button>
+            <span id="studio-lyrics-source" class="text-[11px] text-slate-400"></span>
+            <div class="ml-auto flex gap-2">
+              <button id="studio-lyrics-lrc" type="button" class="btn-ghost" disabled>Save .lrc</button>
+              <button id="studio-lyrics-srt" type="button" class="btn-ghost" disabled>Save .srt</button>
+            </div>
+          </div>
+          <p class="mt-2 text-[11px] text-slate-500">Uses the same model as Audio to text.</p>
+          <ol id="studio-lyrics" class="lyrics-list mt-3"></ol>
+        </section>
+
+        <!-- Batch -->
+        <section data-studio-panel="batch" class="studio-panel card hidden p-4 sm:p-5" aria-label="Batch processing">
+          <input id="studio-batch-input" type="file" class="sr-only" multiple accept="audio/*,video/*" />
+          <div class="flex flex-wrap items-end gap-3">
+            <label for="studio-batch-input" class="btn-primary cursor-pointer">Add files</label>
+            <label class="sfield">
+              <span class="field-label">Do this to every file</span>
+              <select id="studio-batch-op" class="select">
+                <option value="convert">Convert format only</option>
+                <option value="normalize">Normalize loudness (−14 LUFS)</option>
+                <option value="effects">Apply the Effects tab settings</option>
+                <option value="pitch">Apply the Pitch &amp; tempo settings</option>
+                <option value="trim-silence">Trim silence at both ends</option>
+                <option value="instrumental">Remove vocals (keep music)</option>
+                <option value="vocals">Extract vocals</option>
+              </select>
+            </label>
+            <div id="studio-batch-format"></div>
+          </div>
+          <div id="studio-batch-settings"></div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button id="studio-batch-run" type="button" class="btn-secondary">Process all</button>
+            <button id="studio-batch-clear" type="button" class="btn-ghost">Clear</button>
+            <button id="studio-batch-zip" type="button" class="btn-ghost" disabled>Download all (ZIP)</button>
+          </div>
+
+          <ul id="studio-batch-list" class="mt-3 space-y-1.5"></ul>
+        </section>
+
+        </div>
+
+        <!-- Export -->
+        <section id="studio-export" class="studio-export hidden" aria-label="Export">
+          <label id="studio-format-field" class="sfield">
+            <span class="field-label">Format</span>
+            <select id="studio-format" class="select"></select>
+          </label>
+          <button id="studio-download" type="button" class="btn-primary">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+            Download
+          </button>
+          <button id="studio-to-transcribe" type="button" class="btn-ghost">Transcribe it</button>
+          <button id="studio-to-tts" type="button" class="btn-ghost">Use as voice reference</button>
+          <p class="studio-export-notes">
+            <span id="studio-format-hint" class="text-slate-400"></span>
+            <span id="studio-pending" class="hidden text-amber-300/90">Includes your unapplied pitch and effect settings.</span>
+          </p>
+        </section>
+      </div>

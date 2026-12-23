@@ -12,8 +12,10 @@ const english = read('ui-strings.json');
  */
 const MAX_UNTRANSLATED = 465;
 
+import { expandHtmlViews } from '../scripts/html-views-plugin';
+
 function visibleStrings(): string[] {
-  const html = readFileSync('index.html', 'utf8')
+  const html = expandHtmlViews(readFileSync('index.html', 'utf8'))
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/<style[\s\S]*?<\/style>/g, '')
     .replace(/<svg[\s\S]*?<\/svg>/g, '');

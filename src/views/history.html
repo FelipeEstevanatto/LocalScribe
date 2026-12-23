@@ -1,0 +1,17 @@
+<div id="view-history" class="hidden">
+        <div class="history-header">
+          <p>Transcripts, filenames and job settings stay in this browser. Source files aren't saved.</p>
+          <label><input id="history-enabled" type="checkbox" class="checkbox" /> Save history</label>
+        </div>
+        <section id="history-browser" hidden>
+          <div class="history-filters">
+            <input id="history-search" class="select" type="search" placeholder="Search files, tools, models or transcript text" aria-label="Search history" />
+            <select id="history-tool" class="select" aria-label="Filter by tool"><option value="">All tools</option></select>
+            <select id="history-period" class="select" aria-label="Filter by date">
+              <option value="0">All time</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+            </select>
+          </div>
+          <div class="history-count"><span id="history-count" role="status"></span><button id="history-clear" type="button" class="btn-ghost">Clear all</button></div>
+        </section>
+        <div id="history-list"></div>
+      </div>

@@ -1,0 +1,179 @@
+<div id="view-record" class="hidden record-studio">
+        <div class="record-grid">
+          <aside class="card record-controls">
+            <div class="record-section">
+              <fieldset id="rec-source">
+                <legend>Source</legend>
+                <label>
+                  <input name="rec-mode" type="radio" value="screen" checked />
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+                  Screen or tab
+                </label>
+                <label>
+                  <input name="rec-mode" type="radio" value="screen-webcam" />
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/><rect x="14" y="11" width="9" height="7" rx="1" fill="#24243a"/></svg>
+                  Screen + webcam
+                </label>
+                <label>
+                  <input name="rec-mode" type="radio" value="camera" />
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>
+                  Camera
+                </label>
+              </fieldset>
+              <div class="record-pair">
+                <label class="doc-field">Resolution
+                  <select id="rec-quality" class="select">
+                    <option value="2160">4K (2160p)</option>
+                    <option value="1440">1440p</option>
+                    <option value="1080" selected>1080p</option>
+                    <option value="720">720p</option>
+                    <option value="480">480p</option>
+                    <option value="0">Source size</option>
+                  </select>
+                </label>
+                <label class="doc-field">Frame rate
+                  <select id="rec-fps" class="select">
+                    <option value="60">60 fps</option>
+                    <option value="50">50 fps</option>
+                    <option value="30" selected>30 fps</option>
+                    <option value="25">25 fps</option>
+                    <option value="24">24 fps</option>
+                    <option value="15">15 fps</option>
+                  </select>
+                </label>
+              </div>
+              <details class="rec-encoding">
+                <summary>Encoding <span id="rec-codec"></span></summary>
+                <div class="record-pair">
+                  <label id="rec-format-field" class="doc-field hidden">Format
+                    <select id="rec-format" class="select"></select>
+                  </label>
+                  <label class="doc-field">Bitrate
+                    <select id="rec-bitrate" class="select">
+                      <option value="auto">Auto</option>
+                      <option value="2500000">2.5 Mbps</option>
+                      <option value="5000000">5 Mbps</option>
+                      <option value="8000000">8 Mbps</option>
+                      <option value="12000000">12 Mbps</option>
+                      <option value="20000000">20 Mbps</option>
+                      <option value="35000000">35 Mbps</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </div>
+            <div id="rec-cam-options" class="record-section hidden">
+              <p class="record-section-title">Webcam overlay</p>
+              <div class="record-pair">
+                <label class="doc-field">Position
+                  <select id="rec-cam-position" class="select">
+                    <option value="bottom-right">Bottom right</option>
+                    <option value="bottom-left">Bottom left</option>
+                    <option value="top-right">Top right</option>
+                    <option value="top-left">Top left</option>
+                    <option value="bottom-center">Bottom center</option>
+                    <option value="top-center">Top center</option>
+                    <option value="middle-left">Middle left</option>
+                    <option value="middle-right">Middle right</option>
+                    <option value="center">Center</option>
+                  </select>
+                </label>
+                <label class="doc-field">Size
+                  <select id="rec-cam-size" class="select">
+                    <option value="small">Small</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </label>
+              </div>
+              <label class="record-check"><input id="rec-cam-mirror" type="checkbox" class="checkbox" checked /> Mirror webcam</label>
+            </div>
+            <div class="record-section">
+              <div class="rec-audio">
+              <label class="record-check"><input id="rec-mic" type="checkbox" class="checkbox" checked /> Microphone</label>
+              <label id="rec-system-row" class="record-check"><input id="rec-system" type="checkbox" class="checkbox" checked /> System audio</label>
+              </div>
+              <label class="record-check"><input id="rec-countdown" type="checkbox" class="checkbox" /> 3-second countdown</label>
+            </div>
+            <div class="record-actions">
+              <button id="rec-start" type="button" class="btn-primary record-start">
+                <span class="record-start-dot" aria-hidden="true"></span>
+                <span id="rec-start-label">Start recording</span>
+              </button>
+              <button id="rec-pause" type="button" class="btn-secondary hidden">Pause</button>
+              <button id="rec-stop" type="button" class="btn-secondary record-stop hidden">Stop</button>
+            </div>
+            <p id="rec-status" class="doc-status" role="status"></p>
+          </aside>
+          <div id="rec-preview-card" class="card record-preview">
+            <div id="rec-live" class="record-live hidden">
+              <span class="record-live-dot" aria-hidden="true"></span>
+              <span id="rec-live-label">REC</span>
+              <span id="rec-timer" class="record-timer">00:00</span>
+            </div>
+            <div id="rec-starting" class="record-starting hidden" aria-live="polite">
+              <span class="record-starting-spinner" aria-hidden="true"></span>
+              <strong id="rec-starting-label">Starting screen capture</strong>
+              <span id="rec-starting-detail">Choose a screen, window, or tab in the browser prompt. The browser may pause this tab for a moment after you click Share.</span>
+            </div>
+            <div id="rec-start-countdown" class="record-countdown hidden" aria-live="assertive">
+              <span id="rec-start-countdown-number">3</span>
+              <small>Starting recording</small>
+            </div>
+            <button id="rec-preview-toggle" type="button" class="record-preview-toggle hidden" aria-pressed="false" title="Show the live preview">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+              <span id="rec-preview-toggle-label">Show preview</span>
+            </button>
+            <div id="rec-preview-guard" class="record-preview-guard hidden" aria-live="polite">
+              <span class="record-preview-guard-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 3l18 18" />
+                  <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                  <path d="M9.9 5.1A10.5 10.5 0 0112 5c5.5 0 9 7 9 7a16.4 16.4 0 01-2.1 2.9M6.6 6.6C4.6 7.9 3 10 3 12c0 0 3.5 7 9 7 1.2 0 2.3-.3 3.3-.8" />
+                </svg>
+              </span>
+              <strong>Preview hidden while sharing</strong>
+              <span>Recording continues without mirroring the captured screen inside itself.</span>
+              <span id="rec-preview-guard-detail" class="record-preview-guard-detail"></span>
+            </div>
+            <video id="rec-preview" class="hidden" autoplay muted playsinline></video>
+            <div id="rec-placeholder" class="record-empty">
+              <svg class="rec-layout" viewBox="0 0 640 360" aria-hidden="true">
+                <rect width="640" height="360" rx="14" fill="#171924"/>
+                <g id="rec-window">
+                  <path d="M0 34H640" stroke="#37394b" stroke-width="2"/>
+                  <path d="M20 17h36" stroke="#737897" stroke-width="9" stroke-linecap="round" stroke-dasharray="0 18"/>
+                  <path d="M295 161v58l16-15 13 26 12-6-13-25 23-2Z" fill="#aaaefa"/>
+                </g>
+                <svg id="rec-overlay" viewBox="0 0 160 90">
+                  <rect width="160" height="90" rx="6" fill="#373554"/>
+                  <circle cx="80" cy="36" r="17" fill="#b8b9fa"/>
+                  <path d="M46 90a34 30 0 0 1 68 0" fill="#8588cd"/>
+                </svg>
+              </svg>
+              <strong id="rec-instruction"></strong>
+              <span id="rec-hint"></span>
+            </div>
+          </div>
+        </div>
+        <div id="rec-result-box" class="card record-result hidden">
+          <div class="record-result-player">
+            <video id="rec-result" controls playsinline></video>
+            <span id="rec-result-badge" class="record-format-badge"></span>
+          </div>
+          <div class="record-result-meta">
+            <div class="record-result-copy">
+              <p class="record-result-kicker">Recording ready</p>
+              <p id="rec-result-meta" class="record-result-name"></p>
+            </div>
+            <div class="doc-actions">
+              <button id="rec-download" type="button" class="btn-primary">Download recording</button>
+              <button id="rec-open-editor" type="button" class="btn-secondary">Open in video editor</button>
+              <button id="rec-transcribe" type="button" class="btn-secondary">Transcribe</button>
+            </div>
+          </div>
+        </div>
+      </div>
