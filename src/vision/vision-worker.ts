@@ -22,9 +22,9 @@ export type VisionWorkerRequest =
     id: number;
     type: 'run';
     selection: VisionWorkerSelection;
-    image: PlainImage;
-    /** Same number for the same source image, so SAM encodes it once. */
     imageKey: number;
+    /** Omitted on later runs of the same imageKey; the worker keeps the pixels. */
+    image?: PlainImage;
     threshold?: number;
     topK?: number;
     points?: SelectPoint[];
@@ -77,11 +77,15 @@ async function handle(message: VisionWorkerRequest): Promise<void> {
       scope.postMessage({ id, type: 'done', loaded: loadedVisionModels() });
       return;
     }
-    const { image } = message;
-    const raw = lastImage?.key === message.imageKey
-      ? lastImage.raw
-      : new RawImage(image.data, image.width, image.height, image.channels);
-    lastImage = { key: message.imageKey, raw };
+    if (message.image) {
+      const image = message.image;
+      const raw = lastImage?.key === message.imageKey
+        ? lastImage.raw
+        : new RawImage(image.data, image.width, image.height, image.channels);
+      lastImage = { key: message.imageKey, raw };
+    }
+    if (!lastImage || lastImage.key !== message.imageKey) throw new Error('The image pixels are unavailable.');
+    const raw = lastImage.raw;
     const result = await runOnce({
       ...message.selection,
       onProgress,

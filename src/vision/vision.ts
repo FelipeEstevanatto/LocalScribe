@@ -399,6 +399,7 @@ let pageRun: VisionRun | null = null;
 let worker: Worker | null = null;
 let nextId = 0;
 let nextImageKey = 0;
+let sentImageKey = 0;
 const imageKeys = new WeakMap<RawImage, number>();
 const loadedKeys = new Set<string>();
 const pending = new Map<number, {
@@ -445,6 +446,7 @@ function visionWorker(): Worker {
     event.preventDefault();
     created.terminate();
     if (worker === created) worker = null;
+    sentImageKey = 0;
     loadedKeys.clear();
     const error = new Error(event.message || 'The vision worker failed.');
     for (const request of pending.values()) request.reject(error);
@@ -486,6 +488,7 @@ let webgpuFailed = false;
 function restartWorker(): void {
   worker?.terminate();
   worker = null;
+  sentImageKey = 0;
   loadedKeys.clear();
   const error = new Error('The vision worker was restarted.');
   for (const request of pending.values()) request.reject(error);
@@ -546,17 +549,22 @@ async function runInWorker(options: RunVisionOptions): Promise<VisionResult> {
     imageKey = ++nextImageKey;
     imageKeys.set(image, imageKey);
   }
-  // Copied, not transferred: the page keeps showing the source image.
-  const plain: PlainImage = { data: image.data as Uint8Array | Uint8ClampedArray, width: image.width, height: image.height, channels: image.channels };
+  // Copy on the first run for this image, since the page keeps showing it.
+  // Later runs (such as SAM clicks) reuse the copy held by the worker.
+  const sendImage = imageKey !== sentImageKey;
+  const plain: PlainImage | undefined = sendImage
+    ? { data: image.data as Uint8Array | Uint8ClampedArray, width: image.width, height: image.height, channels: image.channels }
+    : undefined;
   const reply = await post({
     type: 'run',
     selection: plainSelection(options),
-    image: plain,
+    ...(plain ? { image: plain } : {}),
     imageKey,
     threshold: options.threshold,
     topK: options.topK,
     points: options.points,
   }, options.onProgress);
+  if (sendImage) sentImageKey = imageKey;
   return unpack(reply.result as VisionResult);
 }
 

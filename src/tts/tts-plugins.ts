@@ -318,13 +318,22 @@ export class SupertonicPlugin implements TtsPlugin {
       // a WebGPU retry the graphs come back from the Cache API.
       const create = async (backend: 'webgpu' | 'wasm') => {
         const ort = await getOrt(backend);
-        const options = { executionProviders: [backend], graphOptimizationLevel: 'all' } as Parameters<OrtModule['InferenceSession']['create']>[1];
         const sessions = {} as Record<SupertonicGraph, OrtSession>;
         try {
           for (const name of Object.keys(SUPERTONIC_GRAPHS) as SupertonicGraph[]) {
             const graph = SUPERTONIC_GRAPHS[name];
             const bytes = await supertonicFetch(graph.file, graph.bytes, report(graph.file), signal);
             onProgress({ text: `Starting Supertonic 3 · ${name}…` });
+            const outputs = backend === 'webgpu'
+              ? name === 'encoder' ? { text_emb: 'gpu-buffer' as const }
+                : name === 'estimator' ? { denoised_latent: 'gpu-buffer' as const }
+                  : undefined
+              : undefined;
+            const options = {
+              executionProviders: [backend],
+              graphOptimizationLevel: 'all',
+              ...(outputs ? { preferredOutputLocation: outputs } : {}),
+            } as Parameters<OrtModule['InferenceSession']['create']>[1];
             sessions[name] = await ort.InferenceSession.create(new Uint8Array(bytes), options);
           }
         } catch (error) {
@@ -377,36 +386,55 @@ export class SupertonicPlugin implements TtsPlugin {
     const textIds = new ort.Tensor('int64', BigInt64Array.from(ids), [1, ids.length]);
     const textMask = new ort.Tensor('float32', new Float32Array(ids.length).fill(1), [1, 1, ids.length]);
 
-    const { duration } = await sessions.duration.run({ text_ids: textIds, style_dp: style.dp, text_mask: textMask });
+    const durationResult = await sessions.duration.run({ text_ids: textIds, style_dp: style.dp, text_mask: textMask });
+    const duration = durationResult.duration;
     const seconds = (duration.data as Float32Array)[0] / speed;
-    const { text_emb: textEmb } = await sessions.encoder.run({ text_ids: textIds, style_ttl: style.ttl, text_mask: textMask });
+    duration.dispose();
+    const encoderResult = await sessions.encoder.run({ text_ids: textIds, style_ttl: style.ttl, text_mask: textMask });
+    const textEmb = encoderResult.text_emb;
 
     const wavLength = Math.floor(seconds * SUPERTONIC_RATE);
     const latentLength = Math.max(1, Math.ceil(wavLength / (SUPERTONIC_CHUNK * SUPERTONIC_COMPRESS)));
     const latentDim = SUPERTONIC_LATENT * SUPERTONIC_COMPRESS;
-    let latent = new Float32Array(latentDim * latentLength);
+    const latent = new Float32Array(latentDim * latentLength);
     for (let i = 0; i < latent.length; i += 1) {
       const u1 = Math.max(1e-10, Math.random());
       latent[i] = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * Math.random());
     }
     const latentMask = new ort.Tensor('float32', new Float32Array(latentLength).fill(1), [1, 1, latentLength]);
     const totalStep = new ort.Tensor('float32', Float32Array.of(SUPERTONIC_STEPS), [1]);
-    for (let step = 0; step < SUPERTONIC_STEPS; step += 1) {
-      const result = await sessions.estimator.run({
-        noisy_latent: new ort.Tensor('float32', latent, [1, latentDim, latentLength]),
-        text_emb: textEmb,
-        style_ttl: style.ttl,
-        text_mask: textMask,
-        latent_mask: latentMask,
-        total_step: totalStep,
-        current_step: new ort.Tensor('float32', Float32Array.of(step), [1]),
-      });
-      latent = Float32Array.from(result.denoised_latent.data as Float32Array);
-      onStep(step + 1);
+    const currentStepData = new Float32Array(1);
+    const currentStep = new ort.Tensor('float32', currentStepData, [1]);
+    const owned: OrtTensor[] = [
+      new ort.Tensor('float32', latent, [1, latentDim, latentLength]),
+    ];
+    let latentTensor = owned[0];
+    try {
+      for (let step = 0; step < SUPERTONIC_STEPS; step += 1) {
+        currentStepData[0] = step;
+        const result = await sessions.estimator.run({
+          noisy_latent: latentTensor,
+          text_emb: textEmb,
+          style_ttl: style.ttl,
+          text_mask: textMask,
+          latent_mask: latentMask,
+          total_step: totalStep,
+          current_step: currentStep,
+        });
+        latentTensor = result.denoised_latent;
+        owned.push(latentTensor);
+        onStep(step + 1);
+      }
+      const { wav_tts: wav } = await sessions.vocoder.run({ latent: latentTensor });
+      const data = wav.data as Float32Array;
+      const pcm = data.slice(0, Math.min(data.length, wavLength));
+      wav.dispose();
+      return pcm;
+    } finally {
+      textEmb.dispose();
+      currentStep.dispose();
+      for (const tensor of owned) tensor.dispose();
     }
-    const { wav_tts: wav } = await sessions.vocoder.run({ latent: new ort.Tensor('float32', latent, [1, latentDim, latentLength]) });
-    const data = wav.data as Float32Array;
-    return data.slice(0, Math.min(data.length, wavLength));
   }
 
   async speak({ text, voice, speed, language, signal, onProgress, onChunk }: PluginSpeakOptions): Promise<{ samples: Float32Array; sampleRate: number }> {

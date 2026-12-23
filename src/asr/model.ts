@@ -1992,7 +1992,7 @@ async function createSession({
     executionProviders: webgpuOnly ? ['webgpu'] : preferWebGPU ? ['webgpu', 'wasm'] : ['wasm'],
     ...(externalData.length ? { externalData } : {}),
     graphOptimizationLevel: 'all',
-    preferredOutputLocation,
+    preferredOutputLocation: preferWebGPU ? preferredOutputLocation : 'cpu',
     extra,
   };
 
@@ -2010,6 +2010,7 @@ async function createSession({
     const fallbackOptions: Record<string, unknown> = {
       ...baseOptions,
       executionProviders: ['wasm'],
+      preferredOutputLocation: 'cpu',
     };
     const session = await ort.InferenceSession.create(
       graphBytes,
@@ -4168,36 +4169,42 @@ export class AsrEngine {
     const open = async (
       graphRole: ModelFileRole,
       dataRole: ModelFileRole,
-      preferredOutputLocation?: SessionOptions['preferredOutputLocation'],
+      preferredOutputLocation?:
+        | SessionOptions['preferredOutputLocation']
+        | ((graph: ArrayBuffer) => SessionOptions['preferredOutputLocation']),
     ) => {
       assertActive();
       const spec = specs.find((file) => file.role === dataRole);
       const shard = graphRole === 'encoderGraph' && specs.find(file => file.role === 'encoderData2');
       this.emit({ phase: 'session', message: `Loading ${spec?.name ?? graphRole}…` });
+      const graph = await modelDataToArrayBuffer(requireFile(graphRole));
+      const outputLocation = typeof preferredOutputLocation === 'function'
+        ? preferredOutputLocation(graph)
+        : preferredOutputLocation;
       const { session, backend } = await createSession({
         ort,
-        graph: await modelDataToArrayBuffer(requireFile(graphRole)),
+        graph,
         data: requireFile(dataRole),
         dataName: spec?.name.split('/').at(-1),
         label: this.model.name,
         preferWebGPU: this.useWebGPU,
         secondShard: shard ? { path: shard.name.split('/').at(-1)!, data: requireFile(shard.role) } : undefined,
         webgpuOnly: Boolean(this.model.requiresWebGPU),
-        preferredOutputLocation,
+        preferredOutputLocation: outputLocation,
         onWarning: (message) => this.recordWarning(message),
       });
       if (graphRole === 'encoderGraph' || backend === 'wasm') this.backend = backend;
       blobs.delete(graphRole);
       blobs.delete(dataRole);
       if (shard) blobs.delete(shard.role);
-      return session;
+      return { session, backend };
     };
 
     if (this.model.pipeline === 'nemotron') {
       const { Nemotron } = await import('./nemotron.ts');
-      this.encoder = await open('encoderGraph', 'encoderData');
-      this.decoder = await open('decoderGraph', 'decoderData');
-      this.joint = await open('jointGraph', 'jointData');
+      this.encoder = (await open('encoderGraph', 'encoderData')).session;
+      this.decoder = (await open('decoderGraph', 'decoderData')).session;
+      this.joint = (await open('jointGraph', 'jointData')).session;
       const vocab = await modelDataToText(requireFile('vocab'));
       assertActive();
       this.nemotron = new Nemotron(ort, this.encoder, this.decoder, this.joint, vocab, this.language);
@@ -4205,9 +4212,12 @@ export class AsrEngine {
     }
 
     if (cohere) {
-      const { CohereAsr } = await import('./cohere-asr.ts');
-      this.encoder = await open('encoderGraph', 'encoderData');
-      this.decoder = await open('decoderGraph', 'decoderData');
+      const { CohereAsr, cohereDecoderOutputLocations, cohereEncoderOutputLocations } = await import('./cohere-asr.ts');
+      // Keep decoder KV caches on the GPU only when both sessions run there.
+      const decoderResult = await open('decoderGraph', 'decoderData', cohereDecoderOutputLocations);
+      const decoderGpu = decoderResult.backend === 'webgpu';
+      this.decoder = decoderResult.session;
+      this.encoder = (await open('encoderGraph', 'encoderData', decoderGpu ? cohereEncoderOutputLocations : undefined)).session;
       const features = await modelDataToText(requireFile('preprocessor'));
       const tokenizer = await modelDataToText(requireFile('tokenizer'));
       const config = await modelDataToText(requireFile('tokenizerConfig'));
@@ -4222,9 +4232,9 @@ export class AsrEngine {
     const config = await modelDataToText(requireFile('tokenizerConfig'));
     const preprocessor = JSON.parse(await modelDataToText(requireFile('preprocessor')));
     const tokenizer = new QwenTokenizer(vocab, merges, config);
-    this.encoder = await open('encoderGraph', 'encoderData');
-    this.embedding = await open('embedTokens', 'embedTokensData');
-    this.decoder = await open('decoderGraph', 'decoderData', qwenWebGpuOutputLocations());
+    this.encoder = (await open('encoderGraph', 'encoderData')).session;
+    this.embedding = (await open('embedTokens', 'embedTokensData')).session;
+    this.decoder = (await open('decoderGraph', 'decoderData', qwenWebGpuOutputLocations())).session;
     assertActive();
     this.qwenWebGpu = new QwenWebGpu(
       ort, this.encoder, this.embedding, this.decoder, tokenizer, preprocessor, this.language,

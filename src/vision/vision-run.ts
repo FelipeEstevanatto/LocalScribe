@@ -157,27 +157,46 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
           dtype: dtype === 'fp16' ? 'q4f16' : 'q4',
         } as never);
         // Encode each image once; clicks only rerun the small decoder.
-        let encoded: { image: RawImage; inputs: Record<string, unknown>; embeddings: Record<string, unknown> } | null = null;
+        let encoded: {
+          image: RawImage;
+          originalSizes: [number, number][];
+          reshapedSizes: [number, number][];
+          embeddings: Record<string, unknown>;
+        } | null = null;
         const select = async (image: RawImage, points: SelectPoint[]) => {
           if (encoded?.image !== image) {
             onProgress?.({ phase: 'running', text: 'Encoding the image (once per image)…', percent: 40 });
             const inputs = await processor(image) as Record<string, unknown>;
             const embeddings = await (network as unknown as { get_image_embeddings: (inputs: unknown) => Promise<Record<string, unknown>> }).get_image_embeddings(inputs);
-            encoded = { image, inputs, embeddings };
+            encoded = {
+              image,
+              originalSizes: inputs.original_sizes as [number, number][],
+              reshapedSizes: inputs.reshaped_input_sizes as [number, number][],
+              embeddings,
+            };
           }
           onProgress?.({ phase: 'running', text: 'Selecting…', percent: 85 });
-          const prompt = await processor(image, {
-            input_points: [[points.map((point) => [point.x, point.y])]],
-            input_labels: [[points.map((point) => (point.positive ? 1 : 0))]],
-          }) as Record<string, unknown>;
+          // Prompt tensors only need the stored resize factors. Re-running the
+          // image processor here would resize the full image again on every click.
+          const [[originalHeight, originalWidth]] = encoded.originalSizes;
+          const [[reshapedHeight, reshapedWidth]] = encoded.reshapedSizes;
+          const scaleX = reshapedWidth / originalWidth;
+          const scaleY = reshapedHeight / originalHeight;
+          const coords = new Float32Array(points.length * 2);
+          const labels = new BigInt64Array(points.length);
+          points.forEach((point, index) => {
+            coords[index * 2] = point.x * scaleX;
+            coords[index * 2 + 1] = point.y * scaleY;
+            labels[index] = point.positive ? 1n : 0n;
+          });
           const outputs = await network({
             ...encoded.embeddings,
-            input_points: prompt.input_points,
-            input_labels: prompt.input_labels,
+            input_points: new transformers.Tensor('float32', coords, [1, 1, points.length, 2]),
+            input_labels: new transformers.Tensor('int64', labels, [1, 1, points.length]),
           } as never) as { pred_masks: InstanceType<typeof transformers.Tensor>; iou_scores: InstanceType<typeof transformers.Tensor> };
           const masks = await (processor as unknown as {
             post_process_masks: (...args: unknown[]) => Promise<InstanceType<typeof transformers.Tensor>[]>;
-          }).post_process_masks(outputs.pred_masks, prompt.original_sizes, prompt.reshaped_input_sizes);
+          }).post_process_masks(outputs.pred_masks, encoded.originalSizes, encoded.reshapedSizes);
           // Masks come as [1, point batch, candidates, H, W]; keep the best candidate.
           const scores = outputs.iou_scores.data as Float32Array;
           let best = 0;
