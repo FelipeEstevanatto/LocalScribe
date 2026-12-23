@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildExport, csvCell, realignSegments, realignSpeakerSegments } from '../src/exports';
+import { buildExport, csvCell, realignSegments, realignSpeakerSegments } from '../src/app/exports.ts';
 
 const segments = [
   { start: 0, end: 2, text: 'hello there world' },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { defaultGraphic, safeCssColor, safeSvgSource, sanitizeGraphic } from '../src/video-graphics';
+import { defaultGraphic, safeCssColor, safeSvgSource, sanitizeGraphic } from '../src/video/video-graphics.ts';
 
 describe('project graphic sanitising', () => {
   test('rejects external SVG sources', () => {

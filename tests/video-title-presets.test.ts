@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { drawCaption, normalizeTextStyle, titleTextParts } from '../src/captions';
-import { findTitlePreset, TITLE_PRESETS, titlePresetStyle } from '../src/video-title-presets';
+import { drawCaption, normalizeTextStyle, titleTextParts } from '../src/video/captions.ts';
+import { findTitlePreset, TITLE_PRESETS, titlePresetStyle } from '../src/video/video-title-presets.ts';
 
 test('each preset supplies an independent, distinct style for an editable title', () => {
   const styles = TITLE_PRESETS.map(titlePresetStyle);

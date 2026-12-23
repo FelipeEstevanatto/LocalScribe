@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   addWavePlane, appendWaveformProgress, buildWaveform, makeEnvelope, overviewEnvelope, readWaveRange,
-} from '../src/video-waveform';
+} from '../src/video/video-waveform.ts';
 
 test('waveform keeps one-sample transients of either polarity across channels and decode chunks', () => {
   const waveform = makeEnvelope(4);

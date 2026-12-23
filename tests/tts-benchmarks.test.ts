@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import snapshot from '../src/tts-benchmarks.json';
-import { voiceBenchmark, voiceIds } from '../src/tts-benchmarks';
+import snapshot from '../src/tts/data/tts-benchmarks.json';
+import { voiceBenchmark, voiceIds } from '../src/tts/tts-benchmarks.ts';
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 for (const locale of ['en', 'pt-BR'] as const) {

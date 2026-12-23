@@ -212,7 +212,7 @@ for (let run = 0; run < RUNS; run += 1) {
     });
     await page.setInputFiles('#bench-file', join(media, 'recording.webm'));
     const result = await page.evaluate(async () => {
-      const { sharedMedia } = await import('/src/media-router.ts');
+      const { sharedMedia } = await import('/src/audio/media-router.ts');
       const file = document.querySelector('#bench-file').files[0];
       const start = performance.now();
       const decoded = await sharedMedia().decode(file, { signal: new AbortController().signal });
@@ -232,7 +232,7 @@ for (let run = 0; run < RUNS; run += 1) {
     });
     await page.setInputFiles('#bench-file', join(media, 'silence24.mp3'));
     const result = await page.evaluate(async () => {
-      const { trimSilenceFile } = await import('/src/audio-silence.ts');
+      const { trimSilenceFile } = await import('/src/asr/audio-silence.ts');
       const file = document.querySelector('#bench-file').files[0];
       const start = performance.now();
       const blob = await trimSilenceFile(file, 'mp3', { signal: new AbortController().signal });

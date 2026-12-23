@@ -6,7 +6,7 @@ import {
   providerNeedsKey,
   resolveAiStyle,
   type AiSettings,
-} from '../src/video-ai';
+} from '../src/video/video-ai.ts';
 
 const baseSettings: AiSettings = {
   provider: 'openai',

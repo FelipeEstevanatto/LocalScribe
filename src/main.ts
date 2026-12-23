@@ -1,8 +1,8 @@
 import './style.css';
-import './speech.css';
-import './transcribe.css';
-import { pageAtPath, pageFor, pagePath, pageSchema, previewFile, relatedPages, type AppView } from './app-pages';
-import { setupDirectory } from './tool-directory';
+import './asr/speech.css';
+import './asr/transcribe.css';
+import { pageAtPath, pageFor, pagePath, pageSchema, previewFile, relatedPages, type AppView } from './app/app-pages.ts';
+import { setupDirectory } from './app/tool-directory.ts';
 import {
   TARGET_SAMPLE_RATE,
   computePeaks,
@@ -14,7 +14,7 @@ import {
   isSupportedFile,
   splitAtSilence,
   type DecodedAudio,
-} from './audio';
+} from './asr/audio.ts';
 import {
   SUPPORTED_MODELS,
   WASM_ONLY_PIPELINES,
@@ -27,40 +27,40 @@ import {
   type ModelId,
   type ModelVariant,
   type SupportedModel,
-} from './catalog';
-import { AppError, errorMessage as describeError, isAbortError } from './errors';
-import { AsrClient } from './asr-client';
-import { setupAppLocale } from './app-locale';
-import { setupI18n, translateUi } from './i18n';
-import type { setupAudioStudio } from './audio-studio';
-import type { setupVideoMerge } from './video-merge';
-import type { setupDocumentStudio } from './document-studio';
-import type { setupConverterStudio } from './converter-studio';
-import type { setupRecordStudio } from './recorder-studio';
-import { listVideoProjects } from './video-projects';
-import type { setupQuickTools } from './quick-tools';
-import { TransferMeter, WorkMeter } from './transfer';
-import type { SpeakerLine } from './diarization';
-import { KalePlugin } from './kale';
-import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts-plugins';
-import { isEnglishOnlyEngine, prepareSpeechText } from './tts-text';
-import { captureControls, restoreControls, filterHistory, jobSettings } from './job-history';
-import { setupVisionPicker } from './vision-picker';
-import { setupJobTray, type JobHandle } from './jobs';
-import { renderEngineStorage, setupOpenMenu, setupShortcutSheet } from './app-ux';
-import { sharedFfmpeg } from './audio-ffmpeg';
-import { SAMPLE_TRANSCRIPT, wordErrorRate } from './benchmark';
-import { addWavePeaks, openWaveSource, streamWaveChunks, summarizeWave, type WaveSource } from './wave-source';
-import { buildExport, EXPORT_FORMATS, realignSegments, realignSpeakerSegments, type ExportFormat, type ExportSegment } from './exports';
+} from './asr/catalog.ts';
+import { AppError, errorMessage as describeError, isAbortError } from './app/errors.ts';
+import { AsrClient } from './asr/asr-client.ts';
+import { setupAppLocale } from './app/app-locale.ts';
+import { setupI18n, translateUi } from './app/i18n.ts';
+import type { setupAudioStudio } from './audio/audio-studio.ts';
+import type { setupVideoMerge } from './video/video-merge.ts';
+import type { setupDocumentStudio } from './documents/document-studio.ts';
+import type { setupConverterStudio } from './quick-tools/converter-studio.ts';
+import type { setupRecordStudio } from './audio/recorder-studio.ts';
+import { listVideoProjects } from './video/video-projects.ts';
+import type { setupQuickTools } from './quick-tools/quick-tools.ts';
+import { TransferMeter, WorkMeter } from './app/transfer.ts';
+import type { SpeakerLine } from './asr/diarization.ts';
+import { KalePlugin } from './tts/kale.ts';
+import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts/tts-plugins.ts';
+import { isEnglishOnlyEngine, prepareSpeechText } from './tts/tts-text.ts';
+import { captureControls, restoreControls, filterHistory, jobSettings } from './app/job-history.ts';
+import { setupVisionPicker } from './vision/vision-picker.ts';
+import { setupJobTray, type JobHandle } from './app/jobs.ts';
+import { renderEngineStorage, setupOpenMenu, setupShortcutSheet } from './app/app-ux.ts';
+import { sharedFfmpeg } from './audio/audio-ffmpeg.ts';
+import { SAMPLE_TRANSCRIPT, wordErrorRate } from './app/benchmark.ts';
+import { addWavePeaks, openWaveSource, streamWaveChunks, summarizeWave, type WaveSource } from './audio/wave-source.ts';
+import { buildExport, EXPORT_FORMATS, realignSegments, realignSpeakerSegments, type ExportFormat, type ExportSegment } from './app/exports.ts';
 import {
   clearRecoverySegments, isRecoveryEnabled, loadRecoveryQueue, pendingRecoveryFile, recoveryFile,
   resumeSegments, sameRecoveryFile, saveRecoveryQueue, saveRecoverySegments, setRecoveryEnabled,
   type RecoveryQueueEntry, type RecoveryRun,
-} from './transcription-recovery';
-import { modelFit, modelNeedsWebGpu, prefersCompactModel, readDeviceProfile, type DeviceProfile } from './capabilities';
-import { JOB_PRESETS, type JobPreset } from './presets';
-import { MicrophoneRecorder } from './recorder';
-import { polishTranscript } from './postprocess';
+} from './asr/transcription-recovery.ts';
+import { modelFit, modelNeedsWebGpu, prefersCompactModel, readDeviceProfile, type DeviceProfile } from './app/capabilities.ts';
+import { JOB_PRESETS, type JobPreset } from './asr/presets.ts';
+import { MicrophoneRecorder } from './audio/recorder.ts';
+import { polishTranscript } from './asr/postprocess.ts';
 import {
   clearHistory,
   deleteHistory,
@@ -74,7 +74,7 @@ import {
   type HistoryEntry,
   type HistoryItem,
   type SavedJob,
-} from './history';
+} from './app/history.ts';
 import {
   KOKORO_VOICES,
   KokoroEngine,
@@ -87,10 +87,10 @@ import {
   type TtsResult,
   type PhonemizerMode,
   type KokoroMode,
-} from './tts';
+} from './tts/tts.ts';
 import type { RawImage } from '@huggingface/transformers';
-import { WOOF_LICENSE, WOOF_VOICES, WoofTtsEngine, type WoofProgress } from './woof-tts';
-import { clearPaddleOcrVlStorage, PADDLEOCR_VL_CACHE, paddlePrecision } from './paddleocr-vl-storage';
+import { WOOF_LICENSE, WOOF_VOICES, WoofTtsEngine, type WoofProgress } from './tts/woof-tts.ts';
+import { clearPaddleOcrVlStorage, PADDLEOCR_VL_CACHE, paddlePrecision } from './ocr/paddleocr-vl-storage.ts';
 import {
   VISION_TASKS,
   getVisionModel,
@@ -104,14 +104,14 @@ import {
   type SelectPoint,
   type VisionResult,
   type VisionTaskId,
-} from './vision';
+} from './vision/vision.ts';
 import {
   REVERB_LANGUAGES,
   REVERB_LICENSE,
   ReverbEngine,
   type ReverbProgress,
   type ReverbVoice,
-} from './reverb';
+} from './tts/reverb.ts';
 import {
   clearModelCache,
   clearOtherCachedModel,
@@ -126,7 +126,7 @@ import {
   type Backend,
   type CacheStatus,
   type WebGpuStatus,
-} from './model';
+} from './asr/model.ts';
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -679,7 +679,7 @@ let audioEditor: AudioStudio | null = null;
 let audioEditorPromise: Promise<AudioStudio> | null = null;
 
 function loadAudioEditor(): Promise<AudioStudio> {
-  return audioEditorPromise ??= import('./audio-studio').then(({ setupAudioStudio: setup }) => {
+  return audioEditorPromise ??= import('./audio/audio-studio.ts').then(({ setupAudioStudio: setup }) => {
     audioEditor = setup(els.viewAudio, {
       onTool: id => setPage('audio', id),
       useWebGPU: variant => state.webgpu.supported && !state.forceCpu && (variant !== 'mel' || !!state.webgpu.shaderF16),
@@ -726,7 +726,7 @@ let videoEditor: VideoEditor | null = null;
 let videoEditorPromise: Promise<VideoEditor> | null = null;
 
 function loadVideoEditor(): Promise<VideoEditor> {
-  return videoEditorPromise ??= import('./video-merge').then(({ setupVideoMerge: setup }) => {
+  return videoEditorPromise ??= import('./video/video-merge.ts').then(({ setupVideoMerge: setup }) => {
     videoEditor = setup(els.viewVideo, {
       download: saveBlob,
       getTranscriptCues: () => {
@@ -761,7 +761,7 @@ let documentStudio: DocumentStudio | null = null;
 let documentStudioPromise: Promise<DocumentStudio> | null = null;
 
 function loadDocumentStudio(): Promise<DocumentStudio> {
-  return documentStudioPromise ??= import('./document-studio').then(({ setupDocumentStudio: setup }) => {
+  return documentStudioPromise ??= import('./documents/document-studio.ts').then(({ setupDocumentStudio: setup }) => {
     documentStudio = setup(els.viewDocuments, {
       trackJob: label => startJob(label, 'documents'), download: saveBlob, onTool: id => setPage('documents', id) });
     return documentStudio;
@@ -776,7 +776,7 @@ let recordStudio: RecordStudio | null = null;
 let recordStudioPromise: Promise<RecordStudio> | null = null;
 
 function loadRecordStudio(): Promise<RecordStudio> {
-  return recordStudioPromise ??= import('./recorder-studio').then(({ setupRecordStudio: setup }) => {
+  return recordStudioPromise ??= import('./audio/recorder-studio.ts').then(({ setupRecordStudio: setup }) => {
     recordStudio = setup(els.viewRecord, {
       trackJob: label => startJob(label, 'record'),
       download: saveBlob,
@@ -800,7 +800,7 @@ let quickTools: ReturnType<typeof setupQuickTools> | null = null;
 let quickToolsPromise: Promise<ReturnType<typeof setupQuickTools>> | null = null;
 
 function loadQuickTools(): Promise<ReturnType<typeof setupQuickTools>> {
-  return quickToolsPromise ??= import('./quick-tools').then(({ setupQuickTools }) => {
+  return quickToolsPromise ??= import('./quick-tools/quick-tools.ts').then(({ setupQuickTools }) => {
     quickTools = setupQuickTools(els.viewTools, {
       trackJob: label => startJob(label, 'tools'),
       onTool: id => setPage('tools', id),
@@ -823,7 +823,7 @@ let converterStudio: ReturnType<typeof setupConverterStudio> | null = null;
 let converterStudioPromise: Promise<ReturnType<typeof setupConverterStudio>> | null = null;
 
 function loadConverterStudio(): Promise<ReturnType<typeof setupConverterStudio>> {
-  return converterStudioPromise ??= import('./converter-studio').then(({ setupConverterStudio }) => {
+  return converterStudioPromise ??= import('./quick-tools/converter-studio.ts').then(({ setupConverterStudio }) => {
     converterStudio = setupConverterStudio(els.viewConverter, {
       trackJob: label => jobTray.start(label, 'converter'),
       onConverted(item, section) {
@@ -2505,7 +2505,7 @@ async function handleFile(file: File): Promise<'cancelled' | void> {
 
   try {
     const source = await openWaveSource(file);
-    const streamed = source ? (source.duration >= 120 ? source : null) : await import('./media-wave-source')
+    const streamed = source ? (source.duration >= 120 ? source : null) : await import('./video/media-wave-source.ts')
       .then(({ openMediaWaveSource }) => openMediaWaveSource(file, controller.signal));
     const decoded = streamed ?? await decodeAudioFile(file, {
       signal: controller.signal,
@@ -4914,7 +4914,7 @@ async function detectSpeakers(): Promise<void> {
   const controller = new AbortController();
   try {
     const { alignSpeakers, loadDiarizer, speakerProbabilities, speakerTurns, wordsFromSegments } =
-      await import('./diarization');
+      await import('./asr/diarization.ts');
     await loadDiarizer({
       webgpu: state.webgpu.supported && !state.forceCpu,
       shaderF16: Boolean(state.webgpu.shaderF16),
@@ -6422,7 +6422,7 @@ function renderModelComparison(): void {
 }
 
 function renderPerformanceChart(): void {
-  void import('./model-chart').then(({ renderModelChart }) => {
+  void import('./app/model-chart.ts').then(({ renderModelChart }) => {
     if (currentView !== 'models' || els.attExtra.hidden) return;
     renderModelChart(els.modelChart, {
       onOpenOcr: () => navigate('vision', { tool: 'ocr-vl' }),
@@ -6991,8 +6991,8 @@ function updateTranscriptButtons(): void {
 let reviewDecisions: NonNullable<HistoryEntry['review']> = [];
 
 async function reviewTranscript() {
-  const { openReview } = await import('./transcript-review');
-  const { reviewText } = await import('./review');
+  const { openReview } = await import('./app/transcript-review.ts');
+  const { reviewText } = await import('./app/review.ts');
   const text = els.transcript.value;
   if (!text.trim() || state.busy !== 'idle' || diarizing) return;
   const source = speakerLines ? speakerExportSegments() : state.segments;

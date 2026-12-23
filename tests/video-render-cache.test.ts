@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { PreviewRenderCache, type CacheFrame } from '../src/video-render-cache';
+import { PreviewRenderCache, type CacheFrame } from '../src/video/video-render-cache.ts';
 
 class Frame implements CacheFrame {
   closed = false;

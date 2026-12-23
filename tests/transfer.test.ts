@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { joinGraph, stemMixGraph } from '../src/audio-edit';
-import { formatEta, TransferMeter, WorkMeter } from '../src/transfer';
+import { joinGraph, stemMixGraph } from '../src/audio/audio-edit.ts';
+import { formatEta, TransferMeter, WorkMeter } from '../src/app/transfer.ts';
 
 test('transfer meter reports speed and time left from cumulative bytes', () => {
   const meter = new TransferMeter();

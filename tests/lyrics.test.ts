@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { splitLyricLines } from '../src/audio-studio';
+import { splitLyricLines } from '../src/audio/audio-studio.ts';
 
 test('lyrics split at pauses and sentence ends when word timings exist', () => {
   const words = ['Hello', 'world.', 'How', 'are', 'you', 'today'].map((text, i) => ({ text, start: i < 3 ? i * 0.4 : 3 + i * 0.3, end: (i < 3 ? i * 0.4 : 3 + i * 0.3) + 0.3 }));

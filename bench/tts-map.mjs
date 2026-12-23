@@ -1,7 +1,7 @@
 // Generate WAVs through the real UI, then score them with models-stt.mjs.
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';
-import { referenceWords } from '../src/benchmark.ts';
+import { referenceWords } from '../src/app/benchmark.ts';
 import { Mp3Encoder } from '@breezystack/lamejs';
 
 const experimental = process.env.WOOF_DEVICE === 'ar';
@@ -97,7 +97,7 @@ async function generate(browser, id, locale) {
   if (kokoro === 'webgpu') {
     // Dev server only. Confirm execution inside the worker, independently of the UI label.
     page.on('console', m => { if (m.text() === 'Kokoro GPU submit') submissions++; });
-    await page.context().route('**/src/kokoro-worker.ts*', async route => {
+    await page.context().route('**/src/tts/kokoro-worker.ts*', async route => {
       const response = await route.fetch();
       await route.fulfill({ response, body: await response.text() + `
         const submit = GPUQueue.prototype.submit;
@@ -262,7 +262,7 @@ async function score(report) {
   for (const run of runs) await preview(run.clips[0].file);
   const sets = Object.fromEntries(Object.entries(prompts).map(([locale, texts]) =>
     [locale, { text: texts[0], words: texts.map(t => referenceWords(t).length) }]));
-  await Bun.write('src/tts-benchmarks.json', JSON.stringify({ browser: runs[0].browser, sets, rows }, null, 2)
+  await Bun.write('src/tts/data/tts-benchmarks.json', JSON.stringify({ browser: runs[0].browser, sets, rows }, null, 2)
     .replace(/\[\s+([\d.,\s]+)\]/g, (_, values) => '[' + values.trim().replace(/\s+/g, ' ') + ']') + '\n');
 }
 

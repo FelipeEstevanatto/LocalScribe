@@ -13,14 +13,14 @@
 <body>
   <div id="stages"></div>
   <script type="module">
-    import { createGlPreview } from '/src/video-gl-preview.ts';
+    import { createGlPreview } from '/src/video/video-gl-preview.ts';
     import { imageScores } from '/scripts/parity-metrics.js';
-    import { createWebGpuPreview } from '/src/video-webgpu-preview.ts';
-    import { renderPreviewToTarget } from '/src/video-preview-capture.ts';
-    import { buildPreviewFramePlan } from '/src/video-preview-plan.ts';
+    import { createWebGpuPreview } from '/src/video/video-webgpu-preview.ts';
+    import { renderPreviewToTarget } from '/src/video/video-preview-capture.ts';
+    import { buildPreviewFramePlan } from '/src/video/video-preview-plan.ts';
     import {
       applyPixelEffects, compositeOperation, cssFilter, drawMask, hasPixelEffects, normalizeEffects,
-    } from '/src/video-effects.ts';
+    } from '/src/video/video-effects.ts';
 
     const WIDTH = 640;
     const HEIGHT = 360;

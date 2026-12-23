@@ -9,7 +9,7 @@
 // browser console. Every number is wall time on the main thread unless named
 // otherwise. Fixtures come from /temp/perf/fixtures/ (see bench/PERF-RUNBOOK.md).
 import { generateProject, type ScenarioId, type ProxyRef } from './video-project-gen';
-import { createZip, readZip } from '../src/zip';
+import { createZip, readZip } from '../src/app/zip.ts';
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 

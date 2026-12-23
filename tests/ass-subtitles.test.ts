@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { assDialogueWithText, assEventSpans, assScriptWithEdits, readAssCues, readAssCueStyle } from '../src/ass-subtitles';
+import { assDialogueWithText, assEventSpans, assScriptWithEdits, readAssCues, readAssCueStyle } from '../src/video/ass-subtitles.ts';
 
 const script = [
   '[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1280', 'PlayResY: 720',

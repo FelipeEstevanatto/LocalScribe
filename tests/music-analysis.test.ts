@@ -1,7 +1,7 @@
-import { createEnvelope } from '../src/studio-waveform';
+import { createEnvelope } from '../src/audio/studio-waveform.ts';
 import { expect, test } from 'bun:test';
-import { analyzeTrack, tappedTempo } from '../src/music-analysis';
-import type { EditorAudio } from '../src/audio-edit';
+import { analyzeTrack, tappedTempo } from '../src/audio/music-analysis.ts';
+import type { EditorAudio } from '../src/audio/audio-edit.ts';
 
 const audio: EditorAudio = {
   sampleRate: 22050,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isEnglishOnlyEngine, prepareSpeechText } from '../src/tts-text';
+import { isEnglishOnlyEngine, prepareSpeechText } from '../src/tts/tts-text.ts';
 
 describe('speech text preparation', () => {
   test('removes SSML and HTML tags instead of reading them aloud', () => {

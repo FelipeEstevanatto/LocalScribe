@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { normalizeEffects } from '../src/video-effects';
+import { normalizeEffects } from '../src/video/video-effects.ts';
 import {
   VIDEO_EFFECTS,
   applyVideoEffect,
   resetVideoEffects,
   type VideoEffectPreset,
-} from '../src/video-effect-presets';
+} from '../src/video/video-effect-presets.ts';
 
 const preset = (id: string): VideoEffectPreset => {
   const found = VIDEO_EFFECTS.find((effect) => effect.id === id);

@@ -1,0 +1,26 @@
+# Browser checks
+
+These Playwright scripts drive the real app in a browser. They are separate from `bun test`, which runs the unit suite in `tests/*.test.ts`.
+
+## Running
+
+Start the dev or preview server, then run a script with `SMOKE_URL` pointing at it:
+
+```sh
+bun run dev -- --host 127.0.0.1 --port 5174
+SMOKE_URL=http://127.0.0.1:5174/ bun tests/browser/browser-directory.mjs
+```
+
+Set `BROWSER_PATH` to an installed Chromium, Chrome, or Edge executable to skip Playwright's bundled browser lookup:
+
+```powershell
+$env:SMOKE_URL='http://127.0.0.1:5174/'
+$env:BROWSER_PATH='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+bun tests/browser/browser-directory.mjs
+```
+
+## CI and local checks
+
+`bun run smoke` and `bun run smoke:media` run in pull request and deployment checks. Most other scripts in this folder are manual checks because they need model downloads, WebGPU, local fixtures, or a visible browser window.
+
+The scripts with hardcoded `/src/` imports run against the Vite dev server. Scripts that inspect the production shell, storage, routing, or SEO can run against a preview build.

@@ -10,7 +10,7 @@ try {
   }
   await page.goto(process.env.BENCH_URL ?? 'http://127.0.0.1:5174');
   const report = await page.evaluate(async () => {
-    const { repairSpeech } = await import('/src/speech-repair-client.ts');
+    const { repairSpeech } = await import('/src/audio/speech-repair-client.ts');
     const sampleRate = 48_000;
     const context = new OfflineAudioContext(1, sampleRate, sampleRate);
     const response = await fetch('/samples/jfk.wav');

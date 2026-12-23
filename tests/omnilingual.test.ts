@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { normalizeOmnilingualAudio } from '../src/omnilingual';
+import { normalizeOmnilingualAudio } from '../src/asr/omnilingual.ts';
 
 test('Omnilingual centers quiet audio and uses population variance with layer norm epsilon', () => {
   const source = Float32Array.of(0.002, 0.004);

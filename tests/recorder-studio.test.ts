@@ -9,7 +9,7 @@ import {
   recorderResolution,
   recordingExtension,
   recordingName,
-} from '../src/recorder-studio';
+} from '../src/audio/recorder-studio.ts';
 
 test('recorder names and extensions follow the selected container', () => {
   const date = new Date(2026, 10, 22, 13, 5, 7);

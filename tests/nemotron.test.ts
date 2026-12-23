@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { getModel } from '../src/catalog';
-import { nemotronPrompt } from '../src/nemotron-languages';
-import { Nemotron } from '../src/nemotron';
+import { getModel } from '../src/asr/catalog.ts';
+import { nemotronPrompt } from '../src/asr/nemotron-languages.ts';
+import { Nemotron } from '../src/asr/nemotron.ts';
 
 test('Nemotron exposes 19 distinct locale prompts and reserves 101 for automatic detection', () => {
   const options = getModel('nemotron-streaming').languageOptions!;

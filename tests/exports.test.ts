@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildExport } from '../src/exports';
+import { buildExport } from '../src/app/exports.ts';
 
 test('CSV preserves timed text and quotes spreadsheet formula prefixes', () => {
   const csv = buildExport('csv', {

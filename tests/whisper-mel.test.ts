@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { computeWhisperLogMel } from '../src/whisper-mel';
+import { computeWhisperLogMel } from '../src/asr/whisper-mel.ts';
 
 const SAMPLE_RATE = 16_000;
 const N_FFT = 400;

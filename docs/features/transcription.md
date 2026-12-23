@@ -146,7 +146,7 @@ decoder.int8.onnx
 
 The decoder emits KV **deltas**, which are copied into preallocated caches. The cache tensors must be passed at their full `max_total_len`; the export rejects shorter slices even though the dimension is symbolic. The int8 decoder stays on WASM because its dynamic-quantized matmuls and KV cache are not a good fit for WebGPU.
 
-Whisper log-mel is implemented in [`src/whisper-mel.ts`](../../src/whisper-mel.ts): 25 ms Hann window, 10 ms hop, 400-point FFT, 128 Slaney mel bins, `log10`, clamp, and `(x + 4) / 4`. The frame offset is Kaldi’s `t * 160 - 120`, not OpenAI Whisper’s `t * 160 - 200`.
+Whisper log-mel is implemented in [`src/asr/whisper-mel.ts`](../../src/asr/whisper-mel.ts): 25 ms Hann window, 10 ms hop, 400-point FFT, 128 Slaney mel bins, `log10`, clamp, and `(x + 4) / 4`. The frame offset is Kaldi’s `t * 160 - 120`, not OpenAI Whisper’s `t * 160 - 200`.
 
 ## Granite Speech I/O
 
@@ -164,7 +164,7 @@ The prompt is `<|audio|>transcribe the speech with proper punctuation and capita
 
 ## Tensor-name adaptation
 
-- Fused exports: adjust `TENSOR_ALIASES` in [`src/model.ts`](../../src/model.ts).
+- Fused exports: adjust `TENSOR_ALIASES` in [`src/asr/model.ts`](../../src/asr/model.ts).
 - Fluid Speech Mini: adjust `resolveMiniNames()` in the same file.
 - Qwen3: adjust `resolveQwenNames()` and the prompt in `transcribeQwen()`.
 - The TDT decoder loops use the actual TDT rule: emit a non-blank token, advance the prediction state, and advance the encoder frame by the predicted duration. If duration is 0 and the token is blank, advance one frame; if duration is 0 and the token is non-blank, stay on the frame up to 10 symbols.

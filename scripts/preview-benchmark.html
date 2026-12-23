@@ -14,12 +14,12 @@
   <div id="bench-stage"></div>
   <div id="playback-stage"></div>
   <script type="module">
-    import { createGlPreview } from '/src/video-gl-preview.ts';
-    import { createWebGpuPreview } from '/src/video-webgpu-preview.ts';
-    import { buildPreviewFramePlan } from '/src/video-preview-plan.ts';
+    import { createGlPreview } from '/src/video/video-gl-preview.ts';
+    import { createWebGpuPreview } from '/src/video/video-webgpu-preview.ts';
+    import { buildPreviewFramePlan } from '/src/video/video-preview-plan.ts';
     import {
       applyPixelEffects, compositeOperation, cssFilter, drawMask, hasPixelEffects, maskClipPath, normalizeEffects,
-    } from '/src/video-effects.ts';
+    } from '/src/video/video-effects.ts';
 
     const WIDTH = 1280;
     const HEIGHT = 720;

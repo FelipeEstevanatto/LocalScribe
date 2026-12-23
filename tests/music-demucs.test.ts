@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { demucsEnvelope, foldDemucsWindow } from '../src/music-demucs';
+import { demucsEnvelope, foldDemucsWindow } from '../src/audio/music-demucs.ts';
 
 test('the fixed HTDemucs gain uses the original center crop and all 340 windows', () => {
   const window = new Float64Array(4096);

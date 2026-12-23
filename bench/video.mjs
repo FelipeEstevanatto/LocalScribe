@@ -365,8 +365,8 @@ if (ENGINE_ONLY) {
     for (let run = 0; run < RUNS; run += 1) {
       const { page, errors, coreRequests } = await openVideo();
       const result = await page.evaluate(async ({ testVideo, mode }) => {
-        const { exportVideo } = await import('/src/video-export.ts');
-        const { MediabunnyEngine } = await import('/src/mediabunny-engine.ts');
+        const { exportVideo } = await import('/src/video/video-export.ts');
+        const { MediabunnyEngine } = await import('/src/audio/mediabunny-engine.ts');
         const blob = new Blob([Uint8Array.fromBase64(testVideo)], { type: 'video/mp4' });
         const probe = await new MediabunnyEngine().probe(blob);
         const speed = mode === 'speed-up' ? 2 : mode === 'slow-down' ? 0.5 : 1;

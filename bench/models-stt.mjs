@@ -15,7 +15,7 @@ const { chromium } = await import(process.env.BENCH_PLAYWRIGHT ?? 'playwright');
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/benchmark.ts';
+import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/app/benchmark.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {

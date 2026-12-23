@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { polishTranscript } from '../src/postprocess';
+import { polishTranscript } from '../src/asr/postprocess.ts';
 
 const polish = (text: string) => polishTranscript(text, { punctuation: true, numbers: true });
 

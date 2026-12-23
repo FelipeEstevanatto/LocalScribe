@@ -6,7 +6,7 @@ import {
   crc32Hex,
   headText,
   hexPreview,
-} from '../src/file-metadata';
+} from '../src/documents/file-metadata.ts';
 
 const abc = new TextEncoder().encode('abc');
 

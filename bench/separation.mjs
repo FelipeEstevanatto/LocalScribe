@@ -12,7 +12,7 @@ try {
   }}));
   await page.goto(new URL('benchmark-page',base).href);
   // Use local files for direct reads if the temporary profile cannot cache a large response.
-  await page.route('**/src/music-model.ts*', async route => {
+  await page.route('**/src/audio/music-model.ts*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace(/url: UNBLEND \+ ["']melband_roformer_kim_fp16.onnx["']/, 'url: "/temp/sep/mel.onnx"')
       .replace(/url: MODEL_BASE \+ ["']htdemucs.onnx["']/, 'url: "/temp/sep/fp32.onnx"');
@@ -20,11 +20,11 @@ try {
   });
   const webgpu = process.env.SEP_DEVICE === 'webgpu';
   // Simulate an unavailable custom kernel to exercise the original hybrid path.
-  if (process.env.SEP_LEGACY) await page.context().route('**/src/scnet-gpu.ts*', route =>
+  if (process.env.SEP_LEGACY) await page.context().route('**/src/audio/scnet-gpu.ts*', route =>
     route.fulfill({contentType:'text/javascript',body:'export function scnetGpu(){throw Error("Benchmark fallback")}'}));
-  if (process.env.SEP_LEGACY) await page.context().route('**/src/spectral-gpu.ts*', route =>
+  if (process.env.SEP_LEGACY) await page.context().route('**/src/audio/spectral-gpu.ts*', route =>
     route.fulfill({contentType:'text/javascript',body:'export function spectralGpu(){throw Error("Benchmark fallback")}'}));
-  if (webgpu) await page.context().route('**/src/music-worker.ts*', async route => {
+  if (webgpu) await page.context().route('**/src/audio/music-worker.ts*', async route => {
     const response = await route.fetch();
     await route.fulfill({response,body: await response.text() + `
       if (${!!process.env.SEP_TRANSFERS}) {
@@ -68,7 +68,7 @@ try {
     kernels.clear();
     reads.clear();
     const results = await page.evaluate(async ({ id, quick, once, webgpu, full, passes, repeat, clipSeconds }) => {
-      const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/music-model.ts');
+      const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/audio/music-model.ts');
       const { url, bytes } = MUSIC_MODEL_VARIANTS[id];
       const cache = await caches.open(MUSIC_MODEL_CACHE);
       const file = id.startsWith('sub') ? 'sep/sub/' + url.split('/').pop() : id === 'fp16' ? 'perf/models/htdemucs_fp16weights.onnx' : 'sep/' + id + '.onnx';
@@ -76,7 +76,7 @@ try {
       if (Number(weights.headers.get('Content-Length')) !== bytes) throw Error('Missing local model ' + weights.status);
       if(id === 'mel' || id === 'fp32') await weights.body.cancel();
       else await cache.put(url, new Response(weights.body));
-      const worker = new Worker('/src/music-worker.ts', { type: 'module' });
+      const worker = new Worker('/src/audio/music-worker.ts', { type: 'module' });
       const rows = [];
       try {
         for (const clip of once ? [1] : quick ? [1,1] : [1,1,2,3]) {

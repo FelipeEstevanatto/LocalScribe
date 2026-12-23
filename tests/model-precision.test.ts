@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { getModel, resolveModelFiles, type ModelId } from '../src/catalog';
+import { getModel, resolveModelFiles, type ModelId } from '../src/asr/catalog.ts';
 
 test('Transformer speech models default to FP32 and keep a separate Q8 package', () => {
   const ids: ModelId[] = [

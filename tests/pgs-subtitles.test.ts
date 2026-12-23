@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readMatroskaPgs } from '../src/matroska-subtitles';
-import { decodePgsPixels, readPgsFrames, writePgsTrack } from '../src/pgs-subtitles';
-import { mapEmbeddedCaptions, supportsEmbeddedSubtitle } from '../src/video-source-media';
+import { readMatroskaPgs } from '../src/video/matroska-subtitles.ts';
+import { decodePgsPixels, readPgsFrames, writePgsTrack } from '../src/video/pgs-subtitles.ts';
+import { mapEmbeddedCaptions, supportsEmbeddedSubtitle } from '../src/video/video-source-media.ts';
 
 function segment(time: number, type: number, payload: number[] = []): number[] {
   const header = new DataView(new ArrayBuffer(13));

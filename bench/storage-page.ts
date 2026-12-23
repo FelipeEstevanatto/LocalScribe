@@ -11,8 +11,8 @@
 // when the header is missing. history() writes N saved transcripts straight
 // into the app's IndexedDB store and times listHistory, saveHistory (which
 // trims to the 50 newest) and opening the History view.
-import { listOtherCachedModels } from '../src/model';
-import { listHistory, saveHistory, newHistoryId, type HistoryEntry } from '../src/history';
+import { listOtherCachedModels } from '../src/asr/model.ts';
+import { listHistory, saveHistory, newHistoryId, type HistoryEntry } from '../src/app/history.ts';
 
 const now = () => performance.now();
 

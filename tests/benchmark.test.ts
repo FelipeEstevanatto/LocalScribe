@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/benchmark';
-import { getModel, resolveModelFiles, STUDIO_WHISPER_MODEL_ID, STUDIO_WHISPER_VARIANT_ID } from '../src/catalog';
+import { characterErrorRate, SAMPLE_TRANSCRIPT, wordErrorRate } from '../src/app/benchmark.ts';
+import { getModel, resolveModelFiles, STUDIO_WHISPER_MODEL_ID, STUDIO_WHISPER_VARIANT_ID } from '../src/asr/catalog.ts';
 
 test('WER ignores formatting and counts insertions, deletions, substitutions and empty output', () => {
   expect(wordErrorRate(SAMPLE_TRANSCRIPT, SAMPLE_TRANSCRIPT.toUpperCase().replace(/[.,]/g, ''))).toBe(0);

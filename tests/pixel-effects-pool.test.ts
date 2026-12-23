@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { runPixelPass } from '../src/pixel-effects-kernel';
-import { disposePixelWorkers, runPixelPassParallel } from '../src/pixel-effects-pool';
-import { pixelPassFor } from '../src/video-effects';
+import { runPixelPass } from '../src/video/pixel-effects-kernel.ts';
+import { disposePixelWorkers, runPixelPassParallel } from '../src/video/pixel-effects-pool.ts';
+import { pixelPassFor } from '../src/video/video-effects.ts';
 
 function frame(width: number, height: number): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);

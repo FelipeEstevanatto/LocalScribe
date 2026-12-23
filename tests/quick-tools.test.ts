@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { QUICK_TOOLS, quickTool } from '../src/quick-catalog';
-import { QUICK_LANGUAGES, loadQuickTerms, quickTranslate } from '../src/quick-locale';
-import { clipRange, fitVideo, parseTime, splitImageStream, tempoFilters, timeLabel, VIDEO_FORMATS } from '../src/quick-video';
-import { parseProbe } from '../src/audio-ffmpeg';
+import { QUICK_TOOLS, quickTool } from '../src/quick-tools/quick-catalog.ts';
+import { QUICK_LANGUAGES, loadQuickTerms, quickTranslate } from '../src/quick-tools/quick-locale.ts';
+import { clipRange, fitVideo, parseTime, splitImageStream, tempoFilters, timeLabel, VIDEO_FORMATS } from '../src/quick-tools/quick-video.ts';
+import { parseProbe } from '../src/audio/audio-ffmpeg.ts';
 
 test('the quick tool catalog retains stable routes and translated titles', async () => {
   // The table loads with a non-English UI pack; English needs none.

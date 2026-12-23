@@ -13,7 +13,7 @@ import {
   GRAPHIC_PATTERN_PRESETS,
   preloadGraphicImages,
   type GraphicClip,
-} from '../src/video-graphics';
+} from '../src/video/video-graphics.ts';
 
 function fakeContext() {
   const calls: string[] = [];

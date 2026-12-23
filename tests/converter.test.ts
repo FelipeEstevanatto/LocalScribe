@@ -6,7 +6,7 @@ import {
   normalizeExtension,
   FORMAT_REGISTRY,
   defaultSettings,
-} from '../src/converter-catalog';
+} from '../src/quick-tools/converter-catalog.ts';
 import {
   csvToJson,
   convertFile,
@@ -15,8 +15,8 @@ import {
   markdownToHtml,
   rtfToText,
   selectPdfPages,
-} from '../src/converter-engine';
-import { audioArgs, videoArgs } from '../src/converter-media';
+} from '../src/quick-tools/converter-engine.ts';
+import { audioArgs, videoArgs } from '../src/quick-tools/converter-media.ts';
 
 describe('Converter Catalog & Registry', () => {
   it('registers comprehensive media & document formats', () => {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { remuxVideoPreview } from '../src/mediabunny-engine';
-import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings, previewProxySection } from '../src/video-preview-proxy';
+import { remuxVideoPreview } from '../src/audio/mediabunny-engine.ts';
+import { COMPATIBILITY_PREVIEW_MAX_BYTES, PREVIEW_AUDIO_BITRATE, compatibilityProxySettings, previewProxySection } from '../src/video/video-preview-proxy.ts';
 
 test('the playhead selects the right proxy section even at trim and duration boundaries', () => {
   expect([-1, 19.999, 20, 41, 60, 62].map((time) => previewProxySection(60, time))).toEqual([0, 0, 1, 2, 2, 2]);

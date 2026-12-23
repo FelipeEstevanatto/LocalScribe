@@ -26,7 +26,7 @@ export default defineConfig({
     },
     // Benchmarks write large exports under temp/; watching them crashed the
     // dev server with EBUSY on Windows while a file was still being written.
-    watch: { ignored: ['**/temp/**', '**/output/**', '**/benchmarks/**'] },
+    watch: { ignored: ['**/temp/**', '**/output/**', '**/bench/results/**'] },
   },
   preview: {
     headers: {

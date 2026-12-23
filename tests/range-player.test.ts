@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { clampRange, formatPlayerTime } from '../src/range-player';
-import { EtaEstimator, formatDuration } from '../src/transfer';
+import { clampRange, formatPlayerTime } from '../src/audio/range-player.ts';
+import { EtaEstimator, formatDuration } from '../src/app/transfer.ts';
 
 describe('range player helpers', () => {
   test('formats player times to hundredths', () => {

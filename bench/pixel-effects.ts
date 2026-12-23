@@ -5,11 +5,11 @@
 // Also importable in the browser from the Vite dev server:
 //   const m = await import('/bench/pixel-effects.ts'); await m.run({ width: 1920, height: 1080 })
 //
-// It times src/video-effects.ts applyPixelEffects() against a prototype with
+// It times src/video/video-effects.ts applyPixelEffects() against a prototype with
 // the same arithmetic (per-byte reciprocal tables, no per-pixel closures, a
 // typed-array LUT) and checks that both write bit-identical pixels. The
 // prototype lives only here; nothing in src/ is changed.
-import { applyPixelEffects, normalizeEffects, toneTable, type ClipEffects } from '../src/video-effects';
+import { applyPixelEffects, normalizeEffects, toneTable, type ClipEffects } from '../src/video/video-effects.ts';
 
 interface ImageLike { data: Uint8ClampedArray; width: number; height: number }
 

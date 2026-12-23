@@ -9,10 +9,10 @@ import {
   toSrt,
   toVtt,
   type TextObjectStyle,
-} from '../src/captions';
-import { crc32, createZip, readZip } from '../src/zip';
-import { overlayTransitionOpacity } from '../src/video-overlays';
-import { readFloatWav, MEDIA_ACCEPT, isSupportedFile } from '../src/audio';
+} from '../src/video/captions.ts';
+import { crc32, createZip, readZip } from '../src/app/zip.ts';
+import { overlayTransitionOpacity } from '../src/video/video-overlays.ts';
+import { readFloatWav, MEDIA_ACCEPT, isSupportedFile } from '../src/asr/audio.ts';
 
 test('SRT and VTT round-trip through cues', () => {
   const srt = '1\r\n00:00:01,500 --> 00:00:03,000\r\nHello <i>there</i>\r\n\r\n2\r\n00:01:00,000 --> 00:01:02,250\r\nSecond\nline\r\n';

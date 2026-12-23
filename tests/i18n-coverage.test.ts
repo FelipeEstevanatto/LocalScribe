@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 const LANGS = ['pt', 'es', 'fr', 'de', 'zh', 'ja', 'ko', 'ru'];
-const read = (name: string): string[] => JSON.parse(readFileSync(`src/${name}`, 'utf8'));
+const read = (name: string): string[] => JSON.parse(readFileSync(`src/app/locales/${name}`, 'utf8'));
 const english = read('ui-strings.json');
 
 /**

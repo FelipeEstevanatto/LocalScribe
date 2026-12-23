@@ -7,7 +7,7 @@
  *
  * Run with: bun run bench:mel
  */
-import { computeWhisperLogMel } from '../src/whisper-mel';
+import { computeWhisperLogMel } from '../src/asr/whisper-mel.ts';
 
 const SECONDS = 30;
 const SAMPLE_RATE = 16_000;

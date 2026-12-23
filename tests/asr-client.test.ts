@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { AsrClient, type AsrRequest, type AsrResponse } from '../src/asr-client';
+import { AsrClient, type AsrRequest, type AsrResponse } from '../src/asr/asr-client.ts';
 
 const originalWorker = globalThis.Worker;
 

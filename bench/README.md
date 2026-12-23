@@ -70,7 +70,7 @@ for device in wasm webgpu; do
   bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus "$dir/corpus.json" --runs 1 --output "$dir/scores.json"
   KOKORO_DEVICE=$device bun bench/tts-map.mjs naturalness
 done
-bun tests/browser-kokoro.mjs
+bun tests/browser/browser-kokoro.mjs
 ```
 
 ### Underdog Woof CPU performance
@@ -128,7 +128,7 @@ This selects the 15 Portuguese-capable models and 12 fixed FLEURS `pt_br`
 validation recordings (140.76 seconds, 267 words). The runner selects
 Portuguese wherever Transcribe exposes it. Other models use automatic
 recognition. The report checks each clip's language setting and writes
-`src/asr-benchmarks-pt-br.json` from `pt-br-warm-stt-*-quality.json`.
+`src/asr/data/asr-benchmarks-pt-br.json` from `pt-br-warm-stt-*-quality.json`.
 Both suites use a separate JFK warm-up. Compare models within a language.
 The two sets have different speakers, sentences and durations. One edit
 moves Portuguese WER by 0.37 percentage points.
@@ -168,7 +168,7 @@ through the Transcribe page. Use `bun bench/model-map.mjs run whistle` to retry
 one model. Check the raw reports in `temp/perf/results/warm-stt-*.json` for
 errors or backend changes before publishing.
 
-The report writes `src/asr-benchmarks.json` with clip IDs, word counts, durations,
+The report writes `src/asr/data/asr-benchmarks.json` with clip IDs, word counts, durations,
 edit counts and timings. Word error rate is the sum of edit distances divided
 by the total reference word count. A missed clip counts as deletions. Speed is
 total audio seconds divided by total processing seconds. The app timer starts
@@ -225,7 +225,7 @@ bun run bench:mel
 | Exact 400-point mixed-radix FFT | 74.60 ms | 402.1x |
 
 The FFT change is 2.7x faster in the pure frontend. The mixed-radix plan lives
-in `src/mixed-fft.ts`; `tests/mixed-fft.test.ts` compares it with a direct DFT
+in `src/asr/mixed-fft.ts`; `tests/mixed-fft.test.ts` compares it with a direct DFT
 at 5, 6, 10, 25, 200, and 400 points. Zero-padding to 512 was rejected because
 it would change the bin spacing and the resulting mel features.
 
@@ -236,7 +236,7 @@ it would change the bin spacing and the resulting mel features.
 Matched before and after runs on Windows with headless Edge 158. Each timing
 is the median of three runs using the same generated fixtures, fresh browser
 contexts, and a separate Vite dependency cache for each checkout. Both
-checkouts include the same working-tree UI edits. [Raw results](../benchmarks/video-editor-optimization.json)
+checkouts include the same working-tree UI edits. [Raw results](../bench/results/video-editor-optimization.json)
 
 | Case | Before | After |
 | --- | ---: | ---: |
@@ -501,7 +501,7 @@ transformer still run on CPU. These are single warm passes on the machine above.
 Juno, seed zero, produced 72.04 s in both runs. Of 1,728,960 samples, 489
 differed by one PCM16 step. All 16 durations matched. Both runs measured
 zero errors over 177 words and 4.46 mean UTMOS rounded to two decimals.
-Run `bun tests/browser-woof.mjs` with the Vite dev server running to check
+Run `bun tests/browser/browser-woof.mjs` with the Vite dev server running to check
 Mira output and CPU recovery after destroying the GPU device in Edge.
 
 ### Woof WebGPU speech generation

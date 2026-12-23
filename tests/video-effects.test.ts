@@ -12,8 +12,8 @@ import {
   parseCubeLut,
   valueAt,
   volumeExpression,
-} from '../src/video-effects';
-import { canCopyVideo, clipTransform, hasClipTransform, videoClipLength, type MergeVideo } from '../src/video-merge-args';
+} from '../src/video/video-effects.ts';
+import { canCopyVideo, clipTransform, hasClipTransform, videoClipLength, type MergeVideo } from '../src/video/video-merge-args.ts';
 
 const probe = {
   duration: 10,

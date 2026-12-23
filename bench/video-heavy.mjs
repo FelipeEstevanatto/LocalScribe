@@ -107,7 +107,7 @@ function probeSize(file) {
   return { width, height };
 }
 
-/** Same arguments as buildProxy() in src/video-merge.ts, so V13 uses what the app would build. */
+/** Same arguments as buildProxy() in src/video/video-merge.ts, so V13 uses what the app would build. */
 function ensureProxy(name) {
   const source = join(fixturesDir, name);
   const { width, height } = probeSize(source);

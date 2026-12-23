@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { formats, musicTransform, spectralPass } from '../src/music-spectral';
-import type { OrtModule } from '../src/ort-runtime';
+import { formats, musicTransform, spectralPass } from '../src/audio/music-spectral.ts';
+import type { OrtModule } from '../src/app/ort-runtime.ts';
 import type { InferenceSession } from 'onnxruntime-web';
 
 for (const [id, { n }] of Object.entries(formats)) {

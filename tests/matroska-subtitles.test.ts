@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readMatroskaFonts, readMatroskaSubtitleTracks } from '../src/matroska-subtitles';
+import { readMatroskaFonts, readMatroskaSubtitleTracks } from '../src/video/matroska-subtitles.ts';
 
 const text = (value: string) => [...new TextEncoder().encode(value)];
 

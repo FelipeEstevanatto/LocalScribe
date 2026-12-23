@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { dynamicZoomAt, normalizeDynamicZoom } from '../src/video-effects';
-import { canCopyVideo, dynamicZoomTimingFor } from '../src/video-merge-args';
+import { dynamicZoomAt, normalizeDynamicZoom } from '../src/video/video-effects.ts';
+import { canCopyVideo, dynamicZoomTimingFor } from '../src/video/video-merge-args.ts';
 import {
   buildPreviewFramePlan,
   CSS_PARITY_BACKEND,
@@ -8,7 +8,7 @@ import {
   lutFingerprint,
   previewDrawRect,
   type PreviewFramePlanInput,
-} from '../src/video-preview-plan';
+} from '../src/video/video-preview-plan.ts';
 
 const base = (): PreviewFramePlanInput => ({
   clipId: '7',

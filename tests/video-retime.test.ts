@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { advanceSource, playbackSpans, playbackTime, ratesFromTimeline, speedAtSource } from '../src/video-retime';
+import { advanceSource, playbackSpans, playbackTime, ratesFromTimeline, speedAtSource } from '../src/video/video-retime.ts';
 
 test('speed points map source and timeline in both directions, including on a trim', () => {
   const rates = { speed: 1, speedPoints: [{ source: 2, rate: 2 }, { source: 4, rate: 0.5 }] };

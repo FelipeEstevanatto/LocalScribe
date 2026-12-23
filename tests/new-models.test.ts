@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { getModel, resolveModelFiles } from '../src/catalog';
-import { alignSpeakers, speakerTurns, wordsFromSegments } from '../src/diarization';
-import { buildExport } from '../src/exports';
-import { VocabularyTokenizer } from '../src/model';
-import { convexHull, ctcDecode, minAreaRect, rectCorners, unclip } from '../src/ocr';
-import { supertonicChunks, supertonicText } from '../src/tts-plugins';
+import { getModel, resolveModelFiles } from '../src/asr/catalog.ts';
+import { alignSpeakers, speakerTurns, wordsFromSegments } from '../src/asr/diarization.ts';
+import { buildExport } from '../src/app/exports.ts';
+import { VocabularyTokenizer } from '../src/asr/model.ts';
+import { convexHull, ctcDecode, minAreaRect, rectCorners, unclip } from '../src/ocr/ocr.ts';
+import { supertonicChunks, supertonicText } from '../src/tts/tts-plugins.ts';
 
 /* Speaker diarization ------------------------------------------------------ */
 

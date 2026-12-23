@@ -5,7 +5,7 @@ import {
   loadInstalledFontChoices,
   quoteFontFamily,
   TEXT_FONT_OPTIONS,
-} from '../src/title-fonts';
+} from '../src/video/title-fonts.ts';
 
 describe('title font choices', () => {
   test('offers a large, unique set of real families', () => {

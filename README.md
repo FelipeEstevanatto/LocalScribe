@@ -58,7 +58,7 @@ bun run typecheck
 - `src/`: app shell, tool modules, workers, and local inference code
 - `tests/`: Bun unit tests and Playwright browser checks
 - `bench/`: reproducible load, media, video, and model benchmarks
-- `benchmarks/`: saved benchmark results, golden images, and reports
+- `bench/results/`: saved benchmark results, golden images, and reports
 - `docs/`: feature guide (split by area under `docs/features/`) and dated design notes
 - `public/`: static assets, sample media, model files, and social images
 - `scripts/`: build and SEO helpers
@@ -71,22 +71,22 @@ bun run typecheck
 **Current reference**
 
 - [Detailed feature guide](docs/FEATURES.md)
-- [Media engine plan](docs/media-engine-plan.md)
+- [Media engine plan](docs/notes/media-engine-plan.md)
 - [Stem Splitter benchmarks](docs/stem-splitter.md)
 - [Compact OCR candidates](docs/compact-ocr.md)
 - [Quick tools verification](docs/quick-tools-verification.md)
-- [Media engine benchmark results](benchmarks/README.md)
+- [Media engine benchmark results](bench/results/README.md)
 - [Performance benchmarks](bench/README.md)
 - [Performance runbook](bench/PERF-RUNBOOK.md)
-- [Benchmark acceptance criteria](benchmarks/ACCEPTANCE.md)
+- [Benchmark acceptance criteria](bench/results/ACCEPTANCE.md)
 - [Third-party notices](NOTICE)
 
 **Dated research notes** (snapshots, not current behavior)
 
-- [Model radar, November 2026](docs/model-radar-2026-11.md)
-- [Browser model trials, December 2026](docs/model-radar-2026-12.md)
-- [Browser video editors, November 2026](docs/browser-video-editors-2026-11.md)
-- [Similar software and transcript review ideas](docs/similar-software.md)
+- [Model radar, November 2026](docs/notes/model-radar-2026-11.md)
+- [Browser model trials, December 2026](docs/notes/model-radar-2026-12.md)
+- [Browser video editors, November 2026](docs/notes/browser-video-editors-2026-11.md)
+- [Similar software and transcript review ideas](docs/notes/similar-software.md)
 
 ## Benchmarks
 

@@ -12,7 +12,7 @@ try {
   await page.goto(process.env.BENCH_URL ?? 'http://localhost:5174/');
   page.on('console', message => { if (message.type() === 'log') console.log(message.text()); });
   await page.evaluate(async scalar => {
-    const { WoofEngine, TorchRandn, enableWoofSimd } = await import('/src/woof.ts');
+    const { WoofEngine, TorchRandn, enableWoofSimd } = await import('/src/tts/woof.ts');
     if (!scalar && !await enableWoofSimd()) throw Error('Woof SIMD unavailable');
     console.log('SIMD ' + !scalar);
     const weights = await (await fetch('/profile-woof.npz')).arrayBuffer();

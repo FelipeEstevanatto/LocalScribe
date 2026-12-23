@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { alignGraniteAudio } from '../src/granite-audio';
+import { alignGraniteAudio } from '../src/asr/granite-audio.ts';
 
 test('Granite preserves samples and pads only exact projector windows', () => {
   for (const length of [144000, 225600]) {

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cleanQwenTranscript } from '../src/qwen';
+import { cleanQwenTranscript } from '../src/asr/qwen.ts';
 
 const languages = ['Chinese', 'English', 'Portuguese', 'Norwegian Bokmål'];
 

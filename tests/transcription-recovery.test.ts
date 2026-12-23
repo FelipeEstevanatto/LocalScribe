@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   loadRecoveryQueue, recoveryFile, resumeSegments, saveRecoveryQueue, saveRecoverySegments, setRecoveryEnabled,
-} from '../src/transcription-recovery';
+} from '../src/asr/transcription-recovery.ts';
 
 test('recovery only restores completed segments for the same file, settings and timeline', () => {
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');

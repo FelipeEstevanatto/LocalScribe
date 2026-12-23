@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { unscannedPages } from '../src/document-studio';
+import { unscannedPages } from '../src/documents/document-studio.ts';
 
 describe('redaction page coverage', () => {
   test('lists every page OCR has not checked', () => {

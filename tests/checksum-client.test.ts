@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { checksumsOffThread, crc32OffThread, sha256OffThread } from '../src/checksum-client';
-import { checksumsFor } from '../src/file-metadata';
+import { checksumsOffThread, crc32OffThread, sha256OffThread } from '../src/documents/checksum-client.ts';
+import { checksumsFor } from '../src/documents/file-metadata.ts';
 
 describe('checksums off the main thread', () => {
   test('the worker returns the same checksums as the page', async () => {

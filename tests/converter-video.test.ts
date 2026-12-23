@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { defaultSettings } from '../src/converter-catalog';
-import { canConvertInBrowser, crfQuality } from '../src/converter-video';
+import { defaultSettings } from '../src/quick-tools/converter-catalog.ts';
+import { canConvertInBrowser, crfQuality } from '../src/quick-tools/converter-video.ts';
 
 describe('converter browser video path', () => {
   const auto = defaultSettings().video;

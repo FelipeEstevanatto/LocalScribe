@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { targetsFor, type OpenHandlers } from '../src/app-ux';
+import { targetsFor, type OpenHandlers } from '../src/app/app-ux.ts';
 
 const noop = () => undefined;
 const handlers: OpenHandlers = {

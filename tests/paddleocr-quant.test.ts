@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { packStream, packedRows, quantizedExport } from '../src/paddleocr-quant';
+import { packStream, packedRows, quantizedExport } from '../src/ocr/paddleocr-quant.ts';
 
 test('Paddle block scales preserve signed values and the last short block', () => {
   const bytes = new ArrayBuffer(70);

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { QUICK_LANGUAGES } from '../src/quick-locale';
+import { QUICK_LANGUAGES } from '../src/quick-tools/quick-locale.ts';
 import { quickCopy } from '../seo/quick-copy';
 
 test('every Quick Tools locale has complete landing-page copy', () => {

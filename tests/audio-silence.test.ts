@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { trimSilenceBounds } from '../src/audio-silence';
+import { trimSilenceBounds } from '../src/asr/audio-silence.ts';
 
 test('silence trim keeps 100 ms around the audible region', () => {
   const rate = 1000;

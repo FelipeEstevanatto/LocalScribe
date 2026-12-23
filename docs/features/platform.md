@@ -179,8 +179,8 @@ Why not one giant `ArrayBuffer`? Cached model files are assembled into a `Blob` 
 | tiny-voca mispronounces a word | Fast mode is lexicon-based with an eSpeak fallback. Switch Phonemizer to Accurate for dizione’s context and homograph rules, or spell names phonetically. |
 | Cache says “Best effort” | The browser denied persistent storage; it may evict the cache under pressure. Re-downloading works. |
 | Need to compare or roll back the media engine | Append `?mediaEngine=ffmpeg` to force the FFmpeg path, or `?mediaEngine=mediabunny` to prefer the fast path. The default is `auto` with a lazy FFmpeg fallback. |
-| Want to change a model revision | Edit the revision in `src/catalog.ts`. Cache keys include the revision. |
-| Want to add a fused TDT model | Add an entry and file specs to `src/catalog.ts`; the existing fused TDT path can handle the same I/O. |
+| Want to change a model revision | Edit the revision in `src/asr/catalog.ts`. Cache keys include the revision. |
+| Want to add a fused TDT model | Add an entry and file specs to `src/asr/catalog.ts`; the existing fused TDT path can handle the same I/O. |
 | Want to add another Qwen3-ASR export | Add a `qwen3-asr` entry with `conv_frontend.onnx`, `encoder*.onnx`, `decoder*.onnx`, and the tokenizer directory. |
 | Console says nodes were not assigned to the preferred execution provider | That was a benign ONNX Runtime WebGPU shape-node message; the app now sets the ORT log level to `error` so it no longer floods the console. |
 | Language is wrong on a short clip | Choose the language explicitly in the model card instead of Auto-detect. |
@@ -214,7 +214,7 @@ Setup, deployment, and the current repository layout live in the [README](../../
 - **@breezystack/lamejs**  -  **LGPL-3.0**. MP3 encoding is loaded as a JavaScript module; its source is available on npm.
 - **Mediabunny** by David Vanilagy  -  **MPL-2.0**. Fast media path and video export. The optional encoder extensions are lazy-loaded: MP3 (LAME), AAC (libavcodec), and FLAC (libFLAC). See [`NOTICE`](../../NOTICE).
 - **fix-webm-duration** by Yury Sitnikov  -  **MIT**. Adds the duration metadata MediaRecorder omits from WebM recordings.
-- **ffmpeg.wasm** (`@ffmpeg/core`) - **GPL-2.0-or-later**. The core runs in a separate WebAssembly worker built from `src/ffmpeg-worker.js`; see [`NOTICE`](../../NOTICE) for the distribution note.
+- **ffmpeg.wasm** (`@ffmpeg/core`) - **GPL-2.0-or-later**. The core runs in a separate WebAssembly worker built from `src/audio/ffmpeg-worker.js`; see [`NOTICE`](../../NOTICE) for the distribution note.
 - **Transformers.js** by Hugging Face - **Apache 2.0**.
 - **PDF.js** (`pdfjs-dist`) - **Apache-2.0**. Renders PDF preview and redaction pages and reads PDF Info/XMP metadata; the worker is lazy-loaded.
 - **pdf-lib** - **MIT**. Builds redacted PDFs and removes PDF metadata.

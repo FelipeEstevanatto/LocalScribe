@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createMixedFft } from '../src/mixed-fft';
+import { createMixedFft } from '../src/asr/mixed-fft.ts';
 
 function naiveDft(re: Float64Array, im: Float64Array) {
   const n = re.length;

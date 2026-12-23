@@ -1,7 +1,7 @@
 /** Prepare the fixed English or Brazilian Portuguese set, run it through /transcribe, or build the offline Model map snapshot. */
 import { basename, resolve } from 'node:path';
-import { referenceWords } from '../src/benchmark.ts';
-import { SUPPORTED_MODELS, WASM_ONLY_PIPELINES } from '../src/catalog.ts';
+import { referenceWords } from '../src/app/benchmark.ts';
+import { SUPPORTED_MODELS, WASM_ONLY_PIPELINES } from '../src/asr/catalog.ts';
 
 const root = 'temp/perf/map';
 const portuguese = process.argv.includes('--pt-br');
@@ -102,7 +102,7 @@ async function report() {
     words, rows,
   };
   // Keep each measurement vector on one line, without absolute paths, transcripts or audio.
-  await Bun.write(portuguese ? 'src/asr-benchmarks-pt-br.json' : 'src/asr-benchmarks.json', JSON.stringify(snapshot, null, 2)
+  await Bun.write(portuguese ? 'src/asr/data/asr-benchmarks-pt-br.json' : 'src/asr/data/asr-benchmarks.json', JSON.stringify(snapshot, null, 2)
     .replace(/\[\s+([\d.,\s]+)\]/g, (_, values) => '[' + values.trim().replace(/\s+/g, ' ') + ']') + '\n');
 }
 

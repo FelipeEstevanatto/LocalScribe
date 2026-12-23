@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { textStyleFromCaption } from '../src/captions';
-import { normalizeCaptionPreset, presetCaptionStyle } from '../src/video-caption-presets';
+import { textStyleFromCaption } from '../src/video/captions.ts';
+import { normalizeCaptionPreset, presetCaptionStyle } from '../src/video/video-caption-presets.ts';
 
 test('caption presets change typography and treatment while honoring position and size', () => {
   const layout = { position: 'top' as const, scale: 1.25 };

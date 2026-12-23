@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { MediaProbe } from '../src/audio-ffmpeg';
-import { describePlan, minimumTargetMB, planCompression, scaledSize, type CompressChoice } from '../src/video-compressor';
-import { clampPan, zoomAround } from '../src/video-compare';
+import type { MediaProbe } from '../src/audio/audio-ffmpeg.ts';
+import { describePlan, minimumTargetMB, planCompression, scaledSize, type CompressChoice } from '../src/quick-tools/video-compressor.ts';
+import { clampPan, zoomAround } from '../src/video/video-compare.ts';
 
 const probe: MediaProbe = {
   duration: 180, hasVideo: true, hasAudio: true, videoCodec: 'h264', audioCodec: 'aac', width: 1920, height: 1080, fps: 30,

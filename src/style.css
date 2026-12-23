@@ -1,6 +1,6 @@
 @import "tailwindcss";
-@import "./models.css";
-@import "./tool-directory.css";
+@import "./app/models.css";
+@import "./app/tool-directory.css";
 
 /* --------------------------------------------------------------------------
    Base

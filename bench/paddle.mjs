@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { PADDLEOCR_VL_GRAPH_BYTES } from '../src/paddleocr-vl-storage.ts';
+import { PADDLEOCR_VL_GRAPH_BYTES } from '../src/ocr/paddleocr-vl-storage.ts';
 const root = process.env.PADDLE_DIR || 'temp/perf/paddleocr-vl';
 const origin = process.env.SMOKE_URL || 'http://localhost:5174/';
 const samples = process.env.PADDLE_REAL

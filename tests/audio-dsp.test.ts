@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { canRenderFast, renderFastEdit, sliceFloatWav } from '../src/audio-dsp';
-import { resampleMono } from '../src/audio';
-import type { AudioEdit } from '../src/audio-edit';
-import { inspectEditorAudio } from '../src/audio-edit';
-import { writeFloatWav } from '../src/pcm-audio';
+import { canRenderFast, renderFastEdit, sliceFloatWav } from '../src/audio/audio-dsp.ts';
+import { resampleMono } from '../src/asr/audio.ts';
+import type { AudioEdit } from '../src/audio/audio-edit.ts';
+import { inspectEditorAudio } from '../src/audio/audio-edit.ts';
+import { writeFloatWav } from '../src/audio/pcm-audio.ts';
 
 function baseEdit(): AudioEdit {
   return {

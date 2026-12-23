@@ -1,6 +1,6 @@
 // Convert the pinned FP16 export. Keep the original graph for Q8 storage.
 import { onnx } from '../node_modules/onnxruntime-web/lib/onnxjs/ort-schema/protobuf/onnx.js';
-import { PADDLEOCR_VL_GRAPH_BYTES } from '../src/paddleocr-vl-storage.ts';
+import { PADDLEOCR_VL_GRAPH_BYTES } from '../src/ocr/paddleocr-vl-storage.ts';
 const root = process.env.PADDLE_DIR || 'temp/perf/paddleocr-vl';
 for (const [name, [graphSize, size]] of Object.entries(PADDLEOCR_VL_GRAPH_BYTES)) {
   const stem = name + '_fp16.onnx';

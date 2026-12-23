@@ -8,11 +8,11 @@
   <p>Open from the dev server and run <code>await window.runPixelPassParity()</code>.</p>
   <script type="module">
     // The export pixel pass (chroma key, tone curve, LUT) on the GPU
-    // (src/pixel-effects-gpu.ts) against the CPU kernel on 1920x1080 frames.
+    // (src/video/pixel-effects-gpu.ts) against the CPU kernel on 1920x1080 frames.
     // "composited" compares what the export shows: the layer over black.
-    import { pixelPassFor, normalizeEffects } from '/src/video-effects.ts';
-    import { runPixelPass } from '/src/pixel-effects-kernel.ts';
-    import { runPixelPassGpu } from '/src/pixel-effects-gpu.ts';
+    import { pixelPassFor, normalizeEffects } from '/src/video/video-effects.ts';
+    import { runPixelPass } from '/src/video/pixel-effects-kernel.ts';
+    import { runPixelPassGpu } from '/src/video/pixel-effects-gpu.ts';
     import { imageScores } from '/scripts/parity-metrics.js';
 
     window.runPixelPassParity = async () => {

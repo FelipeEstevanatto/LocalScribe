@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { analyzeAudio, TARGET_SAMPLE_RATE } from '../src/audio';
-import { openWaveSource, planWaveChunks, streamWaveChunks, summarizeWave } from '../src/wave-source';
+import { analyzeAudio, TARGET_SAMPLE_RATE } from '../src/asr/audio.ts';
+import { openWaveSource, planWaveChunks, streamWaveChunks, summarizeWave } from '../src/audio/wave-source.ts';
 
 // Include an odd-sized metadata chunk so this exercises RIFF padding too.
 function makeWave(samples: Int16Array, rate = TARGET_SAMPLE_RATE): Blob {

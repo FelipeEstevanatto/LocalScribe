@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { prefersCompactModel } from '../src/capabilities';
+import { prefersCompactModel } from '../src/app/capabilities.ts';
 
 test('compact defaults are chosen for phones, low RAM, few cores, and CPU-only browsers', () => {
   expect(prefersCompactModel({ cores: 8, memoryGB: 8, mobile: true, webgpu: true })).toBe(true);

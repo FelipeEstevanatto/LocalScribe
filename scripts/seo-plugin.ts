@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { appPages, homePage, pageAtPath, pageSchema, previewFile, relatedPages, publicPages, type AppPage } from '../src/app-pages';
-import { QUICK_TOOLS, isImageTool, type QuickTool } from '../src/quick-catalog';
-import { QUICK_LANGUAGES, quickTranslate, useQuickTerms } from '../src/quick-locale';
-import { QUICK_TERMS } from '../src/quick-locale-terms';
+import { appPages, homePage, pageAtPath, pageSchema, previewFile, relatedPages, publicPages, type AppPage } from '../src/app/app-pages.ts';
+import { QUICK_TOOLS, isImageTool, type QuickTool } from '../src/quick-tools/quick-catalog.ts';
+import { QUICK_LANGUAGES, quickTranslate, useQuickTerms } from '../src/quick-tools/quick-locale.ts';
+import { QUICK_TERMS } from '../src/quick-tools/quick-locale-terms.ts';
 
 import { quickCopy } from '../seo/quick-copy';
 import {

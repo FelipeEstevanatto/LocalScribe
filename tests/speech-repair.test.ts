@@ -8,7 +8,7 @@ import {
   findClipping,
   joinChunks,
   planDenoiseChunks,
-} from '../src/speech-repair';
+} from '../src/audio/speech-repair.ts';
 
 const RATE = 16_000;
 

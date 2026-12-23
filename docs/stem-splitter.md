@@ -5,7 +5,7 @@
 Edge 159, Ryzen 7 5700X, RTX 3060 Ti, 44.1 kHz stereo, one unshifted
 pass. The reference is commit `50bae48` on the same machine. No model
 weights, stem definitions, overlap, precision choices or pass counts changed.
-Each run uses the three [MUSDB18 sample mixtures](model-radar-2026-12.md#reproduce-locally)
+Each run uses the three [MUSDB18 sample mixtures](notes/model-radar-2026-12.md#reproduce-locally)
 and times the worker through WAV creation. The first request with local
 weights warms the session. Times below are medians over the three subsequent
 6.8 s clips. MDX crosses a section boundary. The other models fit the
@@ -125,7 +125,7 @@ the old vocal output was 51.82 dB across all three clips. No listening
 test was performed. With the model bypassed, the forward and inverse
 transforms reproduced stereo samples within 0.00000036 of full scale.
 
-Run `bun tests/browser-music-fft.mjs` against Vite for the transform
+Run `bun tests/browser/browser-music-fft.mjs` against Vite for the transform
 check. For the model, use the command below with only `mel` and set
 `SEP_VERIFY_MEL=1` and `SEP_TRANSFERS=1`. Add `SEP_LEGACY=1` to
 force the original CPU transforms with WebGPU inference. The longer test
@@ -227,7 +227,7 @@ Vocal and residual SDR matched to four decimals on every clip. Vocal
 signal-to-difference ratios across the clips were 128.68 and 113.75 dB
 respectively. Across all four So Easy stems the maximum absolute sample
 difference from the original was below 4.48e-7. These are numerical checks
-on short excerpts. Run `bun tests/browser-subroformer.mjs` with the dev
+on short excerpts. Run `bun tests/browser/browser-subroformer.mjs` with the dev
 server running to check the GPU processing against the CPU reference.
 
 To repeat, put the two FP16 files from the [pinned checkpoints](https://huggingface.co/archimickey/SubRoFormer/tree/52aec5eb034f06b897421de603b09622d83a9548/checkpoints)
@@ -237,9 +237,9 @@ and `SEP_QUICK=1` for the separate check with just `subema subperc`.
 
 ## Reproduction
 
-Use the fixture preparation in [the model notes](model-radar-2026-12.md).
+Use the fixture preparation in [the model notes](notes/model-radar-2026-12.md).
 The standard HTDemucs file goes in `temp/perf/models/htdemucs_fp16weights.onnx`.
-Other files are `temp/sep/<variant>.onnx` with IDs from `src/music-model.ts`.
+Other files are `temp/sep/<variant>.onnx` with IDs from `src/audio/music-model.ts`.
 Run Vite and point BROWSER_PATH at the Edge executable. For example, in PowerShell
 
 ```powershell

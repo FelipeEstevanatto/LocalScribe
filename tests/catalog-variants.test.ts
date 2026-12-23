@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { defaultSelection, findModel, getModel, resolveModelFiles } from '../src/catalog';
-import { modelNeedsWebGpu } from '../src/capabilities';
+import { defaultSelection, findModel, getModel, resolveModelFiles } from '../src/asr/catalog.ts';
+import { modelNeedsWebGpu } from '../src/app/capabilities.ts';
 
 test('Nano uses the same pinned weights for clean and verbatim speech on CPU and GPU', () => {
   const model = getModel('cohere-transcribe-2-nano');

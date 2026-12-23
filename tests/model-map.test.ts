@@ -1,11 +1,11 @@
-import { releaseDate, compareRelease } from '../src/model-releases';
+import { releaseDate, compareRelease } from '../src/app/model-releases.ts';
 import { expect, test } from 'bun:test';
-import { getModel, resolveModelFiles, SUPPORTED_MODELS } from '../src/catalog';
-import { modelNeedsWebGpu } from '../src/capabilities';
-import { MODEL_CHART_DATASETS } from '../src/model-chart-data';
-import { compareMeasuredModels, benchmarks } from '../src/asr-benchmarks';
-import english from '../src/asr-benchmarks.json';
-import portuguese from '../src/asr-benchmarks-pt-br.json';
+import { getModel, resolveModelFiles, SUPPORTED_MODELS } from '../src/asr/catalog.ts';
+import { modelNeedsWebGpu } from '../src/app/capabilities.ts';
+import { MODEL_CHART_DATASETS } from '../src/app/model-chart-data.ts';
+import { compareMeasuredModels, benchmarks } from '../src/asr/asr-benchmarks.ts';
+import english from '../src/asr/data/asr-benchmarks.json';
+import portuguese from '../src/asr/data/asr-benchmarks-pt-br.json';
 
 for (const language of ['en', 'pt-BR'] as const) {
   const suite = benchmarks[language];

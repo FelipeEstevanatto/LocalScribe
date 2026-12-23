@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { blendOverlay, blitI420, fillI420, i420Size, planesToI420, prepareOverlay, rgbToYuv, roundedMask, scalePlane } from '../src/yuv-frames';
+import { blendOverlay, blitI420, fillI420, i420Size, planesToI420, prepareOverlay, rgbToYuv, roundedMask, scalePlane } from '../src/video/yuv-frames.ts';
 
 describe('YUV plane scaling', () => {
   test('same size copies the visible rows (planar and interleaved)', () => {

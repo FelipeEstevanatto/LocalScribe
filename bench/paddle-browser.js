@@ -1,13 +1,13 @@
 import { RawImage } from '@huggingface/transformers';
-import { loadPaddleOcrVl } from '../src/paddleocr-vl';
-import { quantizedExport } from '../src/paddleocr-quant';
+import { loadPaddleOcrVl } from '../src/ocr/paddleocr-vl.ts';
+import { quantizedExport } from '../src/ocr/paddleocr-quant.ts';
 export async function run({ profile, source, rounds, samples }) {
   const options =
     profile === 'fp16'
       ? {
           source,
           cache: 'ocr-benchmark',
-          sizes: (await import('../src/paddleocr-vl-storage')).PADDLEOCR_VL_GRAPH_BYTES,
+          sizes: (await import('../src/ocr/paddleocr-vl-storage.ts')).PADDLEOCR_VL_GRAPH_BYTES,
         }
       : quantizedExport(source, profile);
   const start = performance.now();

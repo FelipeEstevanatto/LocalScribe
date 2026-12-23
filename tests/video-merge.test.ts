@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { parseProbe, type MediaProbe } from '../src/audio-ffmpeg';
-import { shiftCues } from '../src/captions';
-import { isTextSubtitle, mapEmbeddedCaptions } from '../src/video-source-media';
-import { linkedSourceVideos, type ExportJob } from '../src/video-export';
+import { parseProbe, type MediaProbe } from '../src/audio/audio-ffmpeg.ts';
+import { shiftCues } from '../src/video/captions.ts';
+import { isTextSubtitle, mapEmbeddedCaptions } from '../src/video/video-source-media.ts';
+import { linkedSourceVideos, type ExportJob } from '../src/video/video-export.ts';
 import {
   buildAudioMixPlan,
   buildVideoPlan,
@@ -18,7 +18,7 @@ import {
   videoSegments,
   videoStarts,
   type MergeAudio,
-} from '../src/video-merge-args';
+} from '../src/video/video-merge-args.ts';
 
 const h264: MediaProbe = { duration: 10, hasVideo: true, hasAudio: true, videoCodec: 'h264', audioCodec: 'aac', width: 1280, height: 720, fps: 30 };
 const music: MergeAudio = { duration: 30, offset: 2, trimStart: 5, trimEnd: 10, volume: 0.8, fadeIn: 1, fadeOut: 2 };

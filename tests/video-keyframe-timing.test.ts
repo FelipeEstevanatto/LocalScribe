@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { normalizeAnimation } from '../src/video-effects';
-import { retimeKeys } from '../src/video-keyframe-timing';
+import { normalizeAnimation } from '../src/video/video-effects.ts';
+import { retimeKeys } from '../src/video/video-keyframe-timing.ts';
 
 test('moves keys on different properties by one frame-aligned delta and keeps easing', () => {
   const animation = normalizeAnimation({

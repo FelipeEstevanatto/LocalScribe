@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bufferEnvelope, createEnvelope, detailedEnvelope, visibleEnvelope } from '../src/studio-waveform';
+import { bufferEnvelope, createEnvelope, detailedEnvelope, visibleEnvelope } from '../src/audio/studio-waveform.ts';
 
 test('equal peaks still show the difference between a transient and sustained sound', () => {
   const waveform = createEnvelope(8);

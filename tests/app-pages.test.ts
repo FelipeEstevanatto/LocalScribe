@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { appPages, homePage, pageAtPath, pageFor, pagePath, previewFile, relatedPages } from '../src/app-pages';
-import { QUICK_TOOLS } from '../src/quick-catalog';
-import { VISION_TASKS } from '../src/vision';
+import { appPages, homePage, pageAtPath, pageFor, pagePath, previewFile, relatedPages } from '../src/app/app-pages.ts';
+import { QUICK_TOOLS } from '../src/quick-tools/quick-catalog.ts';
+import { VISION_TASKS } from '../src/vision/vision.ts';
 import { appShell } from '../scripts/seo-plugin';
 import { ALL_PAGES } from '../seo/pages';
 

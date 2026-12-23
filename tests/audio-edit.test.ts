@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { audioEditArgs, inspectEditorAudio, joinGraph, type AudioEdit } from '../src/audio-edit';
+import { audioEditArgs, inspectEditorAudio, joinGraph, type AudioEdit } from '../src/audio/audio-edit.ts';
 
 function stereoWave(): Blob {
   const bytes = new ArrayBuffer(44 + 2 * 8);

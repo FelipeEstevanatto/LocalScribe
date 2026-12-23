@@ -10,7 +10,7 @@ import {
   PaletteStats,
   TRANSPARENT,
   yuvToRgbFor,
-} from '../src/gif-encoder';
+} from '../src/quick-tools/gif-encoder.ts';
 
 /** Reference GIF LZW decoder for the round trip. */
 function lzwDecode(data: Uint8Array): number[] {

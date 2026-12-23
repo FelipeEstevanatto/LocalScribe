@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { changeTurn, findText, replaceFindings, reviewText, scanTurn, type Turn } from '../src/review';
-import { frameTransform } from '../src/dpdfnet';
-import { getModel } from '../src/catalog';
+import { changeTurn, findText, replaceFindings, reviewText, scanTurn, type Turn } from '../src/app/review.ts';
+import { frameTransform } from '../src/audio/dpdfnet.ts';
+import { getModel } from '../src/asr/catalog.ts';
 
 const turn: Turn = { text: 'Call Call Jo at jo@company.net or +1 (312) 555-0123.',
   start: 2, end: 6, speaker: 'Jane', decision: 'done', words: [] };

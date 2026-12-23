@@ -1,4 +1,4 @@
-// Metadata viewer checksums (src/file-metadata.ts) on large inputs.
+// Metadata viewer checksums (src/documents/file-metadata.ts) on large inputs.
 //
 // Browser (Vite dev server): const m = await import('/bench/checksums-page.ts'); await m.run([10, 50, 100])
 // Bun:                       bun bench/checksums-page.ts 10 50 100
@@ -7,7 +7,7 @@
 // parallel via WebCrypto, MD5 via spark-md5, CRC32, Adler32) and compares the
 // byte-wise CRC32 with a slice-by-8 prototype that returns the same value.
 import SparkMD5 from 'spark-md5';
-import { adler32Hex, checksumsFor, crc32Hex } from '../src/file-metadata';
+import { adler32Hex, checksumsFor, crc32Hex } from '../src/documents/file-metadata.ts';
 
 const tables: Uint32Array[] = [];
 function sliceTables(): Uint32Array[] {

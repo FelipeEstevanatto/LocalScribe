@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'bun:test';
 import config from '../public/tiny-voca/config.json';
-import { phonemizeFast, prepareFastPhonemizer } from '../src/phonemizer';
+import { phonemizeFast, prepareFastPhonemizer } from '../src/tts/phonemizer.ts';
 
 beforeAll(async () => {
   // Use the shipped lexicon, including the spaces that separate IPA phones.

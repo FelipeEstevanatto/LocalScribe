@@ -14,9 +14,9 @@
 <body>
   <div id="stages"></div>
   <script type="module">
-    import { createGlPreview } from '/src/video-gl-preview.ts';
+    import { createGlPreview } from '/src/video/video-gl-preview.ts';
     import { imageScores } from '/scripts/parity-metrics.js';
-    import { buildPreviewFramePlan } from '/src/video-preview-plan.ts';
+    import { buildPreviewFramePlan } from '/src/video/video-preview-plan.ts';
     import {
       applyPixelEffects,
       compositeOperation,
@@ -24,7 +24,7 @@
       drawMask,
       hasPixelEffects,
       normalizeEffects,
-    } from '/src/video-effects.ts';
+    } from '/src/video/video-effects.ts';
 
     const WIDTH = 640;
     const HEIGHT = 360;

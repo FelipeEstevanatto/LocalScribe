@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { LTASS, correctionGains, demuffle, detectCutoff } from '../src/speech-demuffle';
-import { buildFftPlan, fft } from '../src/fft';
+import { LTASS, correctionGains, demuffle, detectCutoff } from '../src/audio/speech-demuffle.ts';
+import { buildFftPlan, fft } from '../src/asr/fft.ts';
 
 const RATE = 48_000;
 

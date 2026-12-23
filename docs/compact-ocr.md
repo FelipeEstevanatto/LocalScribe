@@ -1,7 +1,7 @@
 # Compact browser OCR candidates
 
 The app downloads 1,823,327,096 bytes for its [FP16 ONNX export](https://huggingface.co/cursedhelm/PaddleOCR-VL-1.8-ONNX/tree/main)
-including the tokenizer. See `src/paddleocr-vl-storage.ts`. Vision Studio
+including the tokenizer. See `src/ocr/paddleocr-vl-storage.ts`. Vision Studio
 recognizes a selected region. The published [PaddleOCR-VL 1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8)
 score of 97.44 on OmniDocBench v1.6 is for a full-page pipeline including layout.
 The figures below are published results and download sizes. These candidates

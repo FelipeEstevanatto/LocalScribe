@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { WoofKernels } from '../src/woof-kernels';
+import { WoofKernels } from '../src/tts/woof-kernels.ts';
 
-const bytes = await Bun.file(new URL('../src/woof-kernels.wasm', import.meta.url)).arrayBuffer();
+const bytes = await Bun.file(new URL('../src/tts/native/woof-kernels.wasm', import.meta.url)).arrayBuffer();
 const { instance } = await WebAssembly.instantiate(bytes);
 const simd = new WoofKernels(instance);
 const values = (length: number) => Float32Array.from({ length }, (_, i) => Math.sin(i * 1.234));

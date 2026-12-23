@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cloneEffects, effectsSignature, internLut, lutKey, normalizeEffects, parseCubeLut } from '../src/video-effects';
+import { cloneEffects, effectsSignature, internLut, lutKey, normalizeEffects, parseCubeLut } from '../src/video/video-effects.ts';
 
 const CUBE = (shift = 0): string => {
   const rows: string[] = [];
