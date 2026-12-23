@@ -5321,6 +5321,7 @@ body[data-view="tools"] .app-main { max-width: 1740px; }
 }
 .quick-header { justify-content: space-between; padding: 24px 0 18px; }
 .quick-header .page-title { margin: 0; }
+.quick-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .quick-locale {
   position: static;
   z-index: auto;
@@ -10194,6 +10195,8 @@ body[data-view="documents"] .app-main { max-width: 1840px; }
 /* File converter */
 #view-converter { color: #e2e8f0; font-size: 14px; }
 #view-converter [hidden] { display: none !important; }
+.converter-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; color: #94a3b8; font-size: 13px; }
+.converter-intro .btn-ghost { white-space: nowrap; }
 #converter-drop-zone {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 19px;
   padding: 44px 18px; text-align: center; border-radius: 16px; cursor: pointer;

@@ -2875,10 +2875,13 @@
       <div id="view-tools" class="hidden">
         <header class="quick-header">
           <h2 class="page-title" data-quick-label="Quick tools">Quick tools</h2>
-          <button id="quick-browse" class="btn-secondary" type="button" aria-expanded="true" aria-controls="quick-library">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
-            <span>All tools</span><span id="quick-tool-count">16</span>
-          </button>
+          <div class="quick-header-actions">
+            <a class="btn-ghost" href="./file-converter/" data-view-link="converter">File converter</a>
+            <button id="quick-browse" class="btn-secondary" type="button" aria-expanded="true" aria-controls="quick-library">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+              <span>All tools</span><span id="quick-tool-count">16</span>
+            </button>
+          </div>
         </header>
         <select id="quick-tool" aria-label="Quick tools" hidden></select>
         <section id="quick-library" aria-label="Quick tools">
@@ -3182,6 +3185,10 @@
 
       <!-- ─────────────────────────── File Converter ─────────────────────────── -->
       <div id="view-converter" class="hidden">
+        <div class="converter-intro">
+          <p>Convert video, audio, images, and documents in your browser. Files stay on this device.</p>
+          <a class="btn-ghost" href="./video-converter/" data-view-link="tools">Quick tools</a>
+        </div>
         <section id="converter-drop-zone" aria-label="Drop files to convert">
           <input id="converter-file-input" type="file" multiple hidden />
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>

@@ -35,7 +35,7 @@ function catalog(): Record<string, Tool[]> {
     Essentials: [
       { view: 'transcribe', label: 'Audio to text', hint: 'Transcribe speech', keywords: 'subtitles captions srt dictation transcript whisper microphone' },
       { view: 'tts', label: 'Text to speech', hint: 'Generate or clone a voice', keywords: 'tts narration' },
-      { view: 'converter', label: 'File converter', hint: 'Change file formats', keywords: 'convert mp3 wav pdf docx png webp mp4' },
+      { view: 'converter', label: 'File converter', hint: 'Convert media and documents locally', keywords: 'convert mp3 wav pdf docx png webp mp4' },
       { view: 'video', label: 'Video editor', hint: 'Edit clips on a timeline', keywords: 'merge join captions subtitles' },
       { view: 'record', label: 'Screen recorder', hint: 'Capture screen or camera', keywords: 'webcam' },
       { view: 'vision', id: 'background-removal', label: 'Remove background', hint: 'Cut out an image subject', keywords: 'transparent image' },

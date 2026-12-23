@@ -17,7 +17,7 @@ The app shell and runtimes ship with the site. Model weights download once into 
 | Tool | What it does |
 | --- | --- |
 | Audio to text | Local speech recognition, streaming transcript, segment list, language presets, batch queue, and editable exports |
-| Text to speech | Six local engines, voice gallery, streaming playback, and MP3, WAV, OGG, FLAC, M4A, WebM, or Opus output |
+| Text to speech | Seven local engines, voice gallery, streaming playback, and MP3, WAV, OGG, FLAC, M4A, WebM, or Opus output |
 | Audio studio | Vocal removal, stem separation, pitch, tempo, cuts, effects, lyrics, joiner, recorder, and multi-step undo |
 | Video editor | Multi-track timeline, filmstrips, waveforms, captions, effects, keyframes, proxies, project save and load, and local export |
 | Screen recorder | Screen, tab, or camera capture with microphone and system audio |
@@ -27,6 +27,8 @@ The app shell and runtimes ship with the site. Model weights download once into 
 | Models and storage | Model picker, cache state, device fit, quota view, and cache controls |
 
 Every job runs in the tab or in a local worker. The service worker caches the app for repeat visits, and a privacy receipt shows request destinations and response sizes without logging media or text.
+
+![LocalScribe home shows a searchable directory of every tool, grouped by category](public/home-directory.jpg)
 
 ## Quick start
 
@@ -54,9 +56,10 @@ bun run typecheck
 ## Repository layout
 
 - `src/`: app shell, tool modules, workers, and local inference code
-- `tests/`: Bun tests
+- `tests/`: Bun unit tests and Playwright browser checks
 - `bench/`: reproducible load, media, video, and model benchmarks
-- `docs/`: detailed feature guide and design notes
+- `benchmarks/`: saved benchmark results, golden images, and reports
+- `docs/`: feature guide (split by area under `docs/features/`) and dated design notes
 - `public/`: static assets, sample media, model files, and social images
 - `scripts/`: build and SEO helpers
 - `seo/`: generated page sources
@@ -65,15 +68,25 @@ bun run typecheck
 
 ## Documentation
 
+**Current reference**
+
 - [Detailed feature guide](docs/FEATURES.md)
-- [Performance runbook](bench/PERF-RUNBOOK.md)
 - [Media engine plan](docs/media-engine-plan.md)
-- [Model radar](docs/model-radar-2026-11.md)
-- [Cohere Nano browser results and model candidates](docs/model-radar-2026-12.md)
-- [Similar software and transcript review ideas](docs/similar-software.md)
-- [Browser video editors](docs/browser-video-editors-2026-11.md)
+- [Stem Splitter benchmarks](docs/stem-splitter.md)
+- [Compact OCR candidates](docs/compact-ocr.md)
 - [Quick tools verification](docs/quick-tools-verification.md)
+- [Media engine benchmark results](benchmarks/README.md)
+- [Performance benchmarks](bench/README.md)
+- [Performance runbook](bench/PERF-RUNBOOK.md)
+- [Benchmark acceptance criteria](benchmarks/ACCEPTANCE.md)
 - [Third-party notices](NOTICE)
+
+**Dated research notes** (snapshots, not current behavior)
+
+- [Model radar, November 2026](docs/model-radar-2026-11.md)
+- [Browser model trials, December 2026](docs/model-radar-2026-12.md)
+- [Browser video editors, November 2026](docs/browser-video-editors-2026-11.md)
+- [Similar software and transcript review ideas](docs/similar-software.md)
 
 ## Benchmarks
 
