@@ -1,7 +1,7 @@
 import { RawImage } from '@huggingface/transformers';
 import { loadPaddleOcrVl } from '../src/paddleocr-vl';
 import { quantizedExport } from '../src/paddleocr-quant';
-export async function run({ profile, source, rounds }) {
+export async function run({ profile, source, rounds, samples }) {
   const options =
     profile === 'fp16'
       ? {
@@ -15,6 +15,19 @@ export async function run({ profile, source, rounds }) {
   const load = Math.round(performance.now() - start);
   const rows = [];
   try {
+    if (samples) {
+      const images = await Promise.all(samples.map((s) => RawImage.read(s.url)));
+      await model(images[0]);
+      for (let r = 0; r < rounds; r++)
+        for (const [i, image] of images.entries()) {
+          const { language, kind, key, expected } = samples[i];
+          const t = performance.now();
+          console.info('crop', i, key);
+          const result = await model(image);
+          rows.push({ language, kind, key, expected, ...result, ms: Math.round(performance.now() - t) });
+        }
+      return { load, rows };
+    }
     for (let r = 0; r < rounds; r++)
       for (const [text, font, angle = 0] of [
         ['Invoice 4821\nTotal due: $125.00', '32px Arial'],

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { packedRows, quantizedExport } from '../src/paddleocr-quant';
+import { packStream, packedRows, quantizedExport } from '../src/paddleocr-quant';
 
 test('Paddle block scales preserve signed values and the last short block', () => {
   const bytes = new ArrayBuffer(70);
@@ -29,4 +29,57 @@ test('Paddle decoder profiles have separate caches and Q4 stays packed', () => {
   const sample = new ArrayBuffer(4);
   expect(a.unpack?.('decoder', sample)).toBe(sample);
   expect(() => b.unpack?.('decoder', sample)).toThrow();
+});
+
+test('stream conversion handles odd chunk boundaries and a partial block', async () => {
+  const raw = new Float16Array(65);
+  raw[0] = -127;
+  raw[63] = 64;
+  raw[64] = 254;
+  const bytes = new Uint8Array(raw.buffer);
+  const input = new ReadableStream({
+    start(c) {
+      c.enqueue(bytes.subarray(0, 3));
+      c.enqueue(bytes.subarray(3));
+      c.close();
+    },
+  });
+  const out = new Uint8Array(69);
+  let closed = false;
+  await packStream(
+    input,
+    {
+      write({ position, data }) {
+        out.set(data, position);
+      },
+      close() {
+        closed = true;
+      },
+    } as unknown as FileSystemWritableFileStream,
+    130,
+  );
+  expect(closed).toBe(true);
+  const result = new Float16Array(65);
+  packedRows(out.buffer, 65)(0, result);
+  expect(result).toEqual(raw);
+});
+test('truncated weight streams abort before replacing cached files', async () => {
+  let aborted = false;
+  const input = new ReadableStream({
+    start(c) {
+      c.close();
+    },
+  });
+  await expect(
+    packStream(
+      input,
+      {
+        async abort() {
+          aborted = true;
+        },
+      } as unknown as FileSystemWritableFileStream,
+      130,
+    ),
+  ).rejects.toThrow();
+  expect(aborted).toBe(true);
 });

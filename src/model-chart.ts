@@ -5,7 +5,7 @@ import { browserTrials } from './browser-trials';
 import { separationTrials } from './separation-trials';
 import { MUSIC_MODEL_VARIANTS, type SpectralModel } from './music-model';
 import { RELEASE_BENCHMARKS, MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data';
-import { PADDLEOCR_VL_BYTES } from './paddleocr-vl-storage';
+import { PADDLEOCR_VL_BYTES, paddlePrecision, convertPaddle } from './paddleocr-vl-storage';
 import { getVariant, RESEARCH_MODELS, SUPPORTED_MODELS } from './catalog';
 import { formatBytes } from './transfer';
 
@@ -55,7 +55,10 @@ function releaseComparison(key: keyof typeof RELEASE_BENCHMARKS): string {
       <span>External model</span>` : `
       <div><p>The full pipeline locates text, tables and formulas and reconstructs reading order.
       Vision Studio runs the 0.9B recognizer on a single cropped text region.</p>
-      <p>${formatBytes(PADDLEOCR_VL_BYTES)} · WebGPU with shader-f16 · Apache 2.0</p>
+      <p>${paddlePrecision.toUpperCase()} · ${formatBytes(PADDLEOCR_VL_BYTES)} cached${convertPaddle ? ' · 1.82 GB first download' : ''} · WebGPU with shader-f16 · Apache 2.0</p>
+      <p>Q8 matched FP16 on 22 of 22 real crops after normalizing whitespace. One receipt had extra spaces.</p>
+      <p>Character error rate · English 0.17% · Brazilian Portuguese 2.31% · 49 of 51 numeric tokens recovered by both.</p>
+      <p>Warm median · Q8 1.33 s · FP16 1.49 s · Edge, RTX 3060 Ti. Invoices, scans and photos at 784 × 224.</p>
       <a href="https://huggingface.co/spaces/PaddlePaddle/PaddleOCR-VL-1.8_Online_Demo" target="_blank" rel="noreferrer">External full-page demo ↗</a></div>
       <button type="button" class="btn-secondary" data-open-ocr>Open Vision Studio →</button>`;
     return `<details open class="map-release" data-point="${row.id}">

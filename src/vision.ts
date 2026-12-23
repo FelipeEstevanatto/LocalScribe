@@ -11,7 +11,7 @@ import type { RawImage } from '@huggingface/transformers';
 import type { PlainImage, VisionWorkerReply, VisionWorkerRequest, VisionWorkerSelection } from './vision-worker';
 import type { OcrLine } from './ocr';
 import type { MirageScene } from './cactus';
-import { PADDLEOCR_VL_BYTES, localPaddleProfile } from './paddleocr-vl-storage';
+import { paddleDownload, convertPaddle, localPaddleProfile } from './paddleocr-vl-storage';
 
 const MODNET_MODEL = 'Xenova/modnet';
 const RMBG_MODEL = 'briaai/RMBG-1.4';
@@ -277,8 +277,8 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
     models: [{
       id: 'cursedhelm/PaddleOCR-VL-1.8-ONNX',
       label: localPaddleProfile ? `PaddleOCR-VL 1.8 · ${localPaddleProfile.toUpperCase()} local` : 'PaddleOCR-VL 1.8',
-      note: '0.9B region recognizer via a community ONNX conversion (Apache 2.0). Requires WebGPU with shader-f16. Full-page layout analysis is separate.',
-      approxBytes: PADDLEOCR_VL_BYTES,
+      note: convertPaddle ? 'First download 1.82 GB. Stored as 946 MB Q8. Requires WebGPU with shader-f16.' : '0.9B region recognizer via a community ONNX conversion (Apache 2.0). Requires WebGPU with shader-f16. Full-page layout analysis is separate.',
+      approxBytes: paddleDownload,
     }],
   },
   {

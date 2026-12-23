@@ -9,6 +9,58 @@ function halves() {
   return Half;
 }
 
+// Stage complete blocks across arbitrary response chunks. Write the scale
+// header last so memory stays bounded even for the 878 MB vision graph.
+export async function packStream(
+  input: ReadableStream<Uint8Array>,
+  writer: FileSystemWritableFileStream,
+  bytes: number,
+) {
+  const Half = halves();
+  const scales = new Half(Math.ceil(bytes / 128));
+  const buffer = new Uint8Array(1024 * 1024);
+  let used = 0,
+    processed = 0;
+  async function flush() {
+    const data = new Half(buffer.buffer, 0, used / 2);
+    const packed = new Int8Array(data.length);
+    for (let i = 0; i < data.length; i += block) {
+      const end = Math.min(i + block, data.length);
+      let peak = 0;
+      for (let j = i; j < end; j++) peak = Math.max(peak, Math.abs(data[j]));
+      const index = (processed + i) / block;
+      scales[index] = peak / 127;
+      const inv = 1 / (scales[index] || 1);
+      for (let j = i; j < end; j++) packed[j] = Math.max(-127, Math.min(127, Math.round(data[j] * inv)));
+    }
+    await writer.write({ type: 'write', position: scales.byteLength + processed, data: packed });
+    processed += data.length;
+    used = 0;
+  }
+  try {
+    await input.pipeTo(
+      new WritableStream({
+        async write(chunk: Uint8Array) {
+          for (let i = 0; i < chunk.length; ) {
+            const n = Math.min(buffer.length - used, chunk.length - i);
+            buffer.set(chunk.subarray(i, i + n), used);
+            used += n;
+            i += n;
+            if (used === buffer.length) await flush();
+          }
+        },
+      }),
+    );
+    if (processed * 2 + used !== bytes) throw Error('Incomplete FP16 data');
+    if (used) await flush();
+    await writer.write({ type: 'write', position: 0, data: new Uint8Array(scales.buffer) });
+    await writer.close();
+  } catch (error) {
+    await writer.abort().catch(() => {});
+    throw error;
+  }
+}
+
 export function packedRows(data: ArrayBuffer, length: number) {
   const Half = halves();
   const count = Math.ceil(length / block);

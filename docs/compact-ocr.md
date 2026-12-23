@@ -54,9 +54,56 @@ JSON files contain raw texts and latencies. SMOKE_URL overrides the dev URL.
 For Vision Studio in PowerShell, start a separate dev server with
 `$env:VITE_PADDLE_LOCAL='q8'` followed by `bun run dev --port 5187`.
 Open `/ocr-vl/`. Use `q4` for the smaller decoder. Each profile has its
-own browser cache. Production builds keep the published FP16 export.
+own browser cache. Production defaults to Q8 when Float16Array is available.
 The Q8 app check covered English and Portuguese, text download and a
 cache-only reload with all model requests blocked.
+
+## Real document benchmark
+
+Both profiles produced identical text on 21 of 22 crops. Q8 inserted extra
+spaces between fields on one Brazilian receipt. After NFC and whitespace
+normalization both produced 25 edits in 2,171 reference characters (1.15%).
+The manually transcribed references include punctuation and reading order.
+One Brazilian form had an alternative field order. Both readers merged
+overlapping prices on a receipt. Numeric recall counts exact tokens per
+crop, including repeated occurrences and separators. It does not verify
+that a value belongs to the right field.
+
+| Group | Crops | CER, both | Numbers, both | FP16 median | Q8 median |
+|---|---:|---:|---:|---:|---:|
+| English | 11 | 0.17% | 24/24 | 1,502 ms | 1,602 ms |
+| Brazilian Portuguese | 11 | 2.31% | 25/27 | 1,431 ms | 1,237 ms |
+| Invoices | 7 | 3.35% | 23/23 | 1,661 ms | 1,621 ms |
+| Scans | 7 | 0.91% | 15/15 | 1,431 ms | 1,237 ms |
+| Photos | 8 | 0.22% | 11/13 | 1,447 ms | 1,293 ms |
+| Overall | 22 | 1.15% | 49/51 | 1,493 ms | 1,329 ms |
+
+These are regions, with multiple crops from some pages. The first variable-size
+FP16 run lost its WebGPU device. For the paired run we preserved aspect ratio
+and padded both inputs to 784 × 224. Each profile ran in a fresh Edge browser
+on an RTX 3060 Ti, with one warm-up then one timed pass. Treat timings as
+observations. Full pages, arbitrary resolutions and wider document collections
+remain untested.
+
+Sources include [Richmond invoices](https://richmond.gov.uk/media/large/CDH9_redacted.pdf#page=108),
+[Brazilian municipal records](https://controladoria.bc.sc.gov.br/wp-content/uploads/2019/11/Presta%C3%A7%C3%A3o-de-Contas-2%C2%AA-parcela-PAIS.pdf#page=45),
+[FUNSD](https://github.com/guillaumejaume/FUNSD), [page-dewarp](https://github.com/lmmx/page-dewarp),
+[a Brazilian fiscal receipt](https://github.com/ccasilva/ocr_captura_texto_cupom_fiscal)
+and [IBM Brazil receipt images](https://github.com/ibmctobr/extract-ocr).
+The fixtures are downloaded on demand and checked against SHA-256 digests.
+Install pdftoppm, prepare the models as above, then set PADDLE_REAL=1
+and ROUNDS=1 before running `bun bench/paddle.mjs fp16 q8`.
+
+### Delivery
+
+The default loader converts original weights to Q8 in bounded chunks while
+writing the browser cache. Existing FP16 files are converted locally on
+first use. This saves storage, but fresh installs still transfer 1.82 GB.
+To serve the 946 MB package directly, set VITE_PADDLE_Q8_URL to an asset
+directory with the two tokenizer JSON files and original vision and decoder
+graphs from assets/ plus the three packed data files from q8/. The browser
+must have permission to read those files across origins. Browsers lacking
+Float16Array use FP16. All versions require WebGPU with shader-f16.
 
 ## Other compression options
 
@@ -66,7 +113,7 @@ total 897,785,440 bytes. This illustrates the size target. GGUF cannot
 load through our ONNX pipeline. The [mixed INT8 ONNX export](https://huggingface.co/NeroUCH/PaddleOCR-VL-1.8-ONNX)
 keeps some components in FP32 and is larger than our FP16 download.
 
-Extend testing to real documents before changing the default.
+Expand the sample set before considering Q4.
 Include Portuguese invoices, English receipts, small print, accented names,
 rotated phone photos, tables and equations. Record character error rate,
 exact numbers, table structure, first-load bytes, warm latency and peak GPU

@@ -90,7 +90,7 @@ import {
 } from './tts';
 import type { RawImage } from '@huggingface/transformers';
 import { WOOF_LICENSE, WOOF_VOICES, WoofTtsEngine, type WoofProgress } from './woof-tts';
-import { clearPaddleOcrVlStorage, PADDLEOCR_VL_CACHE } from './paddleocr-vl-storage';
+import { clearPaddleOcrVlStorage, PADDLEOCR_VL_CACHE, paddlePrecision } from './paddleocr-vl-storage';
 import {
   VISION_TASKS,
   getVisionModel,
@@ -4013,9 +4013,11 @@ function visionBackend(task: VisionTaskId): VisionDevice {
   return visionDevice;
 }
 
+const ocrPrecision = paddlePrecision === 'q8' ? 'q8' : 'fp16';
+
 function describeVisionBuild(task: VisionTaskId, model: ReturnType<typeof getVisionModel>): string {
   const device = visionBackend(task);
-  const precision = task === 'ocr-vl' ? 'fp16' : effectiveVisionPrecision(model);
+  const precision = task === 'ocr-vl' ? ocrPrecision : effectiveVisionPrecision(model);
   const bytes = precision === 'q8' ? model.compactBytes : precision === 'fp16' ? model.halfBytes : model.approxBytes;
   const loaded = isVisionModelLoaded({ task, model: model.id, device, precision });
   return [device === 'wasm' ? 'CPU' : 'WebGPU', precision.toUpperCase(), formatBytes(bytes ?? model.approxBytes),
@@ -4070,7 +4072,7 @@ function renderVisionTask(): void {
   els.visionDevice.value = device;
   const canUseHalf = device === 'webgpu' && state.webgpu.shaderF16;
   if (!canUseHalf && visionPrecisionByModel.get(model.id) === 'fp16') visionPrecisionByModel.delete(model.id);
-  const precision = vl ? 'fp16' : effectiveVisionPrecision(model);
+  const precision = vl ? ocrPrecision : effectiveVisionPrecision(model);
   const sizes = { fp32: model.approxBytes, fp16: model.halfBytes, q8: model.compactBytes };
   // SAM 3 ships 4-bit weights; its precision choice only changes activations.
   const quantized = task.output === 'select';
@@ -4079,7 +4081,7 @@ function renderVisionTask(): void {
   if (canUseHalf && sizes.fp16) {
     els.visionPrecision.add(new Option(quantized ? `4-bit / FP16 · ${formatBytes(sizes.fp16)}` : `FP16 · ${formatBytes(sizes.fp16)}`, 'fp16'), 1);
   }
-  if (vl) els.visionPrecision.replaceChildren(new Option(`FP16 · ${formatBytes(model.approxBytes)}`, 'fp16'));
+  if (vl) els.visionPrecision.replaceChildren(new Option(`${paddlePrecision.toUpperCase()} · ${formatBytes(model.approxBytes)}`, ocrPrecision));
   els.visionPrecision.value = precision;
   els.visionModelNote.textContent = model.note + ' The model is cached after download. Images are processed locally.';
 
@@ -4683,7 +4685,7 @@ async function runVisionTask(loadOnly = false): Promise<void> {
       task: task.id,
       model,
       device: visionBackend(task.id),
-      precision: task.id === 'ocr-vl' ? 'fp16' as const : effectiveVisionPrecision(getVisionModel(task, model)),
+      precision: task.id === 'ocr-vl' ? ocrPrecision : effectiveVisionPrecision(getVisionModel(task, model)),
       threshold: Number(els.visionThreshold.value),
       onProgress: (progress: VisionProgress) => {
         const percent = progress.percent ?? (progress.phase === 'running' ? 90 : 10);

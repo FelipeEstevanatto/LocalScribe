@@ -2,7 +2,7 @@ import { PreTrainedTokenizer, type RawImage } from '@huggingface/transformers';
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import { getOrt, type OrtModule } from './ort-runtime';
 import {
-  localPaddleProfile, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE, PADDLEOCR_VL_CONFIG_BYTES as TOKENIZER_CONFIG_BYTES,
+  localPaddleProfile, paddlePrecision, packedSource, convertPaddle, paddleDownload, PADDLEOCR_VL_CACHE, PADDLEOCR_VL_CONFIG_BYTES as TOKENIZER_CONFIG_BYTES,
   PADDLEOCR_VL_GRAPH_BYTES as GRAPH_BYTES, PADDLEOCR_VL_TOKENIZER_BYTES as TOKENIZER_BYTES,
 } from './paddleocr-vl-storage';
 import type { VisionProgress } from './vision';
@@ -167,7 +167,7 @@ async function recognize(ort: OrtModule, sessions: {vision: InferenceSession; de
   }
 }
 
-// Local benchmark exports use a separate cache and may store block-scaled weights.
+// Custom exports may store block-scaled weights and use a separate cache.
 export interface PaddleExport {
   source: string | ((name: string) => string);
   cache: string;
@@ -177,6 +177,12 @@ export interface PaddleExport {
 }
 
 export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) => void, variant?: PaddleExport) {
+  const convert = !variant && convertPaddle;
+  if (!variant && paddlePrecision === 'q8' && !localPaddleProfile) {
+    const {quantizedExport} = await import('./paddleocr-quant');
+    variant = quantizedExport(packedSource ? packedSource.replace(/\/?$/, '/') : SOURCE, 'q8');
+    variant.cache = PADDLEOCR_VL_CACHE;
+  }
   if (import.meta.env.DEV && localPaddleProfile && !variant) {
     const {quantizedExport} = await import('./paddleocr-quant');
     variant = quantizedExport('', localPaddleProfile);
@@ -187,8 +193,8 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
     };
   }
   const sizes = variant?.sizes ?? GRAPH_BYTES;
-  const total = variant ? TOKENIZER_BYTES + TOKENIZER_CONFIG_BYTES +
-    Object.values(sizes).flat().reduce((sum, size) => sum + size, 0) : PADDLEOCR_VL_BYTES;
+  const total = convert ? paddleDownload : TOKENIZER_BYTES + TOKENIZER_CONFIG_BYTES +
+    Object.values(sizes).flat().reduce((sum, size) => sum + size, 0);
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter?.features.has('shader-f16')) throw new Error('PaddleOCR-VL requires WebGPU with shader-f16 support.');
   const ort = await getOrt('webgpu');
@@ -199,35 +205,43 @@ export async function loadPaddleOcrVl(onProgress?: (progress: VisionProgress) =>
   const asset = async (name: string, expected: number): Promise<File> => {
     const handle = await directory.getFileHandle(name, { create: true });
     let file = await handle.getFile();
+    const graph = name.split('_fp16.')[0] as keyof typeof GRAPH_BYTES;
+    const pack = convert && name.endsWith('.onnx_data');
+    const sourceBytes = pack ? GRAPH_BYTES[graph][1] : expected;
     if (file.size !== expected) {
       const source = variant?.source ?? SOURCE;
-      const fetched = await fetch(typeof source === 'string' ? source + name : source(name));
+      const cached = pack && file.size === sourceBytes;
+      const fetched = cached ? new Response(file) : await fetch(typeof source === 'string' ? source + name : source(name));
       if (!fetched.ok || !fetched.body) throw new Error(`OCR model download failed (HTTP ${fetched.status}).`);
       let received = 0;
       const body = fetched.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
         transform(bytes, controller) {
           received += bytes.byteLength;
           const now = performance.now();
-          if (onProgress && (now - lastProgress >= 100 || received === expected)) {
+          if (onProgress && (now - lastProgress >= 100 || received === sourceBytes)) {
             const loaded = downloaded + received;
-            onProgress({ phase: 'loading', text: 'Downloading PaddleOCR-VL', percent: 100 * loaded / total, loaded, total });
+            onProgress({ phase: 'loading', text: cached ? 'Converting cached PaddleOCR-VL to Q8' : 'Downloading PaddleOCR-VL', percent: 100 * loaded / total, loaded, total });
             lastProgress = now;
           }
           controller.enqueue(bytes);
         },
         flush() {
-          if (received !== expected) throw new Error(`Incomplete OCR model file (${name}).`);
+          if (received !== sourceBytes) throw new Error(`Incomplete OCR model file (${name}).`);
         },
       }));
       try {
-        await body.pipeTo(await handle.createWritable());
+        if (pack) {
+          const {packStream} = await import('./paddleocr-quant');
+          await packStream(body, await handle.createWritable(), sourceBytes);
+        } else await body.pipeTo(await handle.createWritable());
       } catch (error) {
         if (!(error instanceof DOMException) || error.name !== 'QuotaExceededError') throw error;
         throw new Error(`There is not enough browser storage for the ${(total / 1e9).toFixed(2)} GB PaddleOCR-VL model.`);
       }
       file = await handle.getFile();
     }
-    downloaded += expected;
+    if (file.size !== expected) throw Error('Unexpected OCR model size: ' + name);
+    downloaded += sourceBytes;
     return file;
   };
 
