@@ -67,7 +67,7 @@ try {
     submitted = false;
     kernels.clear();
     reads.clear();
-    const results = await page.evaluate(async ({ id, quick, webgpu, full, passes, repeat }) => {
+    const results = await page.evaluate(async ({ id, quick, once, webgpu, full, passes, repeat, clipSeconds }) => {
       const { MUSIC_MODEL_CACHE, MUSIC_MODEL_VARIANTS } = await import('/src/music-model.ts');
       const { url, bytes } = MUSIC_MODEL_VARIANTS[id];
       const cache = await caches.open(MUSIC_MODEL_CACHE);
@@ -79,9 +79,10 @@ try {
       const worker = new Worker('/src/music-worker.ts', { type: 'module' });
       const rows = [];
       try {
-        for (const clip of quick ? [1,1] : [1,1,2,3]) {
+        for (const clip of once ? [1] : quick ? [1,1] : [1,1,2,3]) {
           const read = async stem => new Float32Array(await (await fetch('/temp/sep/' + stem + clip + '.raw')).arrayBuffer());
           const extend = samples => {
+            if (clipSeconds) return samples.slice(0, Math.round(clipSeconds * 44100)*2);
             const result = new Float32Array(samples.length * repeat);
             for (let i=0;i<repeat;i++) result.set(samples,i*samples.length);
             return result;
@@ -110,7 +111,7 @@ try {
           if (audio.some(samples => samples.length !== mix.length || !samples.every(Number.isFinite))) throw Error('Invalid audio');
           const index = full ? MUSIC_MODEL_VARIANTS[id].stems.indexOf('Vocals') : 0;
           const pair = full ? [audio[index], mix.map((x,i) => x-audio[index][i])] : audio;
-          if (window.saveStem && rows.length) for (const [i, stem] of stems.entries()) {
+          if (window.saveStem && (once || rows.length)) for (const [i, stem] of stems.entries()) {
             if (!full && i !== index) continue;
             const reader = new FileReader();
             const data = await new Promise(resolve => {
@@ -131,7 +132,7 @@ try {
         }
       } finally { worker.terminate(); await cache.delete(url); }
       return rows;
-    }, { id, webgpu, passes: Number(process.env.SEP_PASSES || 1), repeat: Number(process.env.SEP_REPEAT || 1), full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
+    }, { id, webgpu, once: !!process.env.SEP_ONCE, clipSeconds: Number(process.env.SEP_SECONDS || 0), passes: Number(process.env.SEP_PASSES || 1), repeat: Number(process.env.SEP_REPEAT || 1), full: !!process.env.SEP_STEMS, quick: !!process.env.SEP_QUICK }).catch(error=>error.message.slice(0,450));
     if (reads.size) console.log('Readback bytes and counts', JSON.stringify(Object.fromEntries(reads)));
     console.log(id, JSON.stringify(results));
     const verify = webgpu && (id === 'scnet' && process.env.SEP_VERIFY_SCNET || id === 'mel' && process.env.SEP_VERIFY_MEL ||

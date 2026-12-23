@@ -184,11 +184,11 @@ and the upstream FP16 weights. Base EMA uses GELU for skip fusion and
 Perceptual uses SiLU. The worker resamples stereo from 44.1 to 48 kHz,
 processes two-second windows with a half-second hop, then returns 44.1 kHz
 audio. This follows the [upstream inference settings](https://github.com/ArchiMickey/SubRoformer/blob/adb2424e99b00393602f365a22a3ed831fc276fe/subroformer/inference/engine.py).
-The CPU handles resampling, analytic signal preparation, section blending
+The original CPU path handled resampling, analytic signal preparation, section blending
 and WAV encoding. Both models require WebGPU. SCNet remains the default
 on WebGPU and HTDemucs remains the default on CPU.
 
-All four models ran in Edge on the same RTX 3060 Ti using the three
+In the original comparison all four models ran in Edge on the same RTX 3060 Ti using the three
 6.8 s clips above. Each used one pass and its own native window settings.
 Times include worker processing and exclude downloading weights. Each
 SubRoFormer job evaluated 11 overlapping sections per clip.
@@ -206,6 +206,29 @@ bass, drums and other at the original length. Each vocal WAV matched
 its two-stem counterpart byte for byte. The other individual stems
 were not scored. These short tests do not establish listening preference
 or numerical parity with the upstream PyTorch implementation.
+
+### WebGPU update
+
+The GPU now resamples in both directions, builds analytic stereo windows
+with a mixed-radix FFT and blends overlapping sections before readback.
+The graph shares filter inputs, matrix tiles and attention data. The CPU
+still handles scheduling, pass averaging, residual music and WAV encoding.
+
+We reran commit `6a2787e` and the updated worker sequentially on the same
+hardware and three clips, excluding runs with competing GPU work. First
+run times include initialization. Warm medians exclude the first run.
+
+| Model | Old warm (s) | New first (s) | New warm (s) | Speedup | Four stems, So Easy (s) |
+|---|---:|---:|---:|---:|---:|
+| Base EMA | 9.6370 | 7.1549 | 5.4937 | 1.75× | 6.0639 |
+| Perceptual | 9.6236 | 7.0678 | 5.4871 | 1.75× | 6.1246 |
+
+Vocal and residual SDR matched to four decimals on every clip. Vocal
+signal-to-difference ratios across the clips were 128.68 and 113.75 dB
+respectively. Across all four So Easy stems the maximum absolute sample
+difference from the original was below 4.48e-7. These are numerical checks
+on short excerpts. Run `bun tests/browser-subroformer.mjs` with the dev
+server running to check the GPU processing against the CPU reference.
 
 To repeat, put the two FP16 files from the [pinned checkpoints](https://huggingface.co/archimickey/SubRoFormer/tree/52aec5eb034f06b897421de603b09622d83a9548/checkpoints)
 under `temp/sep/sub/` with their original names. Use the setup below and

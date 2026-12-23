@@ -5,14 +5,15 @@ type Trial = {
   model: SpectralModel | 'fp16';
   first: number;
   previous?: number;
+  hybrid?: number;
   four?: number;
   // warm seconds, vocal SDR, accompaniment SDR
   clips: [number, number, number][];
 };
 const songs = ['So Easy', 'Siren', 'Borderline'];
 const trials: Trial[] = [
-  {"model":"subema","first":11.3113,"clips":[[9.5397,20.0949,25.0914],[9.7221,10.4882,13.8766],[9.8765,12.1121,14.64]],"four":10.6996},
-  {"model":"subperc","first":11.7063,"clips":[[10.2101,20.3064,25.3029],[10.1262,10.2672,13.6556],[9.9378,11.8902,14.4181]],"four":10.8204},
+  {"model":"subema","first":7.1549,"clips":[[5.4554,20.0949,25.0914],[5.4937,10.4882,13.8766],[5.5085,12.1121,14.64]],"hybrid":9.637,"four":6.0639},
+  {"model":"subperc","first":7.0678,"clips":[[5.4418,20.3064,25.3029],[5.4871,10.2672,13.6556],[5.5029,11.8902,14.4181]],"hybrid":9.6236,"four":6.1246},
   {"model":"scnet","first":3.1039,"clips":[[0.3728,17.1949,22.1913],[0.3712,4.76,8.1484],[0.3722,9.6521,12.18]],"previous":4.3139},
   {"model":"kara","first":1.4256,"clips":[[0.3885,6.7162,11.7127],[0.3817,5.0695,8.4579],[0.3784,5.1402,7.6681]],"previous":6.9395},
   {"model":"kim","first":2.2997,"clips":[[0.5854,17.5329,22.5293],[0.5837,8.2072,11.5956],[0.584,10.5857,13.1136]],"previous":12.1142},
@@ -21,18 +22,18 @@ const trials: Trial[] = [
 ];
 
 export function separationTrials(order = '') {
-  const rows = trials.map(({model, first, previous, four, clips}) => {
+  const rows = trials.map(({model, first, previous, hybrid, four, clips}) => {
     const spec = MUSIC_MODEL_VARIANTS[model];
     const name = model === 'fp16' ? 'HTDemucs' : spec.label;
     const time = clips.map(c => c[0]).sort((a,b) => a-b)[1];
     const mean = (i: number) => clips.reduce((n,c) => n+c[i], 0) / clips.length;
     const precision = 'precision' in spec ? spec.precision : 'FP16';
-    return { model, name, time, precision, spec, first, previous, four, clips, vocal: mean(1), music: mean(2) };
+    return { model, name, time, precision, spec, first, previous, hybrid, four, clips, vocal: mean(1), music: mean(2) };
   }).sort((a,b) => b.vocal - a.vocal);
   const best = rows[0].vocal;
   const fastest = Math.min(...rows.map(r => r.time));
   if (order) rows.sort((a, b) => compareRelease(a.model, b.model, order === 'new'));
-  const details = rows.map(({model, name, time, precision, spec, first, previous, four, clips, vocal, music}) => `
+  const details = rows.map(({model, name, time, precision, spec, first, previous, hybrid, four, clips, vocal, music}) => `
     <details class="sep-row">
       <summary class="sep-scores">
         <span>${name}<small>${precision} · ${Math.round(spec.bytes / 1e6)} MB · ${releaseLabel(model)}</small></span>
@@ -44,7 +45,7 @@ export function separationTrials(order = '') {
         <p class="map-guide">${"hint" in spec ? spec.hint : "Balanced separation · CPU default"}</p>
         <div class="sep-scores"><b>Track</b><b>Vocals</b><b>Music</b><b>Time</b></div>
         ${clips.map(([t,v,m],i) => `<div class="sep-scores"><span>${songs[i]}</span><span>${v.toFixed(2)}</span><span>${m.toFixed(2)}</span><span>${t.toFixed(2)} s</span></div>`).join('')}
-        <p class="map-guide">First run with local weights · ${first.toFixed(2)} s. ${previous ? `Previous CPU median · ${previous.toFixed(2)} s. WebGPU speedup · ${(previous/time).toFixed(2)}×.` : ''}</p>
+        <p class="map-guide">First run with local weights · ${first.toFixed(2)} s. ${hybrid ? `Previous CPU + GPU median · ${hybrid.toFixed(2)} s. Speedup · ${(hybrid/time).toFixed(2)}×.` : ''}${previous ? `Previous CPU median · ${previous.toFixed(2)} s. WebGPU speedup · ${(previous/time).toFixed(2)}×.` : ''}</p>
         ${four ? `<p class="map-guide">Four stems · ${four.toFixed(2)} s on So Easy. 48 kHz · 75% overlap.</p>` : '' }
         ${model === 'scnet' ? '<p class="map-guide">WebGPU default · 8.27× faster than the previous hybrid run (3.08 s). Four stems · 0.39 s.</p>' : ''}
         <div class="map-caption">

@@ -208,7 +208,7 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
           message: count > 1 ? `Pass ${pass + 1} of ${count} · ${message}` : message,
         });
       };
-      if(subCache) await subPass(subCache.session,pcm,shift,picks,output,report);
+      if(subCache) await subPass(subCache.session,pcm,shift,output,report);
       else if (session && ort) await run(session,ort,pcm,shift,picks,all.length,output,report);
       else throw Error('The separation session is unavailable.');
     }

@@ -125,7 +125,8 @@ export class SubGraph {
   }
 }
 
-// 32x32 tiles, four rows and four output columns per invocation.
+// Four rows and four output columns per invocation. Use larger tiles for
+// the transformer and pad the shared row stride to avoid bank conflicts.
 // Pre/post hidden width 341 is padded to 352, including both gate halves.
 export function linear(
   g: SubGraph,
@@ -151,6 +152,7 @@ export function linear(
       w.set(raw.subarray(src * width, (src + 1) * width), j * k);
     }
   }
+  const side = n % 64 === 0 ? 16 : 8;
   const inputs: Record<string, GPUBuffer> = { a: x, w: g.constant(w), b: g.constant(b) };
   if (skip) inputs.residual = skip;
   return g.op(
@@ -159,36 +161,41 @@ export function linear(
     `
 const K=${k / 4}u;
 const N=${n / 4}u;
-var<workgroup> tileA:array<vec4f,256>;
-var<workgroup> tileW:array<vec4f,256>;
-@compute @workgroup_size(8,8)
+const SIDE=${side}u;
+var<workgroup> tileA:array<vec4f,${side * 4 * 5}>;
+var<workgroup> tileW:array<vec4f,${side * 4 * 5}>;
+@compute @workgroup_size(${side},${side})
 fn main(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_id) lane:vec3u){
-  let col=group.x*8u+lane.x;
-  let row=group.y*32u+lane.y*4u;
-  var acc:array<vec4f,4>;
-  for(var p=0u;p<K;p+=8u){
+  let col=group.x*SIDE+lane.x;
+  let row=(group.y*SIDE+lane.y)*4u;
+  let slot=lane.y*SIDE+lane.x;
+  var acc0=vec4f(0);var acc1=vec4f(0);var acc2=vec4f(0);var acc3=vec4f(0);
+  for(var p=0u;p<K;p+=4u){
     workgroupBarrier();
-    for(var r=0u;r<4u;r++){
-      let slot=(lane.y*4u+r)*8u+lane.x;
-      tileA[slot]=a[(row+r)*K+p+lane.x];
-      tileW[slot]=w[(group.x*32u+lane.y*4u+r)*K+p+lane.x];
+    for(var r=slot;r<SIDE*16u;r+=SIDE*SIDE){
+      let j=r/4u;
+      let t=j*5u+r%4u;
+      tileA[t]=a[(group.y*SIDE*4u+j)*K+p+r%4u];
+      tileW[t]=w[(group.x*SIDE*4u+j)*K+p+r%4u];
     }
     workgroupBarrier();
-    for(var l=0u;l<8u;l++){
-      let t=lane.x*32u+l;
-      let w0=tileW[t];let w1=tileW[t+8u];let w2=tileW[t+16u];let w3=tileW[t+24u];
-      for(var r=0u;r<4u;r++){
-        let v=tileA[(lane.y*4u+r)*8u+l];
-        acc[r]+=vec4f(dot(v,w0),dot(v,w1),dot(v,w2),dot(v,w3));
-      }
+    for(var l=0u;l<4u;l++){
+      let t=lane.x*20u+l;
+      let weights=mat4x4f(tileW[t],tileW[t+5u],tileW[t+10u],tileW[t+15u]);
+      let j=lane.y*20u+l;
+      acc0+=tileA[j]*weights;
+      acc1+=tileA[j+5u]*weights;
+      acc2+=tileA[j+10u]*weights;
+      acc3+=tileA[j+15u]*weights;
     }
   }
+  let acc=array<vec4f,4>(acc0,acc1,acc2,acc3);
   for(var r=0u;r<4u;r++){
     let j=(row+r)*N+col;
     out[j]=acc[r]+b[col]${skip ? '+residual[j]' : ''};
   }
 }`,
-    [n / 32, rows / 32],
+    [n / (4 * side), rows / (4 * side)],
     { a: 'vec4f', w: 'vec4f', out: 'vec4f', b: 'vec4f', residual: 'vec4f' },
   );
 }
@@ -237,24 +244,34 @@ function attention(g: SubGraph, qkv: GPUBuffer, key: string, d: number, freq: bo
   const q = norm(g, qkv, key + '.norm_q', d, 0, freq ? 1 : 0, rope);
   const k = norm(g, qkv, key + '.norm_k', d, 1, freq ? 1 : 0, rope);
   const len = freq ? 128 : 51;
+  // Four queries share every key and value fetch. Time sequences have
+  // 51 rows, so the last group writes just the three valid positions.
   const result = g.op(
     rows * d,
     { q, k, v: qkv },
     `
 const D=${d / 4}u;
 const L=${len}u;
-var<workgroup> scores:array<f32,128>;
-var<workgroup> tmp:array<f32,128>;
-var<workgroup> partial:array<vec4f,128>;
+var<workgroup> scores:array<vec4f,128>;
+var<workgroup> tmp:array<vec4f,128>;
+var<workgroup> partial:array<mat4x4f,128>;
 @compute @workgroup_size(128)
 fn main(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane:u32){
-  let base=${freq ? '(id.x/128u)*128u' : 'id.x%128u'};
+  let base=${freq ? 'id.x*128u' : 'id.x'};
   let h=id.y*8u;
   let stride=${freq ? 1 : 128}u;
-  var value=-1e30;
+  let start=id.z*4u;
+  let row=base+start*stride;
+  var value=vec4f(-1e30);
   if(lane<L){
-    var sum=0.0;
-    for(var t=0u;t<8u;t++){sum+=dot(q[id.x*D+h+t],k[(base+lane*stride)*D+h+t]);}
+    var sum=vec4f(0);
+    for(var t=0u;t<8u;t++){
+      let key=k[(base+lane*stride)*D+h+t];
+      let offset=row*D+h+t;
+      let stepD=stride*D;
+      sum+=vec4f(dot(q[offset],key),dot(q[offset+stepD],key),
+        dot(q[offset+2u*stepD],key),dot(q[offset+min(3u,L-1u-start)*stepD],key));
+    }
     value=sum*0.1767766953;
   }
   tmp[lane]=value;
@@ -272,9 +289,11 @@ fn main(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane:u3
   }
   workgroupBarrier();
   let j=lane%8u;
-  var weighted=vec4f(0);
+  var weighted:mat4x4f;
   for(var i=lane/8u;i<L;i+=16u){
-    weighted+=scores[i]*v[((base+i*stride)*3u+2u)*D+h+j];
+    let val=v[((base+i*stride)*3u+2u)*D+h+j];
+    let s=scores[i];
+    weighted+=mat4x4f(s.x*val,s.y*val,s.z*val,s.w*val);
   }
   partial[lane]=weighted;
   for(var s=64u;s>=8u;s/=2u){
@@ -282,9 +301,12 @@ fn main(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane:u3
     if(lane<s){partial[lane]+=partial[lane+s];}
   }
   workgroupBarrier();
-  if(lane<8u){out[id.x*D+h+j]=partial[lane]/tmp[0];}
+  if(lane<32u && start+lane/8u<L){
+    let r=lane/8u;
+    out[(row+r*stride)*D+h+j]=partial[j][r]/tmp[0][r];
+  }
 }`,
-    [rows, d / 32],
+    [rows / len, d / 32, Math.ceil(len / 4)],
     { q: 'vec4f', k: 'vec4f', v: 'vec4f', out: 'vec4f' },
   );
   g.done(q, k, qkv);

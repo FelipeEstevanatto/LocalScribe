@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyticStereo, resampleStereo, subPass } from '../src/subroformer';
+import { analyticStereo, resampleStereo, subPass } from './subroformer-reference';
 import { checkpoint } from '../src/subroformer-gpu';
 
 test('SubRoFormer decodes FP16 weight values and rejects invalid offsets and infinities', () => {
