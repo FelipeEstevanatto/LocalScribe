@@ -7,6 +7,8 @@ import { getModelCacheStatus } from './model.ts';
 import type { RecoveryRun } from './transcription-recovery.ts';
 import { recoveryFile, pendingRecoveryFile, sameRecoveryFile, resumeSegments, isRecoveryEnabled, saveRecoverySegments, clearRecoverySegments } from './transcription-recovery.ts';
 import { polishTranscript } from './postprocess.ts';
+import { correctVocabulary } from './vocabulary.ts';
+import { activeVocabularyRules } from './vocabulary-ui.ts';
 import type { ExportFormat } from '../app/exports.ts';
 import { realignSpeakerSegments, realignSegments, buildExport } from '../app/exports.ts';
 import { clearError, escapeHtml, setBusy, setStatus, showError, showToast, startJob, updateCounts } from '../app/ui.ts';
@@ -446,6 +448,23 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
       }));
       text = polishTranscript(rawText, options);
       renderSegments();
+    }
+
+    const vocabularyRules = activeVocabularyRules();
+    if (vocabularyRules.length && rawText) {
+      let segmentChanges = 0;
+      state.segments = state.segments.map((segment) => {
+        const result = correctVocabulary(segment.text, vocabularyRules);
+        segmentChanges += result.changes.length;
+        return result.changes.length ? { ...segment, text: result.text } : segment;
+      });
+      const whole = correctVocabulary(text, vocabularyRules);
+      if (whole.changes.length || segmentChanges) {
+        text = whole.text;
+        const changes = Math.max(segmentChanges, whole.changes.length);
+        renderSegments();
+        els.vocabularyStatus.textContent = `Applied ${changes} vocabulary correction${changes === 1 ? '' : 's'}.`;
+      }
     }
 
     // Punctuation or blank tokens alone are not a transcript.

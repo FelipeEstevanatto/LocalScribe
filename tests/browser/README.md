@@ -24,3 +24,5 @@ bun tests/browser/browser-directory.mjs
 `bun run smoke` and `bun run smoke:media` run in pull request and deployment checks. `bun run check:browser` runs the deterministic shell, converter, queue, settings, and review checks in sequence against a running server. The remaining scripts in this folder are manual checks because they need model downloads, WebGPU, local fixtures, or a visible browser window.
 
 The scripts with hardcoded `/src/` imports run against the Vite dev server. Scripts that inspect the production shell, storage, routing, or SEO can run against a preview build.
+
+`browser-speech-repair.mjs` (`bun run check:speech-repair`) is a manual check that needs a running dev server, WebGPU, and network access for model downloads: it verifies all three speech-repair denoisers, Voice Isolator v1.5 caching and abort cleanup, the keep-all-speakers control, and the disabled option without WebGPU.

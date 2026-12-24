@@ -6,6 +6,7 @@
  */
 import { abortError } from '../app/errors.ts';
 import type {
+  Vi15Policy,
   VoiceIsolatorWorkerRequest,
   VoiceIsolatorWorkerResponse,
 } from './voice-isolator-v15-worker.ts';
@@ -16,13 +17,15 @@ export type VoiceIsolatorProgress =
   | { stage: 'denoise'; fraction: number };
 
 /**
- * Isolates speech in each channel. `attenuation` blends the removed
- * background back in when it is below 100 dB. Aborting terminates the worker
- * and frees its GPU memory; the packed weights stay cached on disk.
+ * Isolates speech in each channel. `policy` selects the main speaker
+ * (`foreground`) or everyone talking (`both`). `attenuation` blends the
+ * removed background back in when it is below 100 dB. Aborting terminates the
+ * worker and frees its GPU memory; the packed weights stay cached on disk.
  */
 export async function isolateNoise(
   channels: Float32Array[],
   attenuation: number,
+  policy: Vi15Policy,
   signal: AbortSignal,
   onProgress: (progress: VoiceIsolatorProgress) => void,
 ): Promise<Float32Array[]> {
@@ -73,7 +76,7 @@ export async function isolateNoise(
     const id = ++nextId;
     pending.set(id, { resolve, reject });
     const copy = input.slice();
-    const request: VoiceIsolatorWorkerRequest = { type: 'isolate', id, input: copy, attenuation };
+    const request: VoiceIsolatorWorkerRequest = { type: 'isolate', id, input: copy, attenuation, policy };
     worker.postMessage(request, [copy.buffer]);
   });
 

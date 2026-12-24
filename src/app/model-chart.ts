@@ -2,6 +2,7 @@ import { voiceBenchmark, voiceIds } from '../tts/tts-benchmarks.ts';
 import { compareRelease, releaseDate, releaseLabel } from './model-releases.ts';
 import { compareMeasuredModels, benchmarks, type BenchmarkLanguage, type Measure } from '../asr/asr-benchmarks.ts';
 import { browserTrials } from './browser-trials.ts';
+import { visionChart } from './vision-chart.ts';
 import { separationTrials } from '../audio/separation-trials.ts';
 import { MUSIC_MODEL_VARIANTS, type SpectralModel } from '../audio/music-model.ts';
 import { RELEASE_BENCHMARKS, MODEL_CHART_DATASETS, type ModelChartPoint } from './model-chart-data.ts';
@@ -129,6 +130,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
         ${MODEL_CHART_DATASETS.map(data => `<button type="button" data-dataset="${data.id}">${data.label}</button>`).join('')}
         <button type="button" data-dataset="agents">Voice agents</button>
         <button type="button" data-dataset="ocr">Document OCR</button>
+        <button type="button" data-dataset="vision">Vision models</button>
         <button type="button" data-dataset="music">Stem Splitter</button>
         <button type="button" data-dataset="trials">Browser trials</button>
       </div>
@@ -197,7 +199,7 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
     const showSpecs = datasetId === 'asr' && speechScope === 'specs';
     const research = datasetId === 'asr' && speechScope === 'research';
     document.getElementById('map-specifications')!.hidden = !showSpecs;
-    extra.hidden = (!standalone && !research) || datasetId === 'ocr';
+    extra.hidden = (!standalone && !research) || datasetId === 'ocr' || datasetId === 'vision';
     sort.hidden = showSpecs || research;
     if (datasetId === 'music') {
       content.innerHTML = separationMap();
@@ -216,6 +218,10 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           else options.onTrial(id);
         };
       }
+      return;
+    }
+    if (datasetId === 'vision') {
+      content.innerHTML = visionChart();
       return;
     }
     if (datasetId === 'agents' || datasetId === 'ocr') {

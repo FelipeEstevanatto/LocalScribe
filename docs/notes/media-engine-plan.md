@@ -3,9 +3,11 @@
 Goal: remove the 32 MB FFmpeg/WASM download and worker startup from the common audio
 studio and TTS export paths, while keeping every current format and effect available.
 
-Status: **implemented for the performance path.** Phases 0–3 are in place, plus the safe
-sample-DSP subset of Phase 4 (trim/cut, gain, fades, mono, reverse). Phase 5 remains the
-optional zero-FFmpeg project. Benchmark results are in [`bench/results/README.md`](../../bench/results/README.md).
+Status: **implemented for the performance path.** Phases 0–3 are in place, plus the
+sample-DSP subset of Phase 4 (trim/cut, gain, fades, mono, reverse, rumble and voice filters,
+bass/treble shelves, EBU R128 loudness normalization, and the look-ahead peak limiter).
+Noise reduction, pitch/tempo, and reverb still use FFmpeg; the wider Phase 5 zero-FFmpeg
+effort remains optional. Benchmark results are in [`bench/results/README.md`](../../bench/results/README.md).
 
 ## What landed
 

@@ -1286,6 +1286,14 @@
   "UTMOS estimates naturalness out of five. Lower word error is better. Listen to compare.",
   "Same texts, default voices and normal speed. Reverb used a separate Supertonic F1 recording. Only two voices support Portuguese here.",
   "Parakeet Ultra transcribed each WAV. Errors can come from either model. Speed is audio duration divided by generation time after warm-up.",
-  "Voice Isolator v1.5 · WebGPU · 524 MB first use",
-  "Inworld Voice Isolator v1.5. Downloads the 524 MB checkpoint once, then keeps a 130 MB packed copy cached."
+  "Voice Isolator v1.5 · WebGPU · 256 MB first use",
+  "Inworld Voice Isolator v1.5. First use downloads 256 MB of speech weights, then keeps a 130 MB packed copy cached.",
+  "Keep all speakers",
+  "Keep quieter and overlapping voices instead of only the main speaker.",
+  "Vocabulary",
+  "Names, products, acronyms",
+  "One term per line, or heard = wanted",
+  "Matches whole words and phrases in the finished transcript. Saved in this browser.",
+  "Check transcript",
+  "Apply corrections"
 ]

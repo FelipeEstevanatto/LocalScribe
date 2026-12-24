@@ -25,6 +25,7 @@ import { clearError, feedInput, setStatus, showError, showToast, updateCounts } 
 import { byId } from './dom.ts';
 import { clearVisionResult, loadVisionImage, renderVisionTask, runVisionTask, showVisionPreview, updateVisionComparison } from '../vision/vision-controller.ts';
 import { cancelRecording, copyTranscript, downloadTranscript, handleFile, highlightSegmentAtTime, loadSample, resetAudio, resetTranscript, reviewTranscript, scheduleWaveformDraw, startRecording, startWaveformAnimation, stopRecording, stopWaveformAnimation, transcribe, updateTranscriptButtons } from '../asr/transcribe-controller.ts';
+import { setupVocabularyControls } from '../asr/vocabulary-ui.ts';
 import { detectSpeakers, renameSpeaker, scheduleHistoryEditSave } from '../asr/speakers.ts';
 import { runBenchmark } from './benchmark-panel.ts';
 import { AUTO_SPEAKERS_KEY, TTS_MODEL_IDS, TTS_TEXT_LIMIT, VIEW_META, entryPage, queueFiles, runtime, state, visionModelByTask, visionPrecisionByModel } from '../main.ts';
@@ -77,6 +78,7 @@ export async function init(): Promise<void> {
       state.webgpu = status;
       runtime.deviceProfile = readDeviceProfile(status.supported, status.shaderF16);
       renderWebGpuStatus();
+      window.dispatchEvent(new Event('localscribe-webgpu-ready'));
       if (runtime.currentView === 'tts') renderTtsModel();
       renderModelPicker();
       updatePresetNote();
@@ -92,6 +94,7 @@ export async function init(): Promise<void> {
       state.webgpu = status;
       runtime.deviceProfile = readDeviceProfile(false);
       renderWebGpuStatus();
+      window.dispatchEvent(new Event('localscribe-webgpu-ready'));
       if (runtime.currentView === 'tts') renderTtsModel();
       renderModelPicker();
       if (runtime.currentView === 'vision') renderVisionTask();
@@ -849,6 +852,7 @@ export function bindEvents(): void {
       setStatus('Dictation clean-up will be applied to the next finished transcript.');
     }
   });
+  setupVocabularyControls();
 
   for (const id of ['history-search', 'history-tool', 'history-period']) {
     document.getElementById(id)!.addEventListener('input', drawHistory);

@@ -18,7 +18,10 @@ import {
 import {
   f32ToF16,
   packVoiceIsolatorV15,
+  packVoiceIsolatorV15FromRanges,
   parseSafetensorsHeader,
+  planVoiceIsolatorRanges,
+  voiceIsolatorSourceKeys,
 } from '../src/audio/voice-isolator-v15-pack.ts';
 import type { Vi15Manifest, Vi15TensorInfo } from '../src/audio/voice-isolator-v15-engine.d.ts';
 
@@ -125,6 +128,7 @@ describe('voice isolator manifest and packing', () => {
 
   test('tensor layout fits the packed size and is aligned', () => {
     const manifest = manifestJson as unknown as Vi15Manifest;
+    expect(manifest.tensors['enc.b_both']).toBeDefined();
     let end = 0;
     for (const [name, info] of Object.entries(manifest.tensors)) {
       expect(info.offset % 256).toBe(0);
@@ -194,6 +198,7 @@ describe('voice isolator manifest and packing', () => {
     addOut('enc.ln_b', 'f32', [2 * F]);
     addOut('enc.w', 'f16', [2 * F, W]);
     addOut('enc.b', 'f32', [nb, W]);
+    addOut('enc.b_both', 'f32', [nb, W]);
     {
       for (const axis of ['t', 'b'] as const) {
         const p = `blk0.${axis}.`;
@@ -306,7 +311,19 @@ describe('voice isolator manifest and packing', () => {
       bytes: offset,
     } as unknown as Vi15Manifest;
 
+    // Every source key the range planner asks for exists in the fixture.
+    for (const key of voiceIsolatorSourceKeys(manifest)) {
+      expect(sources[key]).toBeDefined();
+    }
+    const parsed = parseSafetensorsHeader(safetensors);
+    const plan = planVoiceIsolatorRanges(parsed.header, parsed.dataStart, manifest);
+    expect(plan.ranges.length).toBeGreaterThan(0);
+    expect(plan.totalBytes).toBeLessThan(safetensors.byteLength);
+    const buffers = plan.ranges.map(({ start, end }) => safetensors.slice(start, end));
+    const fromRanges = packVoiceIsolatorV15FromRanges(manifest, plan, buffers);
+
     const packed = packVoiceIsolatorV15(safetensors, manifest);
+    expect(new Uint8Array(fromRanges)).toEqual(new Uint8Array(packed));
     const f32 = (name: string) => {
       const info = tensors[name];
       return new Float32Array(packed, info.offset, info.bytes / 4);
@@ -321,6 +338,11 @@ describe('voice isolator manifest and packing', () => {
     expect(Array.from(f32('enc.b'))).toEqual([
       Math.fround(1 + 100 + 0.5), Math.fround(2 + 200 + 1.5),
       Math.fround(1 + 1 + 300 + 0.5), Math.fround(2 + 1 + 400 + 1.5),
+    ]);
+    // The second policy row is stored beside it for the both-speakers mode.
+    expect(Array.from(f32('enc.b_both'))).toEqual([
+      Math.fround(1 + 100 + 9), Math.fround(2 + 200 + 9),
+      Math.fround(1 + 1 + 300 + 9), Math.fround(2 + 1 + 400 + 9),
     ]);
     // enc.w: [band 0 rows, band 1 rows], each [2*bw, W].
     expect(Array.from(u16('enc.w'))).toEqual([10, 30, 20, 40, 11, 31, 21, 41].map(f16));

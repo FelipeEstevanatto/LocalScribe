@@ -55,7 +55,7 @@ protocol as the Browser trials panel.
 | --- | ---: | ---: | --- |
 | DeepFilterNet3 (CPU WASM) | 17.0 dB | 1.46 s | 16 MB download |
 | DPDFNet2 (CPU WASM) | 20.6 dB | 1.66 s | 10.5 MB download |
-| Voice Isolator v1.5 (WebGPU) | **22.0 dB** | **0.82 s** | 524 MB download, then 130 MB cached |
+| Voice Isolator v1.5 (WebGPU) | **22.0 dB** | **0.82 s** | 256 MB speech weights, then 130 MB cached |
 
 ### Longer clips and strength
 
@@ -71,8 +71,12 @@ of the same attenuation setting used by the existing denoisers.
 
 On the same clip PyTorch produced 16.70 dB and 15.69 dB at 3 s and 9 s, so the
 browser engine and repacked float16 weights match the reference closely. The
-first Voice Isolator v1.5 run took about 54 s end to end, almost all of it
-downloading the 524 MB checkpoint at about 10 MB/s. Later jobs read the 130 MB
+first Voice Isolator v1.5 run reads only the speech-network tensors from the
+safetensors file with HTTP Range requests: 256 MB instead of the full 524 MB
+checkpoint, in one contiguous range for the official file. At about 10 MB/s
+the first run took about 30 s end to end in the browser check, down from about
+54 s for the full-file download. Servers or proxies that ignore Range requests
+fall back to the full download automatically. Later jobs read the 130 MB
 packed blob from Cache Storage; GPU memory during a job is about 780 MB and
 is released when the worker ends.
 
@@ -116,9 +120,9 @@ Splitter set, so this integration keeps it scoped to Speech repair.
 | File | Role |
 | --- | --- |
 | `src/audio/voice-isolator-v15-dsp.ts` | Pure STFT/iSTFT (periodic Hann, reflect/constant padding like `torch.stft`), 8 s window planning with 2 s crossfades, strength blend. Tested on Bun. |
-| `src/audio/voice-isolator-v15-pack.ts` | Browser repack of the official safetensors checkpoint: reads the header, transposes matrices for the engine, folds the band embedding and foreground policy vector into encoder biases, stores matrices as float16 and norms/biases/Mamba parameters as float32. Repacking 523 MB took about 0.3 s in Bun. |
+| `src/audio/voice-isolator-v15-pack.ts` | Browser repack of the official safetensors checkpoint: reads the header, plans the Range requests for the speech tensors, transposes matrices for the engine, folds the band embedding and both speech policy rows (`foreground`, `both`) into two encoder bias tables, and stores matrices as float16 and norms/biases/Mamba parameters as float32. Repacking took about 0.3 s in Bun. |
 | `src/audio/voice-isolator-v15-engine.js` | Hand-written WebGPU engine adapted from [mrfakename/voice-isolator-webgpu](https://huggingface.co/spaces/mrfakename/voice-isolator-webgpu) (Apache-2.0). Arithmetic is float32; float16 is only weight storage. |
-| `src/audio/voice-isolator-v15-worker.ts` | Owns the GPU device and engine. Downloads and packs the weights once, caches the packed blob, runs windows, blends strength, returns one channel. |
+| `src/audio/voice-isolator-v15-worker.ts` | Owns the GPU device and engine. Downloads the needed tensor ranges once (falling back to the full file), packs and caches the blob, runs windows with the chosen speech policy, blends strength, returns one channel. |
 | `src/audio/voice-isolator-v15.ts` | Client wrapper used by `speech-repair-client.ts`; terminates the worker on abort to free GPU memory. |
 | `src/audio/voice-isolator-v15-manifest.json` | Band edges, architecture and packed tensor offsets, derived from the pinned checkpoint `14391577db79d697cd9128bf04d0cb8ce511c2b9`. |
 | `src/audio/voice-isolator-v15-config.ts` | Pinned source URL, expected sizes, cache name and key. |
@@ -126,22 +130,23 @@ Splitter set, so this integration keeps it scoped to Speech repair.
 Integration choices:
 
 - Audio Studio's existing **Speech repair** panel gains a third **Noise
-  removal model** option, `Voice Isolator v1.5 · WebGPU · 524 MB first use`.
+  removal model** option, `Voice Isolator v1.5 · WebGPU · 256 MB first use`.
   It is disabled when WebGPU is unavailable in the current session. The
   default remains DeepFilterNet3, so small devices and CPU-only mode do not
   pay for a larger download.
-- Only the `foreground` speech policy is wired. Speech repair takes a single
-  track and the studio already has a separate Stem Splitter for vocals and
-  accompaniment. The vocals branch and the stereo exchange are not packed
-  into the cached blob.
+- Both speech policies are wired. `foreground` is the default (main speaker);
+  **Keep all speakers** switches to the checkpoint's `both` policy, which keeps
+  quieter and overlapping voices too. The `vocals` policy and its stereo
+  branch are not packed into the cached blob.
 - The existing strength selector is honored by blending the separated voice
   with the removed background: `voice + 10^(-dB/20) * (input - voice)`.
   Full (100 dB) returns the model's voice alone; 24 dB and 12 dB let a scaled
   copy of the background back in.
-- The first use downloads the official safetensors file from Hugging Face and
-  keeps the 130 MB packed blob in the `localscribe-voice-isolator-v15-v1`
-  cache. That cache appears in the Models and storage list and is cleared by
-  **Delete all cached model files**.
+- The first use reads the speech tensors from the official safetensors file on
+  Hugging Face with Range requests and keeps the 130 MB packed blob in the
+  `localscribe-voice-isolator-v15-v2` cache. The old v1 cache is deleted after
+  a successful load. The cache appears in the Models and storage list and is
+  cleared by **Delete all cached model files**.
 - The model card, the checkpoint NOTICE (training-data credits), and the
   WebGPU engine attribution are recorded in [NOTICE](../NOTICE).
 
@@ -150,5 +155,9 @@ Integration choices:
 `tests/voice-isolator-v15.test.ts` covers the STFT/iSTFT round trip, frame
 counts, window planning, crossfade identity, abort handling, strength blend,
 float32 to float16 rounding (including subnormals and ties), manifest
-alignment and coverage, and the packing layout for every tensor family with a
-synthetic safetensors checkpoint.
+alignment and coverage, the tensor Range plan, the `both` policy bias table,
+and the packing layout for every tensor family with a synthetic safetensors
+checkpoint. `tests/browser/browser-speech-repair.mjs` runs all three denoisers
+through `repairSpeech` in Edge, checks the cached second Voice Isolator run,
+abort cleanup, the keep-all-speakers controls, and the disabled option without
+WebGPU.

@@ -45,7 +45,7 @@ export function browserTrials(order = '') {
     </section>
     <section class="map-group">
       <div class="map-caption"><h3>Speech repair</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/inworld/voice-isolator-v1.5">Voice Isolator v1.5 ↗</a></div>
-      <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights. The first two run on CPU (WASM); Voice Isolator v1.5 runs on WebGPU and downloads its 524 MB checkpoint on first use.</p>
+      <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights. The first two run on CPU (WASM); Voice Isolator v1.5 runs on WebGPU and downloads 256 MB of speech weights on first use.</p>
       <div class="trial-grid">
         <b>Model</b><b>Output SNR</b><b>Time</b>
         ${group([

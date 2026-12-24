@@ -13,6 +13,10 @@ Microphone access requires HTTPS or `localhost`.
 “comma”, “full stop”, “question mark”, and number words become punctuation and digits. The parser
 deliberately leaves ambiguous sequences alone (for example “ten thirty” is not turned into 40).
 
+## Vocabulary
+
+The **Vocabulary** panel in Audio to text keeps a local glossary of names, products, acronyms, and phrases. Enter one term per line (commas separate several terms on a line) or add a heard-to-wanted alias as `heard = wanted`. After transcription, whole words and phrases are matched and replaced with the preferred spelling; plain terms also fix close typos and casing. **Check transcript** previews grouped suggestions on the current text, and **Apply corrections** writes them into the editable transcript. The list is saved in this browser and never uploaded.
+
 ## Presets, model fit, and the session strip
 
 The preset row chooses a model for a job: voice note (Moonshine Tiny), English dictation (Fluid

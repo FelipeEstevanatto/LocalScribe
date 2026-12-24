@@ -2,20 +2,20 @@
  * Repack the official inworld/voice-isolator-v1.5 safetensors checkpoint into
  * the compact float16/float32 blob read by voice-isolator-v15-engine.js.
  *
- * Only the 64M-parameter foreground speech network is kept; the gated vocals
- * branch is skipped. Large matrices are stored as float16, norms, biases and
- * Mamba recurrence parameters stay float32. Foreground policy and band
- * embeddings are folded into the encoder biases.
+ * Only the 64M-parameter speech network is kept; the gated vocals branch is
+ * skipped. Large matrices are stored as float16, norms, biases and Mamba
+ * recurrence parameters stay float32. The band embedding and both speech
+ * policy rows (`foreground`, `both`) are folded into two encoder bias tables.
  */
 import type { Vi15Manifest, Vi15TensorInfo } from './voice-isolator-v15-engine.d.ts';
 
-interface SafeTensor {
+export interface SafeTensor {
   dtype: string;
   shape: number[];
   data_offsets: [number, number];
 }
 
-type SafeHeader = Record<string, SafeTensor>;
+export type SafeHeader = Record<string, SafeTensor>;
 
 const F32 = new Float32Array(1);
 const U32 = new Uint32Array(F32.buffer);
@@ -52,12 +52,130 @@ export function parseSafetensorsHeader(buffer: ArrayBuffer): { header: SafeHeade
   return { header, dataStart: 8 + length };
 }
 
+/** Every float32 source tensor the packed speech network reads. */
+export function voiceIsolatorSourceKeys(manifest: Vi15Manifest): string[] {
+  const keys = ['band_embedding', 'policy_embedding.weight'];
+  const nb = manifest.config.bands.length;
+  for (let b = 0; b < nb; b += 1) {
+    keys.push(
+      `encoders.${b}.0.weight`,
+      `encoders.${b}.0.bias`,
+      `encoders.${b}.1.weight`,
+      `encoders.${b}.1.bias`,
+    );
+  }
+  manifest.config.blocks.forEach((kind, bi) => {
+    if (kind === 'transformer') {
+      for (const axis of ['t', 'b'] as const) {
+        const prefix = `blocks.${bi}.${axis === 't' ? 'time_transformer' : 'band_transformer'}.`;
+        const attn = axis === 't' ? 'attn.' : 'self_attn.';
+        const fc1 = axis === 't' ? 'ffn.0' : 'linear1';
+        const fc2 = axis === 't' ? 'ffn.3' : 'linear2';
+        keys.push(
+          prefix + 'norm1.weight', prefix + 'norm1.bias',
+          prefix + attn + (axis === 't' ? 'qkv.weight' : 'in_proj_weight'),
+          prefix + attn + (axis === 't' ? 'qkv.bias' : 'in_proj_bias'),
+          prefix + (axis === 't' ? 'attn.proj.weight' : 'self_attn.out_proj.weight'),
+          prefix + (axis === 't' ? 'attn.proj.bias' : 'self_attn.out_proj.bias'),
+          prefix + 'norm2.weight', prefix + 'norm2.bias',
+          prefix + fc1 + '.weight', prefix + fc1 + '.bias',
+          prefix + fc2 + '.weight', prefix + fc2 + '.bias',
+        );
+      }
+    } else {
+      for (const axis of ['t', 'b'] as const) {
+        const prefix = `blocks.${bi}.${axis === 't' ? 'time_mamba' : 'freq_mamba'}.`;
+        for (const sub of ['forward_blocks', 'backward_blocks']) {
+          const m = `${prefix}${sub}.`;
+          keys.push(
+            m + 'in_proj.weight', m + 'conv1d.weight', m + 'conv1d.bias',
+            m + 'x_proj.weight', m + 'dt_proj.weight', m + 'dt_proj.bias',
+            m + 'A_log', m + 'D', m + 'out_proj.weight',
+          );
+        }
+        keys.push(
+          prefix + 'output_proj.weight', prefix + 'output_proj.bias',
+          prefix + 'norm.weight', prefix + 'norm.bias',
+        );
+      }
+    }
+  });
+  keys.push('denoise_decoder.condition.weight', 'denoise_decoder.condition.bias');
+  for (let b = 0; b < nb; b += 1) {
+    const h = `denoise_decoder.heads.${b}.`;
+    keys.push(h + '0.weight', h + '0.bias', h + '1.weight', h + '1.bias', h + '3.weight', h + '3.bias');
+  }
+  return keys;
+}
+
+export interface VoiceIsolatorRange {
+  /** Inclusive file byte offset, aligned to 4. */
+  start: number;
+  /** Exclusive file byte offset, aligned to 4. */
+  end: number;
+}
+
+export interface VoiceIsolatorRangePlan {
+  ranges: VoiceIsolatorRange[];
+  lookup: Record<string, { range: number; offset: number; count: number }>;
+  totalBytes: number;
+}
+
+/**
+ * Plans the HTTP Range requests for one checkpoint: only tensors needed by the
+ * speech network, with nearby tensors merged into shared ranges. File offsets
+ * and lengths stay 4-byte aligned so downloaded chunks become Float32Arrays.
+ */
+export function planVoiceIsolatorRanges(
+  header: SafeHeader,
+  dataStart: number,
+  manifest: Vi15Manifest,
+): VoiceIsolatorRangePlan {
+  const entries = voiceIsolatorSourceKeys(manifest).map((key) => {
+    const info = header[key];
+    if (!info || info.dtype !== 'F32') throw new Error(`Missing float32 weight ${key}.`);
+    const [start, end] = info.data_offsets;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end % 4 !== 0 || start % 4 !== 0) {
+      throw new Error(`Invalid weight range for ${key}.`);
+    }
+    const fileStart = dataStart + start;
+    const fileEnd = dataStart + end;
+    return {
+      key,
+      start: fileStart,
+      end: fileEnd,
+      alignedStart: Math.floor(fileStart / 4) * 4,
+      alignedEnd: Math.ceil(fileEnd / 4) * 4,
+    };
+  });
+  entries.sort((a, b) => a.alignedStart - b.alignedStart);
+  const ranges: VoiceIsolatorRange[] = [];
+  const gap = 4096;
+  for (const entry of entries) {
+    const last = ranges.at(-1);
+    if (last && entry.alignedStart <= last.end + gap) {
+      last.end = Math.max(last.end, entry.alignedEnd);
+    } else {
+      ranges.push({ start: entry.alignedStart, end: entry.alignedEnd });
+    }
+  }
+  const lookup: VoiceIsolatorRangePlan['lookup'] = {};
+  for (const entry of entries) {
+    const index = ranges.findIndex((range) => entry.start >= range.start && entry.end <= range.end);
+    if (index < 0) throw new Error(`No planned range covers ${entry.key}.`);
+    const offset = entry.start - ranges[index].start;
+    if (offset % 4 !== 0) throw new Error(`Unaligned weight ${entry.key}.`);
+    lookup[entry.key] = { range: index, offset, count: (entry.end - entry.start) / 4 };
+  }
+  return {
+    ranges,
+    lookup,
+    totalBytes: ranges.reduce((sum, range) => sum + range.end - range.start, 0),
+  };
+}
+
 export function packVoiceIsolatorV15(buffer: ArrayBuffer, manifest: Vi15Manifest): ArrayBuffer {
   const { header, dataStart } = parseSafetensorsHeader(buffer);
-  const bytes = new Uint8Array(manifest.bytes);
-  const out32 = new Float32Array(bytes.buffer);
-  const out16 = new Uint16Array(bytes.buffer);
-
   const get = (key: string): Float32Array => {
     const info = header[key];
     if (!info || info.dtype !== 'F32') throw new Error(`Missing float32 weight ${key}.`);
@@ -68,6 +186,32 @@ export function packVoiceIsolatorV15(buffer: ArrayBuffer, manifest: Vi15Manifest
     }
     return new Float32Array(buffer, dataStart + start, count);
   };
+  return packVoiceIsolatorV15FromReader(manifest, get);
+}
+
+export function packVoiceIsolatorV15FromRanges(
+  manifest: Vi15Manifest,
+  plan: VoiceIsolatorRangePlan,
+  buffers: ArrayBuffer[],
+): ArrayBuffer {
+  const get = (key: string): Float32Array => {
+    const entry = plan.lookup[key];
+    if (!entry) throw new Error(`Missing planned weight ${key}.`);
+    const buffer = buffers[entry.range];
+    if (!buffer) throw new Error(`Missing downloaded range for ${key}.`);
+    return new Float32Array(buffer, entry.offset, entry.count);
+  };
+  return packVoiceIsolatorV15FromReader(manifest, get);
+}
+
+export function packVoiceIsolatorV15FromReader(
+  manifest: Vi15Manifest,
+  get: (key: string) => Float32Array,
+): ArrayBuffer {
+  const bytes = new Uint8Array(manifest.bytes);
+  const out32 = new Float32Array(bytes.buffer);
+  const out16 = new Uint16Array(bytes.buffer);
+
   const put32 = (info: Vi15TensorInfo, src: Float32Array): void => {
     const offset = info.offset / 4;
     if (offset + src.length > out32.length) throw new Error(`Output overflow at ${info.bytes}.`);
@@ -91,13 +235,15 @@ export function packVoiceIsolatorV15(buffer: ArrayBuffer, manifest: Vi15Manifest
   const NS = manifest.config.d_state;
 
   // Encoder: concatenated per-band layer norms and linear maps; fold the
-  // learned band embedding and foreground policy row into each band's bias.
+  // learned band embedding and both speech policy rows into bias tables.
   const lnW = new Float32Array(2 * F);
   const lnB = new Float32Array(2 * F);
   const encW = new Float32Array(2 * F * W);
   const encB = new Float32Array(nb * W);
+  const encBBoth = new Float32Array(nb * W);
   const bandEmbedding = get('band_embedding');
   const policy = get('policy_embedding.weight');
+  if (policy.length < 2 * W) throw new Error('The checkpoint has no both-speaker policy row.');
   let cursor2 = 0;
   let cursorW = 0;
   for (let b = 0; b < nb; b += 1) {
@@ -114,7 +260,11 @@ export function packVoiceIsolatorV15(buffer: ArrayBuffer, manifest: Vi15Manifest
     }
     cursorW += bw * W;
     cursor2 += w.length;
-    for (let c = 0; c < W; c += 1) encB[b * W + c] = linearBias[c] + bandEmbedding[b * W + c] + policy[c];
+    for (let c = 0; c < W; c += 1) {
+      const base = linearBias[c] + bandEmbedding[b * W + c];
+      encB[b * W + c] = base + policy[c];
+      encBBoth[b * W + c] = base + policy[W + c];
+    }
   }
   put32(manifest.tensors['enc.ln_w'], lnW);
   put32(manifest.tensors['enc.ln_b'], lnB);
@@ -124,6 +274,7 @@ export function packVoiceIsolatorV15(buffer: ArrayBuffer, manifest: Vi15Manifest
     for (let i = 0; i < encW.length; i += 1) out16[offset + i] = f32ToF16(encW[i]);
   }
   put32(manifest.tensors['enc.b'], encB);
+  put32(manifest.tensors['enc.b_both'], encBBoth);
 
   // Backbone blocks.
   manifest.config.blocks.forEach((kind, bi) => {

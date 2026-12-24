@@ -291,9 +291,10 @@
               <label class="effect-chip"><input id="studio-repair-declip" type="checkbox" checked /> Fix clipping</label>
               <label class="effect-chip"><input id="studio-repair-denoise" type="checkbox" checked /> AI noise removal</label>
               <label class="effect-chip" title="Brings back high frequencies lost to a covered microphone, phone audio, or low-bitrate files."><input id="studio-repair-demuffle" type="checkbox" /> Fix muffled sound</label>
+              <label id="studio-repair-all-speakers-field" class="effect-chip hidden" title="Keep quieter and overlapping voices instead of only the main speaker."><input id="studio-repair-all-speakers" type="checkbox" /> Keep all speakers</label>
               <label class="sfield min-w-[180px]">
                 <span class="field-label">Noise removal model</span>
-                <select id="studio-repair-model" class="select"><option value="deepfilter">DeepFilterNet3 · 16 MB</option><option value="dpdf">DPDFNet2 · 10.5 MB</option><option value="isolator" title="Inworld Voice Isolator v1.5. Downloads the 524 MB checkpoint once, then keeps a 130 MB packed copy cached.">Voice Isolator v1.5 · WebGPU · 524 MB first use</option></select>
+                <select id="studio-repair-model" class="select"><option value="deepfilter">DeepFilterNet3 · 16 MB</option><option value="dpdf">DPDFNet2 · 10.5 MB</option><option value="isolator" title="Inworld Voice Isolator v1.5. First use downloads 256 MB of speech weights, then keeps a 130 MB packed copy cached.">Voice Isolator v1.5 · WebGPU · 256 MB first use</option></select>
               </label>
               <label class="sfield min-w-[180px]">
                 <span class="field-label">Noise removal strength</span>

@@ -35,10 +35,14 @@ export interface Vi15Manifest {
   bytes: number;
 }
 
+export interface Vi15RunOptions {
+  policy?: 'foreground' | 'both';
+}
+
 export interface Vi15Engine {
-  run(spec: Float32Array, frames: number): Promise<Float32Array>;
-  profile(spec: Float32Array, frames: number): Promise<Record<string, { n: number; ms: number; flop: number }>>;
-  info: { f16: boolean; rows: number; gpuBytes: number; dispatches: (frames: number) => number; kt: number };
+  run(spec: Float32Array, frames: number, options?: Vi15RunOptions): Promise<Float32Array>;
+  profile(spec: Float32Array, frames: number, policy?: 'foreground' | 'both'): Promise<Record<string, { n: number; ms: number; flop: number }>>;
+  info: { f16: boolean; rows: number; gpuBytes: number; dispatches: (frames: number, policy?: 'foreground' | 'both') => number; kt: number };
   destroy(): void;
 }
 

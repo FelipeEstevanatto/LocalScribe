@@ -311,6 +311,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   const effectsReset = $<HTMLButtonElement>('effects-reset');
   const repairDeclip = $<HTMLInputElement>('repair-declip');
   const repairDenoise = $<HTMLInputElement>('repair-denoise');
+  const repairAllSpeakers = $<HTMLInputElement>('repair-all-speakers');
+  const repairAllSpeakersField = $('repair-all-speakers-field');
   const repairModel = $<HTMLSelectElement>('repair-model');
   const repairStrength = $<HTMLSelectElement>('repair-strength');
   const repairDemuffle = $<HTMLInputElement>('repair-demuffle');
@@ -652,6 +654,9 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       isolatorOption.disabled = !options.useWebGPU?.('isolator');
       if (isolatorOption.disabled && repairModel.value === 'isolator') repairModel.value = 'dpdf';
     }
+    const isolatorSelected = repairModel.value === 'isolator' && !isolatorOption?.disabled;
+    repairAllSpeakersField.classList.toggle('hidden', !isolatorSelected);
+    repairAllSpeakers.disabled = busy || !repairDenoise.checked || !isolatorSelected;
     const selection = wave.getSelection();
     cutApply.disabled = busy || !version || (!selection && !Number(fadeIn.value) && !Number(fadeOut.value));
     selPlay.disabled = !version || !selection;
@@ -667,6 +672,8 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     mixTake.disabled = takeVoice.disabled = busy || !take;
     if (!version && karaoke.checked) karaoke.checked = false;
   }
+
+  window.addEventListener('localscribe-webgpu-ready', () => update());
 
   let tabsReady = false;
   // Tabs ---------------------------------------------------------------------
@@ -1421,7 +1428,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   });
 
   // Speech repair ------------------------------------------------------------
-  for (const control of [repairDeclip, repairDenoise, repairDemuffle, repairModel]) control.addEventListener('change', update);
+  for (const control of [repairDeclip, repairDenoise, repairDemuffle, repairModel, repairAllSpeakers]) control.addEventListener('change', update);
   function repairProgress(update: RepairProgress): void {
     if (update.stage === 'download') progress.bytes('Downloading the noise removal model', update.loaded, update.total, 'First use only · cached afterwards');
     else if (update.stage === 'declip') progress.work('Fixing clipping', update.fraction, 'Runs on this device');
@@ -1442,6 +1449,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
         denoise: denoiseAi,
         denoiser: (repairModel.value === 'dpdf' || repairModel.value === 'isolator' ? repairModel.value : 'deepfilter') as RepairDenoiser,
         attenuation: Number(repairStrength.value) || 100,
+        keepAllSpeakers: repairAllSpeakers.checked,
         demuffle: fixMuffled,
         resample: async (source, rate) => {
           const wav = writeFloatWav(source.channels, source.sampleRate);

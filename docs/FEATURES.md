@@ -66,4 +66,4 @@ The default is `https://localscribe.app`. If you deploy elsewhere without settin
 ## Not in this build
 
 - **Models split into sub-2 GB shards** are not available. Fluid Speech Pro Full is a single 2.59 GB file, so it remains blocked with an explanation instead of failing mid-load.
-- **Phrase boosting / custom vocabulary** is planned but not wired into the decode loops yet.
+- **Decoder-level phrase boosting** is not wired into the speech models yet. The Audio to text **Vocabulary** panel applies whole-word and phrase corrections (including aliases) to the finished transcript, with a preview before applying.

@@ -45,6 +45,8 @@ export interface RepairOptions {
   attenuation: number;
   /** Bring back the highs of a muffled or band-limited recording (no model). */
   demuffle?: boolean;
+  /** Voice Isolator v1.5 only: keep every speaker instead of the main one. */
+  keepAllSpeakers?: boolean;
   /** Resample to 48 kHz for the denoiser (the studio uses FFmpeg). */
   resample: (pcm: PcmAudio, rate: number) => Promise<PcmAudio>;
 }
@@ -276,10 +278,16 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
       onProgress({ stage: 'denoise', fraction: 0 });
       if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
       signal.throwIfAborted();
-      const channels = await isolateNoise(current.channels, options.attenuation, signal, (update) => {
-        if (update.stage === 'download') onProgress({ stage: 'download', loaded: update.loaded, total: update.total });
-        else onProgress({ stage: 'denoise', fraction: update.fraction });
-      });
+      const channels = await isolateNoise(
+        current.channels,
+        options.attenuation,
+        options.keepAllSpeakers ? 'both' : 'foreground',
+        signal,
+        (update) => {
+          if (update.stage === 'download') onProgress({ stage: 'download', loaded: update.loaded, total: update.total });
+          else onProgress({ stage: 'denoise', fraction: update.fraction });
+        },
+      );
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     }
     let demuffled: RepairResult['demuffled'];

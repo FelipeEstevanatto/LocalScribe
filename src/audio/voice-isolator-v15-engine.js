@@ -534,7 +534,8 @@ export async function createEngine(device, manifest, blob, opts = {}) {
 
   // ---------------------------------------------------------------- plans (one per frame count)
   const plans = new Map();
-  function buildPlan(T) {
+  function buildPlan(T, policy = "foreground") {
+    if (policy !== "foreground" && policy !== "both") throw new Error("unsupported speech policy: " + policy);
     const N = nb * T;
     const ops = [];
     const words = [];
@@ -583,7 +584,7 @@ export async function createEngine(device, manifest, blob, opts = {}) {
     {
       const [x, y] = lin(Math.ceil(N / 64));
       op(pipes.encln, [specBuf, nspecBuf, w("enc.ln_w"), w("enc.ln_b"), edgeBuf], [T, nb, F], x, y);
-      mm(nspecBuf, w("enc.w"), w("enc.b"), X, null, T, bands.map(([s, e], b) => ({
+      mm(nspecBuf, w("enc.w"), w(policy === "both" ? "enc.b_both" : "enc.b"), X, null, T, bands.map(([s, e], b) => ({
         aOff: 2 * s, aStride: 2 * F, K: 2 * (e - s), wOff: 2 * s * W, wStride: W, N: W, bOff: b * W, yOff: b * T * W, yStride: W,
       })));
     }
@@ -660,16 +661,17 @@ export async function createEngine(device, manifest, blob, opts = {}) {
     return { ops, marks, pbuf };
   }
 
-  async function run(spec, T, { timing = false } = {}) {
+  async function run(spec, T, { timing = false, policy = "foreground" } = {}) {
     if (T > Tmax) throw new Error(`at most ${Tmax} frames per call`);
-    let plan = plans.get(T);
+    const key = T + ":" + policy;
+    let plan = plans.get(key);
     if (!plan) {
-      if (plans.size >= 4) {
+      if (plans.size >= 8) {
         for (const p of plans.values()) p.pbuf.destroy();
         plans.clear();
       }
-      plan = buildPlan(T);
-      plans.set(T, plan);
+      plan = buildPlan(T, policy);
+      plans.set(key, plan);
     }
     device.queue.writeBuffer(specBuf, 0, spec.buffer, spec.byteOffset, T * F * 2 * 4);
     // a few submissions rather than one huge command buffer
@@ -697,9 +699,9 @@ export async function createEngine(device, manifest, blob, opts = {}) {
   }
 
   // per-op GPU time, one submission per op (for development only)
-  async function profile(spec, T) {
-    await run(spec, T);
-    const plan = plans.get(T), agg = {};
+  async function profile(spec, T, policy = "foreground") {
+    await run(spec, T, { policy });
+    const plan = plans.get(T + ":" + policy), agg = {};
     const mb = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     for (const o of plan.ops) {
       const enc = device.createCommandEncoder();
@@ -721,7 +723,7 @@ export async function createEngine(device, manifest, blob, opts = {}) {
   return {
     run,
     profile,
-    info: { f16, rows: Rt, gpuBytes, dispatches: (T) => (plans.get(T) || buildPlan(T)).ops.length, kt: KT },
+    info: { f16, rows: Rt, gpuBytes, dispatches: (T, policy = "foreground") => (plans.get(T + ":" + policy) || buildPlan(T, policy)).ops.length, kt: KT },
     destroy() {
       for (const p of plans.values()) p.pbuf.destroy();
       for (const b of allBuffers) b.destroy();

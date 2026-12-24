@@ -216,6 +216,19 @@ body:not([data-view="models"]) #model-nav,
   .map-details { padding: 10px; }
 }
 
+.vision-intro { margin-top: 12px; }
+.vision-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; margin-top: 14px; }
+.vision-card { margin-top: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .02); }
+.vision-card .map-caption { flex-wrap: wrap; }
+.vision-metric { margin-top: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8f91a3; }
+.vision-rows { display: grid; gap: 12px; margin-top: 12px; }
+.vision-row { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--line); }
+.vision-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+.vision-head strong { color: white; font-weight: 550; }
+.vision-head span { color: #cfd0dd; font-family: ui-monospace, monospace; font-size: 11px; text-align: right; }
+.vision-row .map-track { height: 5px; }
+.vision-row p { margin: 0; font-size: 11px; line-height: 1.5; color: #9b9cae; }
+
 .map-benchmark { margin-top: 20px; }
 .map-benchmark .map-caption, .bench-corpus { flex-wrap: wrap; }
 .bench-corpus { display: flex; align-items: center; gap: 8px 14px; }
