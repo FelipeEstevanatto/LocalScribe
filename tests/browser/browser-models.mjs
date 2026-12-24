@@ -143,7 +143,7 @@ try {
   expect(await page.isVisible('#clean-mode-field')).toBe(true);
   await panel('att-extra');
   await page.click('[data-dataset="trials"]');
-  expect(await page.locator('[data-trial] time').count()).toBe(13);
+  expect(await page.locator('[data-trial] time').count()).toBe(14);
   await page.selectOption('[data-extra-order]', 'old');
   expect(await page.locator('[data-trial]').first().getAttribute('data-trial')).toBe('parakeet-ultra');
   await page.selectOption('[data-extra-order]', '');

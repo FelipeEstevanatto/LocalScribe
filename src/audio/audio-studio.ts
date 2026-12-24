@@ -23,7 +23,7 @@ import {
 import { canRenderFast, renderFastEdit, sliceFloatWav } from './audio-dsp.ts';
 import { trimSilenceFile } from '../asr/audio-silence.ts';
 import { readFloatWav, writeFloatWav } from './pcm-audio.ts';
-import { repairSpeech, type RepairProgress } from './speech-repair-client.ts';
+import { repairSpeech, type RepairDenoiser, type RepairProgress } from './speech-repair-client.ts';
 import { errorMessage, isAbortError } from '../app/errors.ts';
 import { tappedTempo, type MusicEstimate } from './music-analysis.ts';
 import { runMusicTool, type MusicProgress } from './music-client.ts';
@@ -68,7 +68,7 @@ export interface LyricLine {
 }
 
 interface StudioOptions {
-  useWebGPU?: (variant: MusicModelVariant) => boolean;
+  useWebGPU?: (variant: string) => boolean;
   onTool?(id: string): void;
   modelName: () => string;
   trackJob?: (label: string, action?: AudioAction) => JobHandle;
@@ -647,6 +647,11 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
     effectsReset.disabled = !effectsPending();
     repairButton.disabled = busy || !version || (!repairDeclip.checked && !repairDenoise.checked && !repairDemuffle.checked);
     repairModel.disabled = repairStrength.disabled = busy || !repairDenoise.checked;
+    const isolatorOption = repairModel.querySelector<HTMLOptionElement>('option[value="isolator"]');
+    if (isolatorOption) {
+      isolatorOption.disabled = !options.useWebGPU?.('isolator');
+      if (isolatorOption.disabled && repairModel.value === 'isolator') repairModel.value = 'dpdf';
+    }
     const selection = wave.getSelection();
     cutApply.disabled = busy || !version || (!selection && !Number(fadeIn.value) && !Number(fadeOut.value));
     selPlay.disabled = !version || !selection;
@@ -1416,7 +1421,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
   });
 
   // Speech repair ------------------------------------------------------------
-  for (const control of [repairDeclip, repairDenoise, repairDemuffle]) control.addEventListener('change', update);
+  for (const control of [repairDeclip, repairDenoise, repairDemuffle, repairModel]) control.addEventListener('change', update);
   function repairProgress(update: RepairProgress): void {
     if (update.stage === 'download') progress.bytes('Downloading the noise removal model', update.loaded, update.total, 'First use only · cached afterwards');
     else if (update.stage === 'declip') progress.work('Fixing clipping', update.fraction, 'Runs on this device');
@@ -1435,7 +1440,7 @@ export function setupAudioStudio(root: HTMLElement, options: StudioOptions) {
       const result = await repairSpeech(pcm, {
         declip,
         denoise: denoiseAi,
-        denoiser: repairModel.value === 'dpdf' ? 'dpdf' : 'deepfilter',
+        denoiser: (repairModel.value === 'dpdf' || repairModel.value === 'isolator' ? repairModel.value : 'deepfilter') as RepairDenoiser,
         attenuation: Number(repairStrength.value) || 100,
         demuffle: fixMuffled,
         resample: async (source, rate) => {

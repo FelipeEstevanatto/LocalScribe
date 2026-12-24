@@ -574,7 +574,16 @@ export function renderPerformanceChart(): void {
           const model = byId<HTMLSelectElement>('studio-repair-model');
           const section = model.closest('details')!;
           section.open = true;
+          const option = model.querySelector<HTMLOptionElement>(`option[value="${id}"]`);
+          if (option?.disabled) {
+            showToast(id === 'isolator'
+              ? 'Voice Isolator v1.5 needs WebGPU. Use Chrome or Edge with hardware acceleration enabled.'
+              : 'This model needs WebGPU in this browser.');
+            model.scrollIntoView({ block: 'center' });
+            return;
+          }
           model.value = id;
+          model.dispatchEvent(new Event('change'));
           model.scrollIntoView({ block: 'center' });
         }).catch(error => showToast(describeError(error)));
       },
@@ -1325,7 +1334,7 @@ export async function clearAllCache(): Promise<void> {
     if (typeof caches !== 'undefined') {
       // Speaker detection, OCR, and the Cactus engine (Mirage) keep their own caches.
       await Promise.all(
-        ['localscribe-woof-v1', 'localscribe-diarization-v1', 'localscribe-ocr-v1', 'localscribe-cactus-v1', 'localscribe-deepfilternet3-v1']
+        ['localscribe-woof-v1', 'localscribe-diarization-v1', 'localscribe-ocr-v1', 'localscribe-cactus-v1', 'localscribe-deepfilternet3-v1', 'localscribe-voice-isolator-v15-v1']
           .map((name) => caches.delete(name).catch(() => false)),
       );
     }

@@ -263,6 +263,26 @@ ONNX export (torchDF): https://github.com/grazder/DeepFilterNet
 Model download: https://huggingface.co/kimtos-labs/denoiser-dfn3
 Model weights are downloaded on demand and run in the browser.
 
+Inworld Voice Isolator v1.5 speech noise removal
+------------------------------------------------
+Model: Voice Isolator v1.5 by Inworld AI
+Source: https://huggingface.co/inworld/voice-isolator-v1.5
+License: Apache License 2.0
+         https://www.apache.org/licenses/LICENSE-2.0
+Third-party training data credits:
+  https://huggingface.co/inworld/voice-isolator-v1.5/blob/main/NOTICE
+The checkpoint is downloaded on demand, repacked in the browser to the
+foreground speech network, and run on WebGPU.
+
+WebGPU inference engine for Inworld Voice Isolator
+--------------------------------------------------
+Adapted from mrfakename/voice-isolator-webgpu
+Source: https://huggingface.co/spaces/mrfakename/voice-isolator-webgpu
+License: Apache License 2.0
+         https://www.apache.org/licenses/LICENSE-2.0
+Embedded in src/audio/voice-isolator-v15-engine.js; fed weights repacked
+from the Voice Isolator v1.5 checkpoint.
+
 dizione (English phonemizer)
 ----------------------------
 Package: dizione by Muhammed Nazeem

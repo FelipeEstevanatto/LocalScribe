@@ -244,6 +244,7 @@ const OTHER_CACHE_LABELS: Record<string, string> = {
   'localscribe-layout-v4': 'PP-DocLayoutV4',
   'localscribe-dpdf-v1': 'Noise removal (DPDFNet2)',
   'localscribe-deepfilternet3-v1': 'Noise removal (DeepFilterNet3)',
+  'localscribe-voice-isolator-v15-v1': 'Noise removal (Voice Isolator v1.5)',
   'localscribe-supertonic-v1': 'Supertonic 3 voice',
   'kokoro-voices': 'Kokoro voice styles',
 };

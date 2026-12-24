@@ -1285,5 +1285,7 @@
   "播放示例",
   "UTMOS 估算自然度，满分为 5 分。词错误率越低越好。请试听比较。",
   "使用相同文本、默认声音和正常语速。Reverb 使用单独录制的 Supertonic F1 样本。这里只有两种声音支持葡萄牙语。",
-  "Parakeet Ultra 转写每个 WAV。两种模型都可能产生错误。速度等于音频时长除以预热后的生成时间。"
+  "Parakeet Ultra 转写每个 WAV。两种模型都可能产生错误。速度等于音频时长除以预热后的生成时间。",
+  "Voice Isolator v1.5 · WebGPU · 首次使用 524 MB",
+  "Inworld Voice Isolator v1.5。首次使用时下载 524 MB 检查点，随后缓存 130 MB 压缩副本。"
 ]

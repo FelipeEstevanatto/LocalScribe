@@ -1,0 +1,119 @@
+# Voice Isolator v1.5 in Speech repair
+
+Inworld released [Voice Isolator v1.5](https://huggingface.co/inworld/voice-isolator-v1.5)
+on December 22, 2026 under Apache-2.0. This note records the model study, the
+benchmark against the speech-repair denoisers already in the app, and how the
+model is wired into Audio Studio.
+
+## What the model is
+
+- Offline, full-band 48 kHz speech isolation and source separation. The
+  offline checkpoint has 130.9M parameters and a voice-policy knob:
+  `foreground` (main speaker), `both` (everyone talking), and `vocals` (sung
+  voice plus accompaniment). The speech network is 64.0M parameters; the
+  vocals policy adds a gated 66.8M branch.
+- A band-split dual-path network over the 48 kHz STFT (`n_fft` 2048, hop
+  480, 10 ms frames). Each frame is split into 46 bands, narrow at low
+  frequency and wide at the top, with width 512 tokens. Seven blocks alternate
+  time attention with rotary positions and exclusive self-attention, and
+  Mamba along time plus Mamba across bands (state 16). Per-band heads predict
+  a bounded complex mask and a bounded residual added to the input spectrum.
+- Offline speech policies render 8 s windows overlapping by 2 s. The output is
+  `input + iSTFT(correction)`, so it keeps the room and timing of the voice.
+- Known limit from the model card: this is denoising, not restoration. It
+  removes what surrounds the voice and does not rebuild lost high
+  frequencies. Vocals can lose brightness under loud drums or drop out on
+  sustained notes.
+- The checkpoint is a 523.7 MB safetensors file. The realtime causal
+  checkpoint is a separate release and was not integrated; this app's Speech
+  repair is an offline, per-file tool.
+
+## Benchmarks
+
+All runs used the real `repairSpeech` path in headless Edge on Windows with
+an NVIDIA Ampere GPU (16 logical cores), cached weights after the first pass.
+Timing includes worker startup, cached model load, processing, and writing
+back the channel. The CPU denoisers run on ONNX Runtime WASM; Voice Isolator
+v1.5 runs on WebGPU through the hand-written engine described below.
+
+Reproduce on port 5174 with:
+
+```sh
+$env:BENCH_CHANNEL = "msedge"
+bun bench/speech-repair.mjs deepfilter
+bun bench/speech-repair.mjs dpdf
+bun bench/speech-repair.mjs isolator
+```
+
+### Four seconds of JFK, synthetic noise at 10 dB
+
+Metric: scale-invariant SDR of the output against the clean clip. Input SDR is
+10.0 dB. `BENCH_SECONDS=4 BENCH_SNR_DB=10 BENCH_SEED=77` uses the same
+protocol as the Browser trials panel.
+
+| Model | Output SDR | Warm time | First use |
+| --- | ---: | ---: | --- |
+| DeepFilterNet3 (CPU WASM) | 17.0 dB | 1.46 s | 16 MB download |
+| DPDFNet2 (CPU WASM) | 20.6 dB | 1.66 s | 10.5 MB download |
+| Voice Isolator v1.5 (WebGPU) | **22.0 dB** | **0.82 s** | 524 MB download, then 130 MB cached |
+
+### Longer clips and strength
+
+Three-second and nine-second JFK clips at 0 dB input SDR (default
+`bench/speech-repair.mjs` run, seed 915663). Strength values show the effect
+of the same attenuation setting used by the existing denoisers.
+
+| Model | 3 s, full (100 dB) | 3 s, 24 dB | 3 s, 12 dB | 9 s, full |
+| --- | ---: | ---: | ---: | ---: |
+| DeepFilterNet3 | 14.5 dB, 1.13 s | 13.1 dB | 4.5 dB | 13.7 dB, 2.32 s |
+| DPDFNet2 | 16.1 dB, 1.46 s | 15.6 dB | 10.7 dB | 15.2 dB, 2.96 s |
+| Voice Isolator v1.5 | **16.7 dB, 0.75 s** | **16.0 dB** | **10.7 dB** | **15.7 dB, 1.98 s** |
+
+On the same clip PyTorch produced 16.70 dB and 15.69 dB at 3 s and 9 s, so the
+browser engine and repacked float16 weights match the reference closely. The
+first Voice Isolator v1.5 run took about 54 s end to end, almost all of it
+downloading the 524 MB checkpoint at about 10 MB/s. Later jobs read the 130 MB
+packed blob from Cache Storage; GPU memory during a job is about 780 MB and
+is released when the worker ends.
+
+## Implementation
+
+| File | Role |
+| --- | --- |
+| `src/audio/voice-isolator-v15-dsp.ts` | Pure STFT/iSTFT (periodic Hann, reflect/constant padding like `torch.stft`), 8 s window planning with 2 s crossfades, strength blend. Tested on Bun. |
+| `src/audio/voice-isolator-v15-pack.ts` | Browser repack of the official safetensors checkpoint: reads the header, transposes matrices for the engine, folds the band embedding and foreground policy vector into encoder biases, stores matrices as float16 and norms/biases/Mamba parameters as float32. Repacking 523 MB took about 0.3 s in Bun. |
+| `src/audio/voice-isolator-v15-engine.js` | Hand-written WebGPU engine adapted from [mrfakename/voice-isolator-webgpu](https://huggingface.co/spaces/mrfakename/voice-isolator-webgpu) (Apache-2.0). Arithmetic is float32; float16 is only weight storage. |
+| `src/audio/voice-isolator-v15-worker.ts` | Owns the GPU device and engine. Downloads and packs the weights once, caches the packed blob, runs windows, blends strength, returns one channel. |
+| `src/audio/voice-isolator-v15.ts` | Client wrapper used by `speech-repair-client.ts`; terminates the worker on abort to free GPU memory. |
+| `src/audio/voice-isolator-v15-manifest.json` | Band edges, architecture and packed tensor offsets, derived from the pinned checkpoint `14391577db79d697cd9128bf04d0cb8ce511c2b9`. |
+| `src/audio/voice-isolator-v15-config.ts` | Pinned source URL, expected sizes, cache name and key. |
+
+Integration choices:
+
+- Audio Studio's existing **Speech repair** panel gains a third **Noise
+  removal model** option, `Voice Isolator v1.5 · WebGPU · 524 MB first use`.
+  It is disabled when WebGPU is unavailable in the current session. The
+  default remains DeepFilterNet3, so small devices and CPU-only mode do not
+  pay for a larger download.
+- Only the `foreground` speech policy is wired. Speech repair takes a single
+  track and the studio already has a separate Stem Splitter for vocals and
+  accompaniment. The vocals branch and the stereo exchange are not packed
+  into the cached blob.
+- The existing strength selector is honored by blending the separated voice
+  with the removed background: `voice + 10^(-dB/20) * (input - voice)`.
+  Full (100 dB) returns the model's voice alone; 24 dB and 12 dB let a scaled
+  copy of the background back in.
+- The first use downloads the official safetensors file from Hugging Face and
+  keeps the 130 MB packed blob in the `localscribe-voice-isolator-v15-v1`
+  cache. That cache appears in the Models and storage list and is cleared by
+  **Delete all cached model files**.
+- The model card, the checkpoint NOTICE (training-data credits), and the
+  WebGPU engine attribution are recorded in [NOTICE](../NOTICE).
+
+## Tests
+
+`tests/voice-isolator-v15.test.ts` covers the STFT/iSTFT round trip, frame
+counts, window planning, crossfade identity, abort handling, strength blend,
+float32 to float16 rounding (including subnormals and ties), manifest
+alignment and coverage, and the packing layout for every tensor family with a
+synthetic safetensors checkpoint.

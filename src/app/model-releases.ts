@@ -67,7 +67,7 @@ const releases = new Map<string, string>([
 // First documented availability for older separation and speech repair models.
 const approximate: Record<string, string> = {
   scnet: '2024-01', fp16: '2022-11', kim: '2023-07', kara: '2023-11',
-  mel: '2024-08', deepfilter: '2023-05',
+  mel: '2024-08', deepfilter: '2023-05', isolator: '2026-12',
 };
 
 export function releaseDate(id: string) {

@@ -1,7 +1,9 @@
 /**
  * Speech repair on this device: fix clipping (A-SPADE, no download), then
- * remove noise with DeepFilterNet3 (16 MB, cached after the first use). Work
- * is spread over a pool of workers; see speech-repair.ts for the pieces.
+ * remove noise with DeepFilterNet3 (16 MB), DPDFNet2 (10.5 MB), or Inworld
+ * Voice Isolator v1.5 on WebGPU (524 MB first use). The first two run over a
+ * pool of ONNX workers (see speech-repair.ts); Voice Isolator runs in its own
+ * WebGPU worker.
  */
 import { abortError } from '../app/errors.ts';
 import type { PcmAudio } from './media-types.ts';
@@ -17,6 +19,9 @@ import {
 } from './speech-repair.ts';
 import type { RepairWorkerRequest, RepairWorkerResponse } from './speech-repair-worker.ts';
 import { fetchWithProgress } from '../app/transfer.ts';
+import { isolateNoise } from './voice-isolator-v15.ts';
+
+export type RepairDenoiser = 'deepfilter' | 'dpdf' | 'isolator';
 
 /** DeepFilterNet3 (MIT or Apache-2.0), torchDF streaming export, pinned to a revision. */
 export const DENOISE_MODEL = {
@@ -35,7 +40,7 @@ export type RepairProgress =
 export interface RepairOptions {
   declip: boolean;
   denoise: boolean;
-  denoiser?: 'deepfilter' | 'dpdf';
+  denoiser?: RepairDenoiser;
   /** Most the noise is turned down, in dB (100: as far as the model goes). */
   attenuation: number;
   /** Bring back the highs of a muffled or band-limited recording (no model). */
@@ -242,7 +247,8 @@ async function denoiseChannels(dpdf: boolean, pool: Pool, channels: Float32Array
 export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal: AbortSignal, onProgress: (progress: RepairProgress) => void): Promise<RepairResult> {
   signal.throwIfAborted();
   const dpdf = options.denoiser === 'dpdf';
-  const model = options.denoise
+  const isolator = options.denoiser === 'isolator';
+  const model = options.denoise && !isolator
     ? loadModel(dpdf, signal, (loaded, total) => onProgress({ stage: 'download', loaded, total: total || (dpdf ? DPDF_MODEL : DENOISE_MODEL).bytes }))
     : null;
   model?.catch(() => undefined);
@@ -265,6 +271,15 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
       if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
       signal.throwIfAborted();
       const channels = await denoiseChannels(dpdf, pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
+      current = { ...current, channels, frames: channels[0]?.length ?? 0 };
+    } else if (options.denoise && isolator) {
+      onProgress({ stage: 'denoise', fraction: 0 });
+      if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
+      signal.throwIfAborted();
+      const channels = await isolateNoise(current.channels, options.attenuation, signal, (update) => {
+        if (update.stage === 'download') onProgress({ stage: 'download', loaded: update.loaded, total: update.total });
+        else onProgress({ stage: 'denoise', fraction: update.fraction });
+      });
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     }
     let demuffled: RepairResult['demuffled'];

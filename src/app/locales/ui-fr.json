@@ -1285,5 +1285,7 @@
   "Écouter un extrait",
   "UTMOS estime le naturel sur cinq. Moins il y a d’erreurs, mieux c’est. Écoutez pour comparer.",
   "Mêmes textes, voix par défaut et vitesse normale. Reverb utilise un enregistrement distinct de Supertonic F1. Seules deux voix prennent en charge le portugais ici.",
-  "Parakeet Ultra a transcrit chaque WAV. Les erreurs peuvent venir des deux modèles. La vitesse est la durée audio divisée par le temps de génération après préchauffage."
+  "Parakeet Ultra a transcrit chaque WAV. Les erreurs peuvent venir des deux modèles. La vitesse est la durée audio divisée par le temps de génération après préchauffage.",
+  "Voice Isolator v1.5 · WebGPU · 524 MB au premier usage",
+  "Inworld Voice Isolator v1.5. Télécharge le checkpoint de 524 MB une fois, puis garde une copie compactée de 130 MB en cache."
 ]

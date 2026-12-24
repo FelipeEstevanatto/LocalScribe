@@ -44,12 +44,13 @@ export function browserTrials(order = '') {
       </div>
     </section>
     <section class="map-group">
-      <div class="map-caption"><h3>Speech repair · CPU</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet models ↗</a></div>
-      <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights.</p>
+      <div class="map-caption"><h3>Speech repair</h3><a target="_blank" rel="noreferrer" href="https://huggingface.co/inworld/voice-isolator-v1.5">Voice Isolator v1.5 ↗</a></div>
+      <p class="map-guide">Four seconds of speech with synthetic noise at 10 dB. Higher output signal-to-noise ratio is better. Full strength, cached weights. The first two run on CPU (WASM); Voice Isolator v1.5 runs on WebGPU and downloads its 524 MB checkpoint on first use.</p>
       <div class="trial-grid">
         <b>Model</b><b>Output SNR</b><b>Time</b>
         ${group([
           ['dpdf', '<button data-trial="dpdf">DPDFNet2 →</button><span>20.6 dB</span><span>1.77 s</span>'],
+          ['isolator', '<button data-trial="isolator">Voice Isolator v1.5 →</button><span>22.0 dB</span><span>0.82 s</span>'],
           ['deepfilter', '<button data-trial="deepfilter">DeepFilterNet3 →</button><span>13.4 dB</span><span>1.43 s</span>'],
         ])}
       </div>
