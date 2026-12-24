@@ -76,6 +76,41 @@ downloading the 524 MB checkpoint at about 10 MB/s. Later jobs read the 130 MB
 packed blob from Cache Storage; GPU memory during a job is about 780 MB and
 is released when the worker ends.
 
+## Stem Splitter check
+
+The same checkpoint also carries a `vocals` policy for songs: a gated 66.8M
+branch adds stereo cross-channel adapters, four refiner blocks, and separate
+vocals and accompaniment decoders, and renders 12 s stereo windows with 2 s
+crossfades. To see whether it belongs in Stem Splitter, I ran the official
+PyTorch implementation (CPU, float32, `policy="vocals"`) on the same three
+6.8 s SigSep MUSDB18 clips used by the [Stem Splitter benchmarks](stem-splitter.md),
+resampling 44.1 kHz to 48 kHz and back with the library's `kaiser_best`
+resampler and scoring each clip the same way: vocal SDR against the reference
+vocals, music SDR against the shared error energy. The comparison column uses
+the values already published in that document.
+
+| Model | Vocals SDR | Music SDR | Stems | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Mel-Band RoFormer Kim | 13.04 dB | 16.67 dB | 2 | WebGPU, 474 MB |
+| SubRoFormer Base EMA | 14.23 dB | 17.87 dB | 4 | WebGPU, 97M params |
+| Kim Vocal 2 | 12.11 dB | 15.75 dB | 2 | WebGPU, 67 MB |
+| SCNet Small | 10.54 dB | 14.17 dB | 4 | Default on WebGPU, 27 MB |
+| Voice Isolator v1.5, `vocals` policy | 10.19 dB | 13.83 dB | 2 | Official PyTorch, CPU |
+| HTDemucs 4-stem | 9.86 dB | 13.49 dB | 4 | Default on CPU |
+| KARA 2 | 5.64 dB | 9.28 dB | 2 | Karaoke model, keeps backing vocals |
+
+Per-clip Voice Isolator v1.5 vocal SDR was 15.17 dB on So Easy, 6.99 dB on
+Siren, and 8.40 dB on Borderline. Each clip took about 67 s on 12 CPU threads,
+and the stereo checkpoint would need about 260 MB of packed weights (versus
+130 MB for the foreground speech network).
+
+The vocals policy is usable, slightly ahead of HTDemucs on these clips, but it
+does not beat the existing WebGPU stem models (SCNet Small, Kim Vocal 2,
+Mel-Band RoFormer) and it produces only vocals and accompaniment. Adding the
+stereo cross-channel branch, refiner blocks, and two decoders to the WebGPU
+engine would be a large change for no quality win over the current Stem
+Splitter set, so this integration keeps it scoped to Speech repair.
+
 ## Implementation
 
 | File | Role |
