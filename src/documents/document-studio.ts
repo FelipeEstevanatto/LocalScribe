@@ -335,6 +335,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
   const redactionSummary = $('doc-redaction-summary');
   const fitWidth = $<HTMLButtonElement>('doc-fit-width');
   const detectButton = $<HTMLButtonElement>('doc-ocr');
+  const ocrModelSelect = $<HTMLSelectElement>('doc-ocr-model');
   const piiButton = $<HTMLButtonElement>('doc-pii');
   const drawButton = $<HTMLButtonElement>('doc-draw');
   const undoButton = $<HTMLButtonElement>('doc-undo');
@@ -654,14 +655,16 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
 
   async function detectText(): Promise<void> {
     if (!pages.length || busy) return;
+    const model = ocrModelSelect.value === 'tiny' ? 'tiny' : 'small';
+    const modelLabel = model === 'tiny' ? 'PP-OCRv6 tiny' : 'PP-OCRv6 small';
     busy = true;
     updateButtons();
-    const { signal, job } = documentJob('Detecting text', pdfFile?.name ?? sourceName, 'PP-OCR · ' + pages.length + ' pages');
+    const { signal, job } = documentJob('Detecting text', pdfFile?.name ?? sourceName, modelLabel + ' · ' + pages.length + ' pages');
     try {
       setStatus('Loading the local OCR model…');
       // PP-OCR runs in a worker; the page stays responsive between pages.
       const { loadOcr, runOcr } = await import('../ocr/ocr-client.ts');
-      await loadOcr((loaded, total) => {
+      await loadOcr(model, (loaded, total) => {
         if (total) job?.update(loaded / total, 'Downloading OCR model');
         setStatus(`Downloading OCR model · ${Math.round((loaded / total) * 100)}%`);
       }, signal);
@@ -685,7 +688,7 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
         const lines = await runOcr(
           { data: pixels.data, width: source.width, height: source.height, channels: 4 },
           {
-            signal, maxSide: 1800,
+            model, signal, maxSide: 1800,
             onProgress: (fraction, text) => {
               job?.update((pageIndex + fraction) / pages.length, label + text);
               setStatus(`${label}${text} · ${Math.round(fraction * 100)}%`);
@@ -2048,6 +2051,21 @@ export function setupDocumentStudio(root: HTMLElement, options: DocumentOptions)
     });
   }
 
+  try {
+    const savedModel = localStorage.getItem('localscribe.ocrModel');
+    if (savedModel && [...ocrModelSelect.options].some((option) => option.value === savedModel)) {
+      ocrModelSelect.value = savedModel;
+    }
+  } catch {
+    // Storage is optional.
+  }
+  ocrModelSelect.addEventListener('change', () => {
+    try {
+      if (ocrModelSelect.value) localStorage.setItem('localscribe.ocrModel', ocrModelSelect.value);
+    } catch {
+      // Storage is optional.
+    }
+  });
   detectButton.addEventListener('click', () => void detectText());
   reviewTextButton.addEventListener('click', () => {
     const heading = $('doc-detected-text');

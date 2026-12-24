@@ -5,7 +5,7 @@
  */
 
 import type { RawImage } from '@huggingface/transformers';
-import type { OcrLine } from '../ocr/ocr.ts';
+import type { OcrLine, OcrModelId } from '../ocr/ocr.ts';
 import type { MirageScene } from '../asr/cactus.ts';
 import {
   getVisionTask,
@@ -137,12 +137,13 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
       }
       if (task === 'ocr') {
         const ocr = await import('../ocr/ocr.ts');
-        await ocr.loadOcr((loaded, total) => onProgress?.({
-          phase: 'loading', text: 'Downloading the OCR models', percent: (loaded / total) * 100, loaded, total,
+        const ocrModel: OcrModelId = model.includes('_small_') ? 'small' : 'tiny';
+        await ocr.loadOcr(ocrModel, (loaded, total) => onProgress?.({
+          phase: 'loading', text: `Downloading ${ocr.OCR_MODELS[ocrModel].label}`, percent: (loaded / total) * 100, loaded, total,
         }));
         const read = async (image: RawImage) => ocr.runOcr(
           { data: image.data as Uint8ClampedArray, width: image.width, height: image.height, channels: image.channels },
-          { onProgress: (fraction, text) => onProgress?.({ phase: 'running', text, percent: fraction * 100 }) },
+          { model: ocrModel, onProgress: (fraction, text) => onProgress?.({ phase: 'running', text, percent: fraction * 100 }) },
         );
         return read as unknown as LoadedPipeline;
       }

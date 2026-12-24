@@ -1295,5 +1295,8 @@
   "Ein Begriff pro Zeile oder gehört = gewünscht",
   "Korrigiert ganze Wörter und Phrasen in der fertigen Transkription. In diesem Browser gespeichert.",
   "Transkript prüfen",
-  "Korrekturen anwenden"
+  "Korrekturen anwenden",
+  "OCR-Modell",
+  "PP-OCRv6 small · 31 MB",
+  "PP-OCRv6 tiny · 6,2 MB"
 ]

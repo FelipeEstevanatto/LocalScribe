@@ -1295,5 +1295,8 @@
   "One term per line, or heard = wanted",
   "Matches whole words and phrases in the finished transcript. Saved in this browser.",
   "Check transcript",
-  "Apply corrections"
+  "Apply corrections",
+  "OCR model",
+  "PP-OCRv6 small · 31 MB",
+  "PP-OCRv6 tiny · 6.2 MB"
 ]

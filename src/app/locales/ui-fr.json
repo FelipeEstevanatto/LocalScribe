@@ -1295,5 +1295,8 @@
   "Un terme par ligne, ou entendu = voulu",
   "Corrige des mots et expressions entiers dans la transcription finale. Enregistré dans ce navigateur.",
   "Vérifier la transcription",
-  "Appliquer les corrections"
+  "Appliquer les corrections",
+  "Modèle OCR",
+  "PP-OCRv6 small · 31 Mo",
+  "PP-OCRv6 tiny · 6,2 Mo"
 ]

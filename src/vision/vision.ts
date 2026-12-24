@@ -243,12 +243,18 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
     description:
       'Finds and reads printed text in photos, screenshots, and documents in 49 languages, including rotated lines. Copy the text or have it read aloud.',
     output: 'ocr',
-    defaultModel: 'PaddlePaddle/PP-OCRv6_tiny_det_onnx',
+    defaultModel: 'PaddlePaddle/PP-OCRv6_small_det_onnx',
     models: [
+      {
+        id: 'PaddlePaddle/PP-OCRv6_small_det_onnx',
+        label: 'PP-OCRv6 small',
+        note: 'The stronger default: a 9.9 MB text detector plus a 21.2 MB recognizer with broader character coverage. Apache 2.0.',
+        approxBytes: 31_039_890,
+      },
       {
         id: 'PaddlePaddle/PP-OCRv6_tiny_det_onnx',
         label: 'PP-OCRv6 tiny',
-        note: 'A 1.8 MB text detector plus a 4.5 MB recognizer from PaddleOCR. Apache 2.0.',
+        note: 'The compact pair: a 1.8 MB text detector plus a 4.5 MB recognizer, for the smallest download. Apache 2.0.',
         approxBytes: 6_243_229,
       },
     ],

@@ -1295,5 +1295,8 @@
   "Um termo por linha, ou ouvido = desejado",
   "Corrige palavras e frases inteiras no final da transcrição. Salvo neste navegador.",
   "Verificar transcrição",
-  "Aplicar correções"
+  "Aplicar correções",
+  "Modelo de OCR",
+  "PP-OCRv6 small · 31 MB",
+  "PP-OCRv6 tiny · 6,2 MB"
 ]

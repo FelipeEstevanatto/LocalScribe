@@ -106,6 +106,10 @@
             <div class="card doc-canvas-card">
               <div id="doc-preview-tools" class="doc-result-toolbar doc-preview-toolbar hidden">
                 <div class="doc-actions">
+                  <select id="doc-ocr-model" class="select w-auto max-w-[190px] text-xs" aria-label="OCR model">
+                    <option value="small">PP-OCRv6 small · 31 MB</option>
+                    <option value="tiny">PP-OCRv6 tiny · 6.2 MB</option>
+                  </select>
                   <button id="doc-ocr" type="button" class="btn-secondary" disabled>Detect text</button>
                   <button id="doc-draw" type="button" class="btn-ghost" aria-pressed="false" disabled>Draw box</button>
                   <button id="doc-review-text" type="button" class="btn-ghost hidden" aria-controls="doc-detected-text">Detected text</button>

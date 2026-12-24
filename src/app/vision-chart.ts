@@ -76,8 +76,8 @@ export const VISION_CHARTS: VisionChartCard[] = [
     sourceUrl: 'https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/algorithm/PP-OCRv6/PP-OCRv6.en.md',
     guide: 'PP-OCRv6 in-house multi-scenario recognition accuracy. PaddleOCR-VL uses a different document benchmark.',
     rows: [
-      { name: 'PP-OCRv6 tiny', metric: '73.5% · 6.2 MB', fraction: 0.735, size: '6.2 MB', note: 'Already in Vision Studio; 80.6% detection Hmean.' },
-      { name: 'PP-OCRv6 small', metric: '81.3% · 31 MB', fraction: 0.813, size: '31 MB', note: 'Candidate upgrade; 84.1% detection Hmean.' },
+      { name: 'PP-OCRv6 tiny', metric: '73.5% · 6.2 MB', fraction: 0.735, size: '6.2 MB', note: 'Selectable lean option; 80.6% detection Hmean.' },
+      { name: 'PP-OCRv6 small', metric: '81.3% · 31 MB', fraction: 0.813, size: '31 MB', note: 'Now the default; 84.1% detection Hmean.' },
       { name: 'PP-OCRv6 medium', metric: '83.2%', fraction: 0.832, size: '34.5M params', note: 'Not in the catalogue yet; 86.2% detection Hmean.' },
       { name: 'PaddleOCR-VL 1.8', metric: '97.44 OmniDocBench', fraction: null, size: '776 MB Q8 cached', note: 'Full-page document pipeline; not the same benchmark as PP-OCRv6 in-house.' },
     ],

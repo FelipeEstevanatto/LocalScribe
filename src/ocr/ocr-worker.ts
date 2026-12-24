@@ -3,11 +3,11 @@
  * `ocr-client.ts` is the page side. One request runs at a time per message,
  * and a "cancel" message aborts the matching request between model calls.
  */
-import { loadOcr, runOcr, type OcrImage, type OcrLine } from './ocr.ts';
+import { loadOcr, runOcr, type OcrImage, type OcrLine, type OcrModelId } from './ocr.ts';
 
 export type OcrWorkerRequest =
-  | { id: number; type: 'load' }
-  | { id: number; type: 'run'; image: OcrImage; maxSide?: number }
+  | { id: number; type: 'load'; model?: OcrModelId }
+  | { id: number; type: 'run'; image: OcrImage; model?: OcrModelId; maxSide?: number }
   | { id: number; type: 'cancel' };
 
 export type OcrWorkerReply =
@@ -30,10 +30,11 @@ scope.onmessage = async (event) => {
   controllers.set(id, controller);
   try {
     if (message.type === 'load') {
-      await loadOcr((loaded, total) => scope.postMessage({ id, type: 'download', loaded, total }), controller.signal);
+      await loadOcr(message.model, (loaded, total) => scope.postMessage({ id, type: 'download', loaded, total }), controller.signal);
       scope.postMessage({ id, type: 'done' });
     } else {
       const lines = await runOcr(message.image, {
+        model: message.model,
         maxSide: message.maxSide,
         signal: controller.signal,
         onProgress: (fraction, text) => scope.postMessage({ id, type: 'progress', fraction, text }),

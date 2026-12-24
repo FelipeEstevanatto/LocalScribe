@@ -134,10 +134,43 @@ try {
       aborted = true;
     }
     window.Worker = NativeWorker;
+
+    // Two overlapping speakers: `both` keeps the quieter voice that
+    // `foreground` removes, so its output energy stays near the input.
+    const twoSpeakerUrl = 'https://raw.githubusercontent.com/inworld-ai/voice-isolator/cf61bfb874c7d1dfdda11b4a5b1ea1a67fc84a45/demo/examples/07_two_speakers_overlap.flac';
+    const clipResponse = await fetch(twoSpeakerUrl);
+    if (!clipResponse.ok) throw new Error(`Couldn't load the two-speaker sample (${clipResponse.status}).`);
+    const twoContext = new OfflineAudioContext(1, 48_000, 48_000);
+    const twoSpeakers = (await twoContext.decodeAudioData(await clipResponse.arrayBuffer())).getChannelData(0).slice();
+    const isolate = async (keepAllSpeakers) => {
+      const result = await repairSpeech(
+        { channels: [twoSpeakers.slice()], frames: twoSpeakers.length, sampleRate, channelMask: 0 },
+        {
+          declip: false, denoise: true, denoiser: 'isolator', attenuation: 100, keepAllSpeakers, demuffle: false,
+          resample: async () => { throw new Error('Benchmark input is already 48 kHz.'); },
+        },
+        AbortSignal.timeout(300_000), () => {},
+      );
+      return result.pcm.channels[0];
+    };
+    const twoForeground = await isolate(false);
+    const twoBoth = await isolate(true);
+    const rms = (samples) => Math.sqrt(power(samples) / Math.max(1, samples.length));
+    let differenceEnergy = 0;
+    for (let i = 0; i < twoBoth.length; i += 1) differenceEnergy += (twoBoth[i] - twoForeground[i]) ** 2;
+    const twoSpeaker = {
+      seconds: twoSpeakers.length / sampleRate,
+      finite: twoForeground.every(Number.isFinite) && twoBoth.every(Number.isFinite),
+      foregroundRms: rms(twoForeground),
+      bothRms: rms(twoBoth),
+      differenceRatio: Math.sqrt(differenceEnergy / Math.max(1, twoBoth.length)) / Math.max(1e-9, rms(twoForeground)),
+    };
+
     return {
       results,
       cached,
       abort: { rejected: aborted, workers: workers.length, terminated: workers.every((worker) => worker.wasTerminated) },
+      twoSpeakers: twoSpeaker,
     };
   });
   for (const row of report.results) {
@@ -151,6 +184,10 @@ try {
   expect(report.abort.rejected).toBe(true);
   expect(report.abort.workers).toBeGreaterThan(0);
   expect(report.abort.terminated).toBe(true);
+  expect(report.twoSpeakers.finite).toBe(true);
+  expect(report.twoSpeakers.seconds).toBeGreaterThan(10);
+  expect(report.twoSpeakers.differenceRatio).toBeGreaterThan(0.1);
+  expect(report.twoSpeakers.bothRms).toBeGreaterThan(report.twoSpeakers.foregroundRms * 1.05);
 
   // Without WebGPU the option is disabled and the extra control stays hidden.
   const context = await browser.newContext();

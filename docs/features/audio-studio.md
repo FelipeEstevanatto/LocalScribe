@@ -7,10 +7,10 @@ Editing, separation, analysis, and repair tools in **Audio studio**. Detailed se
 Open or drop a file in **Audio studio**, then pick a tool from the tab bar:
 
 - **Stem Splitter** separates vocals and music, or splits into vocals, drums, bass, and other. Each stem has volume, mute, solo, and its own download; **Download mix** renders whatever you hear.
-- **Pitch & tempo** previews key and speed changes live while playing (an AudioWorklet pitch shifter plus pitch-preserving playback), then renders them at full quality with FFmpeg. Detected key and BPM update to show the result.
+- **Pitch & tempo** previews key and speed changes live while playing (an AudioWorklet pitch shifter plus pitch-preserving playback), then renders them at full quality on the sample/DSP path without FFmpeg. Detected key and BPM update to show the result.
 - **Cutter** keeps or deletes a selection with optional fade in and fade out. Drag across the waveform, drag the handles, Shift-drag to move the selection, and Ctrl + scroll to zoom.
 - **Stem Splitter** also offers a 6-stem model (adds guitar and piano) and High/Best quality, which average two or three shifted passes. **All stems (ZIP)** saves every stem at once.
-- **Effects** applies volume, bass, treble, rumble and voice-clarity filters, loudness normalization, the peak limiter, fades, mono, and reverse on the sample/DSP path without FFmpeg; noise reduction, reverb, and pitch/tempo still use the lazy FFmpeg fallback. **Render a 10 s preview** plays the rendered result before applying.
+- **Effects** applies volume, bass, treble, rumble and voice-clarity filters, spectral noise reduction, reverb, pitch/tempo, loudness normalization, the peak limiter, fades, mono, and reverse on the sample/DSP path without FFmpeg. **Render a 10 s preview** plays the rendered result before applying.
 - **Lyrics** transcribes the words with the model chosen in Audio to text (cleanest after separating the vocals), shows them on the waveform, highlights the current line, saves .lrc or .srt, and drives the karaoke lyrics display.
 - **Batch** converts, normalizes, trims silence, applies the current effects or pitch, or separates vocals for many files and downloads them as one ZIP.
 - **Joiner**, **Key & BPM**, and **Recorder & karaoke** cover crossfaded joins, tap tempo, and singing over the current track.
@@ -18,7 +18,7 @@ Open or drop a file in **Audio studio**, then pick a tool from the tab bar:
 
 Each applied change becomes a new version: Ctrl+Z and Ctrl+Shift+Z step through them, and **Revert to original** is itself undoable. Downloads include unapplied pitch and effect settings, so the file matches what you hear. Long jobs show a progress bar with time left; the separation model shows download size, speed, and time left on first use, and the FFmpeg fallback shows its size only when an effect or format actually needs it.
 
-The Mediabunny fast path decodes common formats without the FFmpeg core. Simple cuts, gain, fades, mono, reverse, 10 s previews, recording decode, and batch silence trimming also stay in the browser/PCM path. FFmpeg runs locally for the effects that need a full DSP graph and for fallback formats, preserving the sample rate and channels while editing. When the page is cross-origin isolated it uses the multithreaded FFmpeg build (thread counts are capped to avoid the fixed thread-pool deadlock); if a job crashes or reports nothing for 30 seconds, it restarts single-threaded and retries automatically.
+The Mediabunny fast path decodes common formats without the FFmpeg core. Simple cuts, gain, fades, mono, reverse, every Audio studio effect, 10 s previews, recording decode, and batch silence trimming also stay in the browser/PCM path. FFmpeg runs locally only for fallback formats or edits outside the fast path, preserving the sample rate and channels while editing. When the page is cross-origin isolated it uses the multithreaded FFmpeg build (thread counts are capped to avoid the fixed thread-pool deadlock); if a job crashes or reports nothing for 30 seconds, it restarts single-threaded and retries automatically.
 
 ## Audio Intelligence
 

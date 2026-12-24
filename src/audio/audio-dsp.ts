@@ -15,11 +15,11 @@ export interface FastEditOptions {
   onProgress?: (progress: FfmpegProgress) => void;
 }
 
-const FAST_EFFECTS = new Set(['', 'fade-in', 'fade-out', 'fades', 'reverse', 'mono', 'rumble', 'voice']);
+const FAST_EFFECTS = new Set([
+  '', 'fade-in', 'fade-out', 'fades', 'reverse', 'mono', 'rumble', 'voice', 'reverb', 'denoise',
+]);
 
 export function canRenderFast(edit: AudioEdit): boolean {
-  if ((edit.denoise ?? 0) > 0) return false;
-  if ((edit.pitch ?? 0) !== 0 || (edit.tempo ?? 1) !== 1) return false;
   if (edit.effect && !FAST_EFFECTS.has(edit.effect)) return false;
   for (const effect of edit.effects ?? []) {
     if (!FAST_EFFECTS.has(effect)) return false;
@@ -268,6 +268,272 @@ export function applyLimiter(channels: Float32Array[], sampleRate: number, ceili
   }
 }
 
+/** FFmpeg's reverb preset: aecho=0.8:0.86:45|95|165:0.26|0.16|0.08. */
+function applyReverb(channels: Float32Array[], sampleRate: number): void {
+  const delays = [0.045, 0.095, 0.165].map((seconds) => Math.round(seconds * sampleRate));
+  const decays = [0.26, 0.16, 0.08];
+  const inGain = 0.8;
+  const outGain = 0.86;
+  for (let index = 0; index < channels.length; index += 1) {
+    const input = channels[index];
+    const output = new Float32Array(input.length);
+    for (let i = 0; i < input.length; i += 1) {
+      let value = inGain * input[i];
+      for (let tap = 0; tap < delays.length; tap += 1) {
+        if (i >= delays[tap]) value += decays[tap] * input[i - delays[tap]];
+      }
+      output[i] = outGain * value;
+    }
+    channels[index] = output;
+  }
+}
+
+/** Cubic Hermite resample to a new length (pitch-shift core). */
+function resampleChannel(input: Float32Array, outputLength: number): Float32Array {
+  const output = new Float32Array(outputLength);
+  if (outputLength <= 0) return output;
+  if (input.length === 0) return output;
+  const step = input.length / outputLength;
+  const at = (index: number): number => input[Math.max(0, Math.min(input.length - 1, index))];
+  for (let i = 0; i < outputLength; i += 1) {
+    const position = i * step;
+    const base = Math.floor(position);
+    const t = position - base;
+    const p0 = at(base - 1);
+    const p1 = at(base);
+    const p2 = at(base + 1);
+    const p3 = at(base + 2);
+    output[i] = 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  }
+  return output;
+}
+
+/**
+ * WSOLA time-scale. Alignment is searched on the channel mix so stereo
+ * channels stay phase-aligned, then the same frame offsets render all
+ * channels. Output has exactly `targetLength` frames.
+ */
+function timeStretch(channels: Float32Array[], sampleRate: number, targetLength: number): Float32Array[] {
+  const inputLength = channels[0].length;
+  if (targetLength === inputLength) return channels.map((channel) => channel.slice());
+  if (inputLength === 0) return channels.map(() => new Float32Array(0));
+  const frame = Math.max(64, 2 * Math.max(1, Math.round(sampleRate * 0.015)));
+  const half = frame / 2;
+  if (inputLength <= frame || targetLength < frame) {
+    return channels.map((channel) => resampleChannel(channel, targetLength));
+  }
+  const search = Math.max(16, Math.round(sampleRate * 0.005));
+  const mix = new Float32Array(inputLength);
+  for (let i = 0; i < inputLength; i += 1) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    mix[i] = sum / channels.length;
+  }
+  const window = new Float32Array(frame);
+  for (let i = 0; i < frame; i += 1) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / frame);
+  const scale = targetLength / inputLength;
+  const analysisHop = half / scale;
+  const frameCount = Math.ceil(targetLength / half) + 1;
+  const starts = new Int32Array(frameCount);
+  const maxStart = inputLength - frame;
+  const correlationStride = Math.max(1, Math.floor(half / 128));
+  let previous = 0;
+  for (let k = 1; k < frameCount; k += 1) {
+    const nominal = Math.round(previous + analysisHop);
+    const continuation = previous + half;
+    let bestStart = Math.max(0, Math.min(maxStart, nominal));
+    let bestScore = -Infinity;
+    const from = Math.max(0, nominal - search);
+    const to = Math.min(maxStart, nominal + search);
+    for (let candidate = from; candidate <= to; candidate += 2) {
+      let dot = 0;
+      let energyC = 0;
+      let energyT = 0;
+      for (let i = 0; i < half; i += correlationStride) {
+        const a = mix[candidate + i];
+        const targetIndex = continuation + i;
+        const b = targetIndex < inputLength ? mix[targetIndex] : 0;
+        dot += a * b;
+        energyC += a * a;
+        energyT += b * b;
+      }
+      const score = dot / Math.sqrt(Math.max(1e-12, energyC * energyT));
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = candidate;
+      }
+    }
+    starts[k] = bestStart;
+    previous = bestStart;
+  }
+  return channels.map((channel) => {
+    const output = new Float32Array(targetLength);
+    for (let k = 0; k < frameCount; k += 1) {
+      const outAt = k * half;
+      if (outAt >= targetLength) break;
+      const startAt = k === 0 ? starts[0] : starts[k];
+      for (let i = 0; i < frame && outAt + i < targetLength; i += 1) {
+        const sampleIndex = startAt + i;
+        if (sampleIndex >= 0 && sampleIndex < inputLength) output[outAt + i] += channel[sampleIndex] * window[i];
+      }
+    }
+    return output;
+  });
+}
+
+function applyPitchTempo(
+  channels: Float32Array[],
+  sampleRate: number,
+  pitchSemitones: number,
+  tempo: number,
+): Float32Array[] {
+  if (!pitchSemitones && tempo === 1) return channels;
+  if (!Number.isFinite(pitchSemitones) || Math.abs(pitchSemitones) > 12) {
+    throw new Error('Use -12 to +12 semitones and a tempo from 0.5x to 2x.');
+  }
+  if (!Number.isFinite(tempo) || tempo < 0.5 || tempo > 2) {
+    throw new Error('Use -12 to +12 semitones and a tempo from 0.5x to 2x.');
+  }
+  const frames = channels[0].length;
+  let current = channels;
+  const pitchFactor = 2 ** (pitchSemitones / 12);
+  if (Math.abs(pitchFactor - 1) > 1e-9) {
+    const shiftedLength = Math.max(1, Math.round(frames / pitchFactor));
+    current = current.map((channel) => resampleChannel(channel, shiftedLength));
+  }
+  const targetLength = Math.max(1, Math.round(frames / tempo));
+  if (current[0].length !== targetLength) {
+    current = timeStretch(current, sampleRate, targetLength);
+  }
+  return current;
+}
+
+function radix2Fft(real: Float64Array, imag: Float64Array, inverse: boolean): void {
+  const length = real.length;
+  for (let i = 1, j = 0; i < length; i += 1) {
+    let bit = length >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = real[i]; real[i] = real[j]; real[j] = tr;
+      const ti = imag[i]; imag[i] = imag[j]; imag[j] = ti;
+    }
+  }
+  for (let size = 2; size <= length; size <<= 1) {
+    const angle = ((inverse ? 2 : -2) * Math.PI) / size;
+    const wr = Math.cos(angle);
+    const wi = Math.sin(angle);
+    for (let start = 0; start < length; start += size) {
+      let cr = 1;
+      let ci = 0;
+      for (let k = 0; k < size / 2; k += 1) {
+        const a = start + k;
+        const b = a + size / 2;
+        const tr = real[b] * cr - imag[b] * ci;
+        const ti = real[b] * ci + imag[b] * cr;
+        real[b] = real[a] - tr;
+        imag[b] = imag[a] - ti;
+        real[a] += tr;
+        imag[a] += ti;
+        const nextCr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = nextCr;
+      }
+    }
+  }
+  if (inverse) {
+    for (let i = 0; i < length; i += 1) {
+      real[i] /= length;
+      imag[i] /= length;
+    }
+  }
+}
+
+/**
+ * Spectral-gate noise reduction. Estimates a per-bin noise floor from quiet
+ * frames, then applies a smoothed Wiener-like gain with a floor around the
+ * requested reduction depth (dB).
+ */
+function applyNoiseReduction(channels: Float32Array[], reductionDb: number): void {
+  const size = 1024;
+  const hop = size / 4;
+  const frames = Math.ceil((channels[0]?.length ?? 0) / hop);
+  if (!frames || frames < 4) return;
+  const window = new Float64Array(size);
+  for (let i = 0; i < size; i += 1) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
+  const bins = size / 2 + 1;
+  const sampleStride = Math.max(1, Math.floor(frames / 96));
+  const sampled: Float64Array[] = [];
+  const real = new Float64Array(size);
+  const imag = new Float64Array(size);
+  const first = channels[0];
+  for (let frame = 0; frame < frames; frame += sampleStride) {
+    real.fill(0);
+    imag.fill(0);
+    const offset = frame * hop;
+    for (let i = 0; i < size; i += 1) {
+      const index = offset + i;
+      real[i] = (index < first.length ? first[index] : 0) * window[i];
+    }
+    radix2Fft(real, imag, false);
+    const magnitudes = new Float64Array(bins);
+    for (let b = 0; b < bins; b += 1) magnitudes[b] = Math.hypot(real[b], imag[b]);
+    sampled.push(magnitudes);
+  }
+  const noise = new Float64Array(bins);
+  for (let b = 0; b < bins; b += 1) {
+    const values = sampled.map((row) => row[b]).sort((a, c) => a - c);
+    // Rayleigh magnitude: the 25th percentile sits about 0.61 of the mean.
+    noise[b] = (values[Math.floor((values.length - 1) * 0.25)] ?? 0) * 1.65;
+  }
+  const depth = Math.max(0, Math.min(40, reductionDb || 12));
+  const floor = 10 ** (-Math.max(6, depth) / 20);
+  const envelope = new Float32Array(channels[0].length);
+  for (let frame = 0; frame < frames; frame += 1) {
+    const offset = frame * hop;
+    if (offset >= envelope.length) break;
+    for (let i = 0; i < size && offset + i < envelope.length; i += 1) envelope[offset + i] += window[i] * window[i];
+  }
+  for (let c = 0; c < channels.length; c += 1) {
+    const input = channels[c];
+    const output = new Float32Array(input.length);
+    const previousGain = new Float64Array(bins).fill(1);
+    for (let frame = 0; frame < frames; frame += 1) {
+      const offset = frame * hop;
+      if (offset >= input.length) break;
+      real.fill(0);
+      imag.fill(0);
+      for (let i = 0; i < size; i += 1) {
+        const index = offset + i;
+        real[i] = (index < input.length ? input[index] : 0) * window[i];
+      }
+      radix2Fft(real, imag, false);
+      for (let b = 0; b < bins; b += 1) {
+        const power = real[b] * real[b] + imag[b] * imag[b];
+        const ratio = (noise[b] * 2) ** 2 / Math.max(power, 1e-12);
+        const target = ratio >= 1 ? floor : Math.max(floor, Math.sqrt(1 - ratio));
+        const previous = previousGain[b];
+        const gain = target > previous ? previous * 0.5 + target * 0.5 : previous * 0.8 + target * 0.2;
+        previousGain[b] = gain;
+        real[b] *= gain;
+        imag[b] *= gain;
+      }
+      for (let b = 1; b < size / 2; b += 1) {
+        real[size - b] = real[b];
+        imag[size - b] = -imag[b];
+      }
+      radix2Fft(real, imag, true);
+      for (let i = 0; i < size && offset + i < input.length; i += 1) {
+        output[offset + i] += real[i] * window[i];
+      }
+    }
+    for (let i = 0; i < input.length; i += 1) {
+      output[i] = envelope[i] > 1e-4 ? output[i] / envelope[i] : input[i];
+    }
+    channels[c] = output;
+  }
+}
+
 /** Slice an existing float WAV without loading FFmpeg. */
 export async function sliceFloatWav(
   source: Blob,
@@ -310,16 +576,19 @@ export async function renderFastEdit(
   signal?.throwIfAborted();
 
   const on = (name: string): boolean => edit.effect === name || (edit.effects ?? []).includes(name);
+  if ((edit.denoise ?? 0) > 0 || on('denoise')) applyNoiseReduction(channels, edit.denoise && edit.denoise > 0 ? edit.denoise : 12);
   if (on('rumble')) applyFilter(channels, highpassBiquad(sampleRate, 80));
   if (on('voice')) {
     applyFilter(channels, highpassBiquad(sampleRate, 120));
     applyFilter(channels, lowpassBiquad(sampleRate, 3500));
   }
+  if (on('reverb')) applyReverb(channels, sampleRate);
   if (on('reverse')) channels = reverse(channels);
   if (on('mono')) channels = toMono(channels);
   if (edit.bass) applyFilter(channels, shelfBiquad(sampleRate, 100, edit.bass, false));
   if (edit.treble) applyFilter(channels, shelfBiquad(sampleRate, 3000, edit.treble, true));
   applyGain(channels, edit.gain);
+  channels = applyPitchTempo(channels, sampleRate, edit.pitch ?? 0, edit.tempo ?? 1);
   if (edit.loudness !== null) applyLoudness(channels, sampleRate, edit.loudness);
 
   const duration = channels[0].length / sampleRate;

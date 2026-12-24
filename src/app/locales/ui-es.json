@@ -1295,5 +1295,8 @@
   "Un término por línea, o escuchado = deseado",
   "Corrige palabras y frases completas en la transcripción final. Se guarda en este navegador.",
   "Revisar transcripción",
-  "Aplicar correcciones"
+  "Aplicar correcciones",
+  "Modelo de OCR",
+  "PP-OCRv6 small · 31 MB",
+  "PP-OCRv6 tiny · 6,2 MB"
 ]

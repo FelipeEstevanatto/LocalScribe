@@ -3,7 +3,7 @@ import { getModel, resolveModelFiles } from '../src/asr/catalog.ts';
 import { alignSpeakers, speakerTurns, wordsFromSegments } from '../src/asr/diarization.ts';
 import { buildExport } from '../src/app/exports.ts';
 import { VocabularyTokenizer } from '../src/asr/model.ts';
-import { convexHull, ctcDecode, minAreaRect, rectCorners, unclip } from '../src/ocr/ocr.ts';
+import { convexHull, ctcDecode, DEFAULT_OCR_MODEL, minAreaRect, OCR_MODELS, rectCorners, unclip } from '../src/ocr/ocr.ts';
 import { supertonicChunks, supertonicText } from '../src/tts/tts-plugins.ts';
 
 /* Speaker diarization ------------------------------------------------------ */
@@ -133,6 +133,17 @@ test('CTC decoding collapses repeats and drops blanks', () => {
   const { text, score } = ctcDecode(probs, path.length, classes, dictionary);
   expect(text).toBe('aab b');
   expect(score).toBeCloseTo(0.9, 5);
+});
+
+test('PP-OCRv6 tiny and small are selectable with pinned weights and their own dictionaries', async () => {
+  expect(DEFAULT_OCR_MODEL).toBe('small');
+  expect(OCR_MODELS.tiny.detUrl).toContain('/2ba1506c0380b8f0b03dd142459aac66d4421f6c/');
+  expect(OCR_MODELS.small.recUrl).toContain('/b8f84f0b80c529de40b4fbb3544b84fa7233a513/');
+  expect(OCR_MODELS.small.boxThreshold).toBeGreaterThan(OCR_MODELS.tiny.boxThreshold);
+  const tiny = (await OCR_MODELS.tiny.dictionary()).default;
+  const small = (await OCR_MODELS.small.dictionary()).default;
+  expect(tiny).toHaveLength(6904);
+  expect(small).toHaveLength(18708);
 });
 
 /* Supertonic text handling ------------------------------------------------- */

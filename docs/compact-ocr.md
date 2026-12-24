@@ -4,8 +4,9 @@ The app downloads 1,823,327,096 bytes for its [FP16 ONNX export](https://hugging
 including the tokenizer. See `src/ocr/paddleocr-vl-storage.ts`. Vision Studio
 recognizes a selected region. The published [PaddleOCR-VL 1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8)
 score of 97.44 on OmniDocBench v1.6 is for a full-page pipeline including layout.
-The figures below are published results and download sizes. These candidates
-have not been evaluated locally.
+The figures below are published results and download sizes. Most candidates
+have not been evaluated locally; PP-OCRv6 Small has and is now the default
+PP-OCRv6 pair.
 
 ## Shortlist
 
@@ -13,7 +14,7 @@ have not been evaluated locally.
 |---|---:|---|
 | [Xiaomi-OCR-0](https://github.com/xiaomi-research/Xiaomi-OCR-0) | 0.8B, [1.75 GB weights](https://huggingface.co/xiaomi-research/Xiaomi-OCR-0/tree/main) | September 2026. Its two-stage pipeline reports 96.83 on OmniDocBench v1.6, 95.24 on Real5 and 87.94 on Wild. Paddle reports 97.44, 94.67 and 91.18 respectively. Close overall, little download saving at native precision. [LiteRT INT8](https://huggingface.co/litert-community/Xiaomi-OCR-0) is about 1.27 to 1.31 GB and needs a different runtime. |
 | [Hiro-MOSS-OCR](https://huggingface.co/PatSnap/Hiro-MOSS-OCR-0.3B) | 321M, [1.35 GB weights](https://huggingface.co/PatSnap/Hiro-MOSS-OCR-0.3B/tree/main) | May 2026. Cropped text, tables and formulas. English, Japanese and Chinese. Its 94.46 result uses supplied layout labels and cannot be ranked directly against end-to-end results. FP16 weights would take roughly 642 MB before packaging. |
-| [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) | About 31 MB for [detection](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/tree/main) and [recognition](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/main) ONNX weights | Supports 50 languages. Strong first candidate for plain text and bounding boxes. It does not supply table or formula markup. Test Brazilian Portuguese accents and mixed scripts before making it a default. |
+| [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html) | About 31 MB for [detection](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/tree/main) and [recognition](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/main) ONNX weights | Supports 50 languages. Now the default PP-OCRv6 pair in Vision Studio and Documents, with tiny available as a smaller alternative. It does not supply table or formula markup. See the local benchmark below. |
 | [GLM-OCR INT8](https://huggingface.co/brad-agi/glm-ocr-onnx-webgpu) | About 1.22 GB for the basic browser path | The export lists separate prefill and decode graphs for faster cached decoding, increasing the download. The [original model's](https://huggingface.co/zai-org/GLM-OCR) 94.62 score is for OmniDocBench v1.5. |
 | [Typhoon OCR 2](https://huggingface.co/typhoon-ai/typhoon-ocr2-0.8b) | 0.8B | Thai and English page parsing. Its reported 89.37 on OmniDocBench v1.6 trails the current pipeline. |
 
@@ -93,6 +94,36 @@ and [IBM Brazil receipt images](https://github.com/ibmctobr/extract-ocr).
 The fixtures are downloaded on demand and checked against SHA-256 digests.
 Install pdftoppm, prepare the models as above, then set PADDLE_REAL=1
 and ROUNDS=1 before running `bun bench/paddle.mjs fp16 q8`.
+
+### PP-OCRv6 tiny and small
+
+Both pairs ran in WASM on CPU in Edge on the same 22 English and Brazilian
+Portuguese document crops after one warm-up call per model. The set includes
+7 invoice crops and 4 crops from three Brazilian receipts. Small improved
+overall CER from 4.24% to 3.50%, matched more crops exactly, and recovered
+more numeric tokens, at about twice the warm latency.
+
+| Model | Bytes | Load | Exact | Overall CER | Numbers | Warm median |
+|---|---:|---:|---:|---:|---:|---:|
+| PP-OCRv6 tiny | 6,243,229 | 3.43 s | 9/22 | 4.24% | 40/51 | 78 ms |
+| PP-OCRv6 small | 31,039,890 | 3.55 s | 12/22 | 3.50% | 44/51 | 163 ms |
+
+| Crops | n | CER, tiny | CER, small | Numbers, tiny | Numbers, small | Median, tiny | Median, small |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| English | 11 | 4.84% | 4.08% | 22/24 | 24/24 | 79 ms | 185 ms |
+| Brazilian Portuguese | 11 | 3.52% | 2.82% | 18/27 | 20/27 | 69 ms | 155 ms |
+| Invoices | 7 | 1.67% | 0.42% | 22/23 | 23/23 | 79 ms | 176 ms |
+| Receipts | 4 | 4.05% | 7.66% | 5/12 | 6/12 | 62 ms | 148 ms |
+| Receipts and invoices | 11 | 2.43% | 2.71% | 27/35 | 29/35 | 69 ms | 155 ms |
+
+Small is much stronger on invoice fields and on both languages overall. On
+the four noisy Portuguese receipt crops tiny had lower CER, though small
+recovered one more numeric token. Small remains the default for stronger
+overall and invoice accuracy; choose tiny in Documents or Vision Studio for
+the 5x smaller download and faster CPU latency. Load timings include transfer
+and session setup and vary with network and machine. Reproduce with
+`bun bench/ocr-models.mjs` against a running dev server; raw results live in
+`bench/results/pp-ocrv6-models.json`.
 
 ### Delivery
 

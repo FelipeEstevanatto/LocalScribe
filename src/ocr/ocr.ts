@@ -1,6 +1,6 @@
 /**
- * Text recognition (OCR) with PaddleOCR PP-OCRv6 tiny: a 1.8 MB DB text
- * detector and a 4.5 MB CTC recognizer covering 49 languages.
+ * Text recognition (OCR) with PaddleOCR PP-OCRv6: the 6.2 MB tiny pair or the
+ * 31 MB small pair of DB text detector and CTC recognizer models.
  *
  * Pipeline: probability map → connected regions → rotated rectangles
  * (convex hull + minimum-area rectangle, expanded by the DB unclip ratio) →
@@ -10,16 +10,57 @@
 import { getOrt } from '../app/ort-runtime.ts';
 import { fetchWithProgress } from '../app/transfer.ts';
 
-const DET_URL = 'https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx';
-const REC_URL = 'https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/2612ab37152ae0a677521bae4e1e3d4fb4cf7c30/inference.onnx';
-const DET_BYTES = 1_780_590;
-const REC_BYTES = 4_462_639;
-export const OCR_BYTES = DET_BYTES + REC_BYTES;
+export type OcrModelId = 'tiny' | 'small';
+
+interface OcrModelSpec {
+  id: OcrModelId;
+  label: string;
+  detUrl: string;
+  detBytes: number;
+  recUrl: string;
+  recBytes: number;
+  boxThreshold: number;
+  unclipRatio: number;
+  dictionary: () => Promise<{ default: string[] }>;
+}
+
+const TINY_DET_REVISION = '2ba1506c0380b8f0b03dd142459aac66d4421f6c';
+const TINY_REC_REVISION = '2612ab37152ae0a677521bae4e1e3d4fb4cf7c30';
+const SMALL_DET_REVISION = '28fe5895c24fd108c19eb3e8479f4ab385fbfc62';
+const SMALL_REC_REVISION = 'b8f84f0b80c529de40b4fbb3544b84fa7233a513';
+
+export const OCR_MODELS: Record<OcrModelId, OcrModelSpec> = {
+  tiny: {
+    id: 'tiny',
+    label: 'PP-OCRv6 tiny',
+    detUrl: `https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/${TINY_DET_REVISION}/inference.onnx`,
+    detBytes: 1_780_590,
+    recUrl: `https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/${TINY_REC_REVISION}/inference.onnx`,
+    recBytes: 4_462_639,
+    boxThreshold: 0.4,
+    unclipRatio: 1.4,
+    dictionary: () => import('./data/ocr-dict.json'),
+  },
+  small: {
+    id: 'small',
+    label: 'PP-OCRv6 small',
+    detUrl: `https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/${SMALL_DET_REVISION}/inference.onnx`,
+    detBytes: 9_880_512,
+    recUrl: `https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/${SMALL_REC_REVISION}/inference.onnx`,
+    recBytes: 21_159_378,
+    boxThreshold: 0.45,
+    unclipRatio: 1.4,
+    dictionary: () => import('./data/ocr-dict-small.json'),
+  },
+};
+
+export const DEFAULT_OCR_MODEL: OcrModelId = 'small';
+export const OCR_MODEL_IDS: readonly OcrModelId[] = ['tiny', 'small'];
+export const OCR_BYTES = OCR_MODELS[DEFAULT_OCR_MODEL].detBytes + OCR_MODELS[DEFAULT_OCR_MODEL].recBytes;
 export const OCR_CACHE = 'localscribe-ocr-v1';
 
-// DBPostProcess settings from the detector's inference.yml.
+// DBPostProcess settings from the detectors' inference.yml.
 const BIN_THRESHOLD = 0.2;
-const BOX_THRESHOLD = 0.4;
 const UNCLIP_RATIO = 1.4;
 const MAX_CANDIDATES = 3000;
 const REC_HEIGHT = 48;
@@ -122,6 +163,12 @@ export function unclip(rect: RotatedRect, ratio = UNCLIP_RATIO): RotatedRect {
   return { ...rect, width: rect.width + 2 * distance, height: rect.height + 2 * distance };
 }
 
+export interface TextRegionOptions {
+  binThreshold?: number;
+  boxThreshold?: number;
+  unclipRatio?: number;
+}
+
 export function rectCorners(rect: RotatedRect): [Point, Point, Point, Point] {
   const cos = Math.cos(rect.angle);
   const sin = Math.sin(rect.angle);
@@ -132,12 +179,20 @@ export function rectCorners(rect: RotatedRect): [Point, Point, Point, Point] {
 }
 
 /** Text regions of a probability map as rotated rectangles in map pixels. */
-export function findTextRegions(map: Float32Array, width: number, height: number): { rect: RotatedRect; score: number }[] {
+export function findTextRegions(
+  map: Float32Array,
+  width: number,
+  height: number,
+  options: TextRegionOptions = {},
+): { rect: RotatedRect; score: number }[] {
+  const binThreshold = options.binThreshold ?? BIN_THRESHOLD;
+  const boxThreshold = options.boxThreshold ?? 0.4;
+  const unclipRatio = options.unclipRatio ?? UNCLIP_RATIO;
   const seen = new Uint8Array(width * height);
   const regions: { rect: RotatedRect; score: number }[] = [];
   const stack: number[] = [];
   for (let start = 0; start < map.length && regions.length < MAX_CANDIDATES; start += 1) {
-    if (seen[start] || map[start] <= BIN_THRESHOLD) continue;
+    if (seen[start] || map[start] <= binThreshold) continue;
     seen[start] = 1;
     stack.push(start);
     const edge: Point[] = [];
@@ -158,7 +213,7 @@ export function findTextRegions(map: Float32Array, width: number, height: number
           continue;
         }
         const next = ny * width + nx;
-        if (map[next] <= BIN_THRESHOLD) {
+        if (map[next] <= binThreshold) {
           boundary = true;
           continue;
         }
@@ -172,10 +227,10 @@ export function findTextRegions(map: Float32Array, width: number, height: number
     }
     if (count < 6) continue;
     const score = sum / count;
-    if (score < BOX_THRESHOLD) continue;
+    if (score < boxThreshold) continue;
     const rect = minAreaRect(convexHull(edge));
     if (Math.min(rect.width, rect.height) < 3) continue;
-    regions.push({ rect: unclip(rect), score });
+    regions.push({ rect: unclip(rect, unclipRatio), score });
   }
   return regions;
 }
@@ -211,7 +266,14 @@ export function ctcDecode(probs: Float32Array, steps: number, classes: number, d
 
 type Ort = Awaited<ReturnType<typeof getOrt>>;
 type Session = Awaited<ReturnType<Ort['InferenceSession']['create']>>;
-let models: { det: Session; rec: Session; ort: Ort; dictionary: string[] } | null = null;
+interface LoadedOcrModel {
+  spec: OcrModelSpec;
+  det: Session;
+  rec: Session;
+  ort: Ort;
+  dictionary: string[];
+}
+const models = new Map<OcrModelId, LoadedOcrModel>();
 
 async function cachedModel(url: string, expected: number, onBytes: (loaded: number) => void, signal?: AbortSignal): Promise<Uint8Array> {
   const cache = typeof caches === 'undefined' ? null : await caches.open(OCR_CACHE).catch(() => null);
@@ -226,19 +288,29 @@ async function cachedModel(url: string, expected: number, onBytes: (loaded: numb
   return new Uint8Array(bytes);
 }
 
-export function ocrReady(): boolean {
-  return models !== null;
+export function ocrReady(model: OcrModelId = DEFAULT_OCR_MODEL): boolean {
+  return models.has(model);
 }
 
-export async function loadOcr(onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<void> {
-  if (models) return;
+export function loadedOcrModels(): OcrModelId[] {
+  return [...models.keys()];
+}
+
+export async function loadOcr(
+  model: OcrModelId = DEFAULT_OCR_MODEL,
+  onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (models.has(model)) return;
+  const spec = OCR_MODELS[model];
+  const total = spec.detBytes + spec.recBytes;
   let det = 0;
   let rec = 0;
-  const report = () => onProgress?.(det + rec, OCR_BYTES);
+  const report = () => onProgress?.(det + rec, total);
   const [detBytes, recBytes, dictionary] = await Promise.all([
-    cachedModel(DET_URL, DET_BYTES, (bytes) => { det = bytes; report(); }, signal),
-    cachedModel(REC_URL, REC_BYTES, (bytes) => { rec = bytes; report(); }, signal),
-    import('./data/ocr-dict.json').then((module) => module.default as string[]),
+    cachedModel(spec.detUrl, spec.detBytes, (bytes) => { det = bytes; report(); }, signal),
+    cachedModel(spec.recUrl, spec.recBytes, (bytes) => { rec = bytes; report(); }, signal),
+    spec.dictionary().then((module) => module.default as string[]),
   ]);
   const ort = await getOrt('wasm');
   const options = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' } as Parameters<Ort['InferenceSession']['create']>[1];
@@ -246,7 +318,7 @@ export async function loadOcr(onProgress?: (loaded: number, total: number) => vo
     ort.InferenceSession.create(detBytes, options),
     ort.InferenceSession.create(recBytes, options),
   ]);
-  models = { det: detSession, rec: recSession, ort, dictionary };
+  models.set(model, { spec, det: detSession, rec: recSession, ort, dictionary });
 }
 
 /** Sample the source image into a canvas-free BGR CHW tensor. */
@@ -305,9 +377,18 @@ function sampler(image: OcrImage) {
 const DET_MEAN = [0.485, 0.456, 0.406];
 const DET_STD = [0.229, 0.224, 0.225];
 
-export async function runOcr(image: OcrImage, options: { maxSide?: number; signal?: AbortSignal; onProgress?: (fraction: number, text: string) => void } = {}): Promise<OcrLine[]> {
-  if (!models) throw new Error('Load the OCR model first.');
-  const { det, rec, ort, dictionary } = models;
+export interface RunOcrOptions {
+  model?: OcrModelId;
+  maxSide?: number;
+  signal?: AbortSignal;
+  onProgress?: (fraction: number, text: string) => void;
+}
+
+export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Promise<OcrLine[]> {
+  const model = options.model ?? DEFAULT_OCR_MODEL;
+  const loaded = models.get(model);
+  if (!loaded) throw new Error('Load the OCR model first.');
+  const { det, rec, ort, dictionary, spec } = loaded;
   const sample = sampler(image);
 
   // Detection at up to maxSide pixels, both sides multiples of 32.
@@ -327,7 +408,10 @@ export async function runOcr(image: OcrImage, options: { maxSide?: number; signa
   const detOut = await det.run({ x: new ort.Tensor('float32', detInput, [1, 3, detHeight, detWidth]) });
   const mapTensor = Object.values(detOut)[0];
   const map = mapTensor.data as Float32Array;
-  const regions = findTextRegions(map, detWidth, detHeight);
+  const regions = findTextRegions(map, detWidth, detHeight, {
+    boxThreshold: spec.boxThreshold,
+    unclipRatio: spec.unclipRatio,
+  });
   for (const tensor of Object.values(detOut)) tensor.dispose?.();
 
   // Back to source pixels, reading order: top to bottom, then left to right.
