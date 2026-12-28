@@ -7,7 +7,8 @@
  *   bun bench/stt-suite.mjs run
  *   bun bench/stt-suite.mjs report
  *
- * Optional run targets: peel-listen-1#71mb, whisper-tiny-timestamped#fp32.
+ * Optional run targets: peel-listen-1#71mb, whisper-tiny-timestamped#fp32,
+ * or `all` for every supported model's default variant.
  * Prepared audio and raw results stay in temp/stt-suite/ (ignored by git).
  * The compact summary is written to bench/results/stt-extended.json.
  */
@@ -17,7 +18,7 @@ import { readFloatWav, writeFloatWav } from '../src/audio/pcm-audio.ts';
 import {
   characterErrorDetails, numericRecall, punctuationOverlap, SAMPLE_TRANSCRIPT, wordErrorDetails,
 } from '../src/app/benchmark.ts';
-import { getModel, WASM_ONLY_PIPELINES } from '../src/asr/catalog.ts';
+import { getModel, SUPPORTED_MODELS, WASM_ONLY_PIPELINES } from '../src/asr/catalog.ts';
 
 const ROOT = resolve('temp/stt-suite');
 const FILES = join(ROOT, 'files');
@@ -328,7 +329,11 @@ async function run() {
   if (!existsSync(CORPUS)) await prepare();
   mkdirSync(RESULTS, { recursive: true });
   const { runs, targets: requested } = parseRunArgs(process.argv.slice(3));
-  const targets = requested.length ? requested : DEFAULT_TARGETS;
+  const all = requested.includes('all');
+  const explicit = requested.filter((value) => value !== 'all');
+  const targets = all
+    ? SUPPORTED_MODELS.map((model) => `${model.id}#${model.defaultVariant}`)
+    : explicit.length ? explicit : DEFAULT_TARGETS;
   for (const value of targets) {
     const { model, variant } = parseTarget(value);
     const device = model.preferCpu || WASM_ONLY_PIPELINES.has(model.pipeline) ? 'cpu' : 'webgpu';
@@ -403,23 +408,25 @@ function bootstrapCi(rows, iterations = 500) {
 }
 
 function clipOutcome(clip, result) {
-  if (result.error) throw new Error(`Failed clip ${clip.id}: ${result.error}`);
-  if (typeof result.text !== 'string') throw new Error(`Result for ${clip.id} has no transcript text.`);
+  // A model error on one clip is scored as an empty hypothesis so one failed
+  // clip does not hide the rest of the suite. The group summary reports how
+  // many clips failed separately.
+  const text = typeof result.text === 'string' ? result.text : '';
   let details;
   if (clip.metric === 'false_trigger') {
-    const flagged = result.text.trim() ? 1 : 0;
+    const flagged = text.trim() ? 1 : 0;
     details = { substitutions: 0, deletions: 0, insertions: 0, errors: flagged, referenceLength: 1, hypothesisLength: flagged };
   } else if (clip.metric === 'cer') {
-    details = characterErrorDetails(clip.reference, result.text);
+    details = characterErrorDetails(clip.reference, text);
   } else {
-    details = wordErrorDetails(clip.reference, result.text);
+    details = wordErrorDetails(clip.reference, text);
   }
   const numeric = clip.metric === 'false_trigger'
     ? { matched: 0, total: 0 }
-    : numericRecall(clip.reference, result.text);
+    : numericRecall(clip.reference, text);
   const punctuation = clip.metric === 'false_trigger'
     ? { matched: 0, reference: 0, hypothesis: 0, f1: 1 }
-    : punctuationOverlap(clip.reference, result.text);
+    : punctuationOverlap(clip.reference, text);
   return {
     errors: details.errors,
     units: details.referenceLength,
@@ -446,17 +453,21 @@ function summarize(entries) {
   let punctuationReference = 0;
   let punctuationHypothesis = 0;
   let macroSum = 0;
+  let failed = 0;
   const metrics = new Set();
   const times = [];
   const rows = [];
   for (const { clip, cases } of entries) {
     if (cases.length !== repeats) throw new Error(`Inconsistent repeat count for ${clip.id}.`);
     const first = cases[0];
-    if (first.error) throw new Error(`Failed clip ${clip.id}: ${first.error}`);
+    const clipFailed = cases.some((result) => Boolean(result.error));
+    if (clipFailed) failed += 1;
     const outcome = clipOutcome(clip, first);
     const metric = clip.metric ?? 'wer';
     metrics.add(metric);
-    seconds += first.audioSeconds;
+    if (Number.isFinite(first.audioSeconds) && first.audioSeconds > 0) {
+      seconds += first.audioSeconds;
+    }
     units += outcome.units;
     errors += outcome.errors;
     substitutions += outcome.details.substitutions;
@@ -470,12 +481,13 @@ function summarize(entries) {
     macroSum += outcome.errorRate;
     rows.push({ errors: outcome.errors, units: outcome.units });
     for (const result of cases) {
-      if (result.error) throw new Error(`Failed clip ${clip.id}: ${result.error}`);
-      times.push(result.decodeMs);
+      if (Number.isFinite(result.decodeMs) && result.decodeMs > 0) {
+        times.push(result.decodeMs);
+      }
     }
   }
   const timings = timingStats(times);
-  const decodeSeconds = times.reduce((sum, value) => sum + value, 0) / 1000 / repeats;
+  const decodeSeconds = times.length ? times.reduce((sum, value) => sum + value, 0) / 1000 / repeats : 0;
   const precision = punctuationHypothesis ? punctuationMatched / punctuationHypothesis : 1;
   const recall = punctuationReference ? punctuationMatched / punctuationReference : 1;
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
@@ -483,6 +495,7 @@ function summarize(entries) {
   return {
     clips: entries.length,
     repeats,
+    failed,
     seconds: round(seconds, 2),
     metric,
     units,

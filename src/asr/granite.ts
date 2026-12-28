@@ -7,6 +7,7 @@
  */
 
 import { alignGraniteAudio } from './granite-audio.ts';
+import type { ProfileRecorder } from './profile.ts';
 
 // Transformers.js pins its own onnxruntime-web build. Import that exact
 // runtime's WASM assets so the model executes with a matching ABI and no CDN.
@@ -164,7 +165,7 @@ export class GraniteEngine {
     this.model = model;
   }
 
-  async transcribe(samples: Float32Array): Promise<GraniteResult> {
+  async transcribe(samples: Float32Array, profiler?: ProfileRecorder): Promise<GraniteResult> {
     const processor = this.processor;
     const model = this.model;
 
@@ -172,29 +173,37 @@ export class GraniteEngine {
       throw new Error('Granite Speech is not loaded yet.');
     }
 
+    const preprocessStart = profiler ? performance.now() : 0;
     const text = processor.tokenizer.apply_chat_template(
       [{ role: 'user', content: PROMPT }],
       { add_generation_prompt: true, tokenize: false },
     );
     const inputs = await processor(text, alignGraniteAudio(samples));
+    profiler?.add('preprocess', performance.now() - preprocessStart);
     const inputIds = inputs.input_ids as { dims?: number[] } | undefined;
     const promptLength = Number(inputIds?.dims?.at(-1) ?? 0);
+    profiler?.set('promptLength', promptLength);
 
+    const generateStart = profiler ? performance.now() : 0;
     const ids = await model.generate({
       ...inputs,
       max_new_tokens: 256,
     });
+    profiler?.add('generate', performance.now() - generateStart);
 
     const output =
       promptLength > 0
         ? ids.slice(null, [promptLength, null])
         : ids;
 
+    const postStart = profiler ? performance.now() : 0;
     const decoded = processor.batch_decode(output, {
       skip_special_tokens: true,
     });
     const transcript = Array.isArray(decoded) ? decoded[0] ?? '' : decoded;
     const tokenCount = Math.max(0, Number(ids.dims?.[1] ?? promptLength) - promptLength);
+    profiler?.add('postprocess', performance.now() - postStart);
+    profiler?.count('generatedTokens', tokenCount);
 
     return {
       text: String(transcript).trim(),

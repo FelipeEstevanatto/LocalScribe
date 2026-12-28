@@ -47,17 +47,29 @@ This is the English suite used by the in-app Model map: 12 clean English FLEURS 
 
 | Model | Variant | Backend | Download | WER | Errors | Real-time speed |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| Cohere Transcribe 2.0 Nano | q4 | WebGPU | 546 MB | 2.96% | 6/203 | 3.9x |
-| Fluid Speech Mini | default | CPU/WASM | 300 MB | 2.96% | 6/203 | 6.7x |
-| Parakeet Ultra | w4a8 | WebGPU | 402 MB | 3.45% | 7/203 | 45.7x |
-| **Peel Listen 1** | **71mb** | **CPU/WASM** | **71 MB** | **4.93%** | **10/203** | **37.2x** |
-| Rumble-2-Flash | int8 | WebGPU | 656 MB | 4.93% | 10/203 | 4.6x |
-| Qwen3-ASR 0.6B | int8 | WebGPU | 987 MB | 4.93% | 10/203 | 3.1x |
-| Moonshine Tiny | fp32 | CPU/WASM | 32 MB | 6.90% | 14/203 | 40.7x |
-| Whistle | cq4 | CPU/WASM | 18 MB | 6.90% | 14/203 | 8.5x |
-| Whisper Tiny English | fp32 | CPU/WASM | 120 MB | 11.82% | 24/203 | 11.1x |
+| Cohere Transcribe 2.0 | q4f16 | WebGPU | 1619 MB | 1.97% | 4/203 | 8.7x |
+| Parakeet Redux | fp32-decoder | WebGPU | 263 MB | 2.96% | 6/203 | 41.5x |
+| Fluid Speech Pro | compact | WebGPU | 801 MB | 2.96% | 6/203 | 18.1x |
+| Phonon-2.5 | exact2x2 | WebGPU | 380 MB | 2.96% | 6/203 | 12.1x |
+| Cohere Transcribe 2.0 Nano | q4 | WebGPU | 546 MB | 2.96% | 6/203 | 11.6x |
+| Granite Speech 5.0 2B | q4f16 | WebGPU | 1730 MB | 2.96% | 6/203 | 10.0x |
+| Fluid Speech Mini | default | CPU/WASM | 300 MB | 2.96% | 6/203 | 7.0x |
+| Parakeet Ultra | w4a8 | WebGPU | 402 MB | 3.45% | 7/203 | 51.1x |
+| Qwen3-ASR 1.7B Preview | q4 | WebGPU | 1918 MB | 3.45% | 7/203 | 11.1x |
+| **Peel Listen 1** | **71mb** | **CPU/WASM** | **71 MB** | **4.93%** | **10/203** | **42.8x** |
+| Rumble-2-Flash | int8 | WebGPU | 656 MB | 4.93% | 10/203 | 4.8x |
+| Qwen3-ASR 0.6B | int8 | WebGPU | 987 MB | 4.93% | 10/203 | 3.0x |
+| Whisper Small timestamped | fp32 | CPU/WASM | 971 MB | 5.42% | 11/203 | 1.9x |
+| Moonshine Base | fp32 | CPU/WASM | 251 MB | 6.40% | 13/203 | 22.1x |
+| Moonshine Tiny | fp32 | CPU/WASM | 113 MB | 6.90% | 14/203 | 43.4x |
+| Whistle | cq4 | CPU/WASM | 18 MB | 6.90% | 14/203 | 8.8x |
+| Whisper Base timestamped | fp32 | CPU/WASM | 294 MB | 7.39% | 15/203 | 5.9x |
+| Nemotron 3.5 ASR Streaming | int4 | CPU/WASM | 790 MB | 8.87% | 18/203 | 0.9x |
+| Omnilingual ASR 300M | fp32 | CPU/WASM | 1305 MB | 9.36% | 19/203 | 3.8x |
+| Whisper Tiny timestamped | fp32 | CPU/WASM | 154 MB | 11.33% | 23/203 | 10.4x |
+| Whisper Tiny English | fp32 | CPU/WASM | 154 MB | 11.82% | 24/203 | 11.3x |
 
-Peel Listen 1 lands between the larger multilingual models and the compact English-only models on accuracy, while running at roughly 37 times real time on CPU. Its 2.31 seconds of total decode time for 86 seconds of audio is close to Parakeet Ultra's 1.88 seconds on WebGPU.
+Peel Listen 1 sits with the compact models on accuracy and near the top on CPU speed: 4.93% WER at 42.8 times real time with a 71 MB download. Its 2.02 seconds of total decode time for 86 seconds of audio is close to Parakeet Ultra's 1.69 seconds on WebGPU and far ahead of the larger Whisper and Omni models. Cohere Transcribe 2.0 remains the accuracy leader on this tiny English set at 1.97% WER, but it needs a 1.6 GB download and a WebGPU-capable machine.
 
 ## Benchmark: extended 112-clip suite
 
@@ -77,17 +89,17 @@ The report now records micro and macro error rates, a bootstrap 95% confidence i
 
 | Model | Clean English | White +10 dB | White 0 dB | Pink +10 dB | Echo | Long form | Commands | Silence false triggers | English overall | Clean speed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Peel Listen 1 71 MB | 4.02% (19/473) | 6.30% (8/127) | 21.91% (39/178) | 2.36% (3/127) | 8.07% (13/161) | 7.90% (65/823) | 0% (0/40) | 0/2 | 7.62% (147/1929) | 42.35x |
-| Peel Listen 1 46 MB | 4.23% (20/473) | 5.51% (7/127) | 23.60% (42/178) | 2.36% (3/127) | 12.42% (20/161) | 8.51% (70/823) | 0% (0/40) | 0/2 | 8.40% (162/1929) | 29.11x |
+| Peel Listen 1 71 MB | 4.02% (19/473) | 6.30% (8/127) | 21.91% (39/178) | 2.36% (3/127) | 8.07% (13/161) | 7.90% (65/823) | 0% (0/40) | 0/2 | 7.62% (147/1929) | 40.56x |
+| Peel Listen 1 46 MB | 4.23% (20/473) | 5.51% (7/127) | 23.60% (42/178) | 2.36% (3/127) | 12.42% (20/161) | 8.51% (70/823) | 0% (0/40) | 0/2 | 8.40% (162/1929) | 28.01x |
 
 Clean English detail, showing the new metrics from the report:
 
 | Model | Micro error | Macro error | 95% CI | Sub / Del / Ins | Numeric recall | Punctuation F1 | Median | p90 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Peel Listen 1 71 MB | 4.02% | 4.41% | 1.69% to 7.21% | 17 / 2 / 0 | 2/2 | 0.828 | 176 ms | 293 ms |
-| Peel Listen 1 46 MB | 4.23% | 4.29% | 1.73% to 7.32% | 18 / 1 / 1 | 2/2 | 0.832 | 265 ms | 416 ms |
+| Peel Listen 1 71 MB | 4.02% | 4.41% | 1.69% to 7.21% | 17 / 2 / 0 | 2/2 | 0.828 | 188 ms | 298 ms |
+| Peel Listen 1 46 MB | 4.23% | 4.29% | 1.73% to 7.32% | 18 / 1 / 1 | 2/2 | 0.832 | 280 ms | 419 ms |
 
-The 8-bit build is the better default: it has fewer clean errors, fewer 0 dB noise errors, fewer echo errors, and about 45% higher throughput than the 4-bit build. Pink noise at +10 dB SNR was less damaging than white noise at the same level on this set (2.36% versus 6.30%). Both builds returned empty text on the two digital silence clips (0/2 false triggers); that check exercises the engine's digital-silence short-circuit, not raw model hallucination on low-level noise. The long-form group totals 65 mistakes in 823 words for the 8-bit build across its three clips. Long-form speed stayed high: Peel 71 MB ran at 43.8x real time, Peel 46 MB at 26.8x, Whisper Tiny English at 26.4x, and Whisper Tiny timestamped at 20.9x. Fresh-profile load including transfer was 14.0 seconds for 71 MB and 16.1 seconds for 46 MB in these runs; local route-backed reload of the 71 MB build took 0.59 seconds after the first session.
+The 8-bit build is the better default: it has fewer clean errors, fewer 0 dB noise errors, fewer echo errors, and about 45% higher throughput than the 4-bit build. Pink noise at +10 dB SNR was less damaging than white noise at the same level on this set (2.36% versus 6.30%). Both builds returned empty text on the two digital silence clips (0/2 false triggers); that check exercises the engine's digital-silence short-circuit, not raw model hallucination on low-level noise. The long-form group totals 65 mistakes in 823 words for the 8-bit build across its three clips. Long-form speed stayed high: Peel 71 MB ran at 41.0x real time, Peel 46 MB at 29.1x, Whisper Tiny English at 27.7x, and Whisper Tiny timestamped at 21.4x. Fresh-profile load including transfer was 13.0 seconds for 71 MB and 10.9 seconds for 46 MB in these runs; local route-backed reload of the 71 MB build took 0.59 seconds after the first session.
 
 ### Language check
 
@@ -110,9 +122,9 @@ The same runner also measured two existing Whisper Tiny builds on CPU/WASM. Whis
 
 | Model | Clean English | White +10 dB | White 0 dB | Pink +10 dB | Echo | Long form | Commands | Silence | English overall | Clean speed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Peel Listen 1 71 MB | 4.02% | 6.30% | 21.91% | 2.36% | 8.07% | 7.90% | 0.00% | 0/2 | 7.62% | 42.35x |
-| Whisper Tiny timestamped | 12.68% | 31.50% | 310.67% | 22.05% | 78.88% | 42.77% | 45.00% | 0/2 | 61.07% | 10.16x |
-| Whisper Tiny English | 9.09% | 34.65% | 90.45% | 11.81% | 81.37% | 47.87% | 32.50% | 0/2 | 41.52% | 12.29x |
+| Peel Listen 1 71 MB | 4.02% | 6.30% | 21.91% | 2.36% | 8.07% | 7.90% | 0.00% | 0/2 | 7.62% | 40.56x |
+| Whisper Tiny timestamped | 12.68% | 31.50% | 310.67% | 22.05% | 78.88% | 42.77% | 45.00% | 0/2 | 61.07% | 10.73x |
+| Whisper Tiny English | 9.09% | 34.65% | 90.45% | 11.81% | 81.37% | 47.87% | 32.50% | 0/2 | 41.52% | 12.77x |
 
 Entries above 100% come from insertions. Whisper Tiny remains the better multilingual choice in the language table, but on this suite both Whisper builds trail Peel Listen 1 substantially on clean, noisy, echo, long-form, and command English. Treat these as directional numbers from one desktop machine; all raw edit counts, confidence intervals, per-language rows, and timings are in [`bench/results/stt-extended.json`](../bench/results/stt-extended.json).
 
@@ -144,6 +156,7 @@ Run the extended suite:
 ```sh
 bun bench/stt-suite.mjs prepare
 bun bench/stt-suite.mjs run peel-listen-1#71mb peel-listen-1#46mb
+bun bench/stt-suite.mjs run all
 bun bench/stt-suite.mjs report
 ```
 

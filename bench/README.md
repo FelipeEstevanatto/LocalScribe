@@ -216,7 +216,10 @@ clips, white and pink noise, light room echo, digital silence, three long-form
 concatenations, three command samples, and six clips each in eight other
 languages. It runs selected models through the same Transcribe view and writes
 the compact summary to `bench/results/stt-extended.json`. Add `--runs N` to
-`run` for repeated-run medians and tails. See [Peel Listen 1](../docs/peel-listen-1.md)
+`run` for repeated-run medians and tails, or pass `all` to run every supported
+model with its default variant (with WebGPU available, set
+`$env:BENCH_CHANNEL = "msedge"` on Windows so Playwright uses Edge). See
+[Peel Listen 1](../docs/peel-listen-1.md)
 and [STT benchmark and profiling](../docs/stt-profiling.md) for results and
 interpretation.
 

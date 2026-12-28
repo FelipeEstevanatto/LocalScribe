@@ -65,24 +65,35 @@ export class CohereAsr {
   async transcribe(samples: Float32Array, options: TranscribeOptions): Promise<TranscriptionResult> {
     options.signal?.throwIfAborted();
     if (!samples.some(value => Math.abs(value) > 1e-6)) return { text: '', tokenCount: 0, frames: 0 };
+    const profiler = options.profiler;
+    const splitStart = profiler ? performance.now() : 0;
+    const pieces = this.processor.split_audio(samples);
+    profiler?.add('splitAudio', performance.now() - splitStart);
+    profiler?.count('segments', pieces.length);
     const parts: string[] = [];
     let tokenCount = 0;
     let frames = 0;
-    for (const audio of this.processor.split_audio(samples)) {
+    for (const audio of pieces) {
       const result = await this.decode(audio, options);
       parts.push(result.text);
       tokenCount += result.tokenCount;
       frames += result.frames;
     }
+    const postStart = profiler ? performance.now() : 0;
     const text = parts.join(' ').trim();
+    profiler?.add('postprocess', performance.now() - postStart);
     options.onProgress?.({ framesDone: frames, framesTotal: frames });
     options.onPartial?.(text);
     return { text, tokenCount, frames };
   }
 
   private async decode(audio: Float32Array | Float64Array, options: TranscribeOptions) {
+    const profiler = options.profiler;
+    const featureStart = profiler ? performance.now() : 0;
     const { input_features, attention_mask } = await this.processor(audio);
+    profiler?.add('featureExtraction', performance.now() - featureStart);
     const frames = Number(attention_mask.sum().item());
+    profiler?.count('audioFrames', frames);
     const Tensor = this.ort.Tensor;
     const features = new Tensor('float32', (input_features.data as Float32Array).subarray(0, frames * 128), [1, frames, 128]);
     options.signal?.throwIfAborted();
@@ -92,11 +103,24 @@ export class CohereAsr {
     let promptIds: Tensor | undefined;
     let tokenTensor: Tensor | undefined;
     try {
+      const encoderStart = profiler ? performance.now() : 0;
       const encoderResult = await this.encoder.run({ input_features: features }, ['last_hidden_state'])
         .finally(() => features.dispose());
+      profiler?.add('encoder', performance.now() - encoderStart);
+      profiler?.count('encoderRuns');
       hidden = encoderResult.last_hidden_state;
       feeds.encoder_hidden_states = hidden;
       const caches = this.decoder.inputMetadata.filter(input => input.name.startsWith('past_key_values.'));
+      // Cross-attention caches are produced once by the prompt pass and stay
+      // constant for every generated token. Requesting their present outputs
+      // on later steps would reallocate and copy the full encoder cache for
+      // each token, so only fetch the self-attention cache updates after the
+      // prompt pass.
+      const stepCaches = caches.filter(cache => cache.name.includes('.decoder.'));
+      const stepFetches = [
+        'logits',
+        ...stepCaches.map(cache => cache.name.replace('past_key_values', 'present')),
+      ];
       for (const cache of caches) {
         if (!cache.isTensor) throw new Error('Invalid Cohere cache metadata.');
         const shape = cache.shape.map(n => typeof n === 'number' ? n : 0);
@@ -113,12 +137,18 @@ export class CohereAsr {
       const text = () => this.tokenizer.decode(out, { skip_special_tokens: true }).trim();
       const limit = Math.min(512 - this.prompt.length, Math.ceil(frames / 5) + 24);
       let lastPartialTime = 0;
+      const loopStart = profiler ? performance.now() : 0;
       while (out.length < limit) {
         options.signal?.throwIfAborted();
-        feeds.input_ids = out.length === 0 ? promptIds : tokenTensor;
-        const result = await this.decoder.run(feeds);
-        // Cross-attention outputs can be empty after the first step. Retain their previous values.
-        for (const cache of caches) {
+        const prefill = out.length === 0;
+        feeds.input_ids = prefill ? promptIds : tokenTensor;
+        const decoderStart = profiler ? performance.now() : 0;
+        const result = prefill
+          ? await this.decoder.run(feeds)
+          : await this.decoder.run(feeds, stepFetches);
+        profiler?.add('decoder', performance.now() - decoderStart);
+        profiler?.count('decoderRuns');
+        for (const cache of prefill ? caches : stepCaches) {
           const next = result[cache.name.replace('past_key_values', 'present')];
           if (!next) continue;
           if (!next.size) {
@@ -154,6 +184,7 @@ export class CohereAsr {
         }
         if (token === 3) break;
         out.push(token);
+        profiler?.count('generatedTokens');
         if (out.length % 5 === 0) {
           options.onProgress?.({ framesDone: out.length, framesTotal: limit });
           const now = performance.now();
@@ -164,8 +195,12 @@ export class CohereAsr {
         }
         tokenId[0] = BigInt(token);
       }
+      profiler?.add('decodeLoop', performance.now() - loopStart);
       options.signal?.throwIfAborted();
-      return { text: text(), tokenCount: out.length, frames };
+      const postStart = profiler ? performance.now() : 0;
+      const transcript = text();
+      profiler?.add('tokenDecode', performance.now() - postStart);
+      return { text: transcript, tokenCount: out.length, frames };
     } finally {
       promptIds?.dispose();
       tokenTensor?.dispose();

@@ -2268,6 +2268,17 @@ export class AsrEngine {
   private names: TensorNames | null = null;
   private miniNames: MiniNames | null = null;
   private qwenNames: QwenNames | null = null;
+  private qwenKvCache: {
+    kvType: 'float32' | 'float16';
+    layers: number;
+    kvHeads: number;
+    headDim: number;
+    perPosition: number;
+    backingCapacity: number;
+    dirty: number;
+    arrays: Array<{ key: Float32Array | Uint16Array; value: Float32Array | Uint16Array }>;
+  } | null = null;
+  private qwenPrompt: { before: number[]; after: number[] } | null = null;
   private featuresFirst = true;
   private frontendTimeFirst = true;
   private encoderTimeFirst = true;
@@ -2930,7 +2941,7 @@ export class AsrEngine {
     await yieldToUi();
 
     options.onProgress?.({ framesDone: 1, framesTotal: 10 });
-    const result = await engine.transcribe(samples);
+    const result = await engine.transcribe(samples, options.profiler);
 
     if (options.signal?.aborted) throw abortError();
     options.onProgress?.({ framesDone: 10, framesTotal: 10 });
@@ -3060,7 +3071,8 @@ export class AsrEngine {
       audioTokens * audioHidden,
     );
 
-    const { before, after } = qwenPrompt(tokenizer, this.language);
+    this.qwenPrompt ??= qwenPrompt(tokenizer, this.language);
+    const { before, after } = this.qwenPrompt;
     const source = [
       ...before,
       ...new Array<number>(audioTokens).fill(tokenizer.audioPadId),
@@ -3112,20 +3124,72 @@ export class AsrEngine {
     }
 
     const kvType = keyMetadata?.type === 'float16' ? 'float16' : 'float32';
-    const CacheArray = kvType === 'float16' ? Uint16Array : Float32Array;
-    const cacheElements = maxTotalLen * kvHeads * headDim;
-    const caches = names.cacheKeyInputs.map(() => ({
-      key: new CacheArray(cacheElements),
-      value: new CacheArray(cacheElements),
-    }));
-    const keyTensors = caches.map(
-      (entry) =>
-        new ort.Tensor(kvType, entry.key, [1, maxTotalLen, kvHeads, headDim]),
-    );
-    const valueTensors = caches.map(
-      (entry) =>
-        new ort.Tensor(kvType, entry.value, [1, maxTotalLen, kvHeads, headDim]),
-    );
+    const layers = names.cacheKeyInputs.length;
+    const perPosition = kvHeads * headDim;
+    const initialReserve = Math.max(1, Math.min(maxNewTokens + 4, 32));
+    let cacheCapacity = Math.min(maxTotalLen, contextLength + initialReserve);
+    let cache = this.qwenKvCache;
+    const compatible = cache
+      && cache.kvType === kvType
+      && cache.layers === layers
+      && cache.kvHeads === kvHeads
+      && cache.headDim === headDim;
+    if (!compatible) {
+      cache = null;
+      this.qwenKvCache = null;
+    }
+    if (cache && cache.backingCapacity >= maxTotalLen) {
+      if (cache.dirty > 0) {
+        const clear = Math.min(cache.dirty, cache.backingCapacity) * perPosition;
+        for (const entry of cache.arrays) {
+          entry.key.fill(0, 0, clear);
+          entry.value.fill(0, 0, clear);
+        }
+      }
+      cache.dirty = 0;
+    } else {
+      const makeArray = (): Float32Array | Uint16Array =>
+        kvType === 'float16'
+          ? new Uint16Array(maxTotalLen * perPosition)
+          : new Float32Array(maxTotalLen * perPosition);
+      cache = {
+        kvType,
+        layers,
+        kvHeads,
+        headDim,
+        perPosition,
+        backingCapacity: maxTotalLen,
+        dirty: 0,
+        arrays: Array.from({ length: layers }, () => ({
+          key: makeArray(),
+          value: makeArray(),
+        })),
+      };
+      this.qwenKvCache = cache;
+    }
+    const activeCache = cache as NonNullable<typeof cache>;
+    const caches = activeCache.arrays;
+    const cacheViews = (capacity: number) => ({
+      keys: caches.map(
+        (entry) =>
+          new ort.Tensor(kvType, entry.key.subarray(0, capacity * perPosition), [
+            1,
+            capacity,
+            kvHeads,
+            headDim,
+          ]),
+      ),
+      values: caches.map(
+        (entry) =>
+          new ort.Tensor(kvType, entry.value.subarray(0, capacity * perPosition), [
+            1,
+            capacity,
+            kvHeads,
+            headDim,
+          ]),
+      ),
+    });
+    let { keys: keyTensors, values: valueTensors } = cacheViews(cacheCapacity);
 
     const sourceIds = new BigInt64Array(contextLength);
     for (let index = 0; index < contextLength; index += 1) {
@@ -3168,8 +3232,6 @@ export class AsrEngine {
       position: number,
       length: number,
     ): void => {
-      const perPosition = kvHeads * headDim;
-
       for (let layer = 0; layer < caches.length; layer += 1) {
         const key = outputs[names.keyDeltas[layer]];
         const value = outputs[names.valueDeltas[layer]];
@@ -3195,6 +3257,7 @@ export class AsrEngine {
         disposeTensor(key);
         disposeTensor(value);
       }
+      activeCache.dirty = Math.max(activeCache.dirty, position + length);
     };
 
     const generated: number[] = [];
@@ -3264,6 +3327,19 @@ export class AsrEngine {
 
         if (currentLength >= maxTotalLen || generated.length >= maxNewTokens) {
           break;
+        }
+
+        if (cacheCapacity <= currentLength) {
+          const margin = cacheCapacity - contextLength;
+          const nextMargin = Math.min(
+            maxNewTokens + 4,
+            Math.max(margin + 1, margin * 2),
+          );
+          cacheCapacity = Math.min(
+            maxTotalLen,
+            Math.max(contextLength + Math.max(1, nextMargin), currentLength + 1),
+          );
+          ({ keys: keyTensors, values: valueTensors } = cacheViews(cacheCapacity));
         }
 
         stepIds[0] = BigInt(nextToken);
@@ -4820,6 +4896,8 @@ export class AsrEngine {
     this.tokenizer = null;
     this.qwenTokenizer = null;
     this.qwenNames = null;
+    this.qwenKvCache = null;
+    this.qwenPrompt = null;
     this.names = null;
     this.miniNames = null;
     this.backend = null;
