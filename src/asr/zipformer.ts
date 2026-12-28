@@ -155,6 +155,9 @@ export class ZipformerEngine {
     if (!pieces.length) return { text: '', tokenCount: 0, frames: 0 };
     const beamSize = Math.max(1, Math.round(engineOptions.beamSize ?? DEFAULT_BEAM));
     const digits = engineOptions.digits ?? true;
+    const profiler = options.profiler;
+    profiler?.set('beamSize', beamSize);
+    profiler?.set('pieces', pieces.length);
 
     const texts: string[] = [];
     let tokenCount = 0;
@@ -172,8 +175,10 @@ export class ZipformerEngine {
           : undefined,
       });
       if (result.tokens.length) {
+        const postStart = profiler ? performance.now() : 0;
         const words = result.tokens.map((id) => this.tokens[id] ?? '');
         texts.push(peelTranscript(words, digits));
+        profiler?.add('postprocess', performance.now() - postStart);
       }
       tokenCount += result.tokens.length;
       frames += result.frames;
@@ -189,7 +194,10 @@ export class ZipformerEngine {
     beamSize: number,
     options: TranscribeOptions,
   ): Promise<PieceResult> {
+    const profiler = options.profiler;
+    const featureStart = profiler ? performance.now() : 0;
     const features = computeKaldiFbank(samples);
+    profiler?.add('featureExtraction', performance.now() - featureStart);
     if (features.frames <= 0) return { tokens: [], frames: 0 };
 
     const x = new this.ort.Tensor('float32', features.data, [1, features.frames, 80]);
@@ -199,10 +207,12 @@ export class ZipformerEngine {
     let encodedFrames = 0;
     let encodedData: Float32Array;
     try {
+      const encoderStart = profiler ? performance.now() : 0;
       const outputs = await this.encoder.run({
         [this.encoderFeatures]: x,
         [this.encoderLength]: xLens,
       });
+      profiler?.add('encoder', performance.now() - encoderStart);
       encoderOut = outputs[this.encoderOut];
       encoderLens = outputs[this.encoderOutLength];
       if (!encoderOut || !(encoderOut.data instanceof Float32Array)) {
@@ -222,6 +232,8 @@ export class ZipformerEngine {
     }
 
     const hidden = Number(encoderOut.dims[2]);
+    profiler?.set('encodedFrames', encodedFrames);
+    profiler?.set('vocabSize', this.vocabularySize);
     const settings = options.signal;
     const decoderCache = new Map<string, Float32Array>();
     const maxActive = beamSize;
@@ -253,7 +265,11 @@ export class ZipformerEngine {
           }
         }
 
+        profiler?.count('beamFrames');
+        profiler?.count('beamPaths', hypotheses.length);
         if (missing.length) {
+          profiler?.count('decoderRuns');
+          profiler?.count('decoderContexts', missing.length);
           const values = new BigInt64Array(missing.length * CONTEXT_SIZE);
           missing.forEach((item, index) => {
             values[index * CONTEXT_SIZE] = BigInt(item.context[0]);
@@ -262,7 +278,9 @@ export class ZipformerEngine {
           });
           const input = new this.ort.Tensor('int64', values, [missing.length, CONTEXT_SIZE]);
           try {
+            const decoderStart = profiler ? performance.now() : 0;
             const outputs = await this.decoder.run({ [this.decoderInput]: input });
+            profiler?.add('decoder', performance.now() - decoderStart);
             const output = outputs[this.decoderOut];
             if (!output || !(output.data instanceof Float32Array)) {
               throw new Error('Peel Listen decoder did not return float32 features.');
@@ -290,10 +308,13 @@ export class ZipformerEngine {
         const decoderTensor = new this.ort.Tensor('float32', decoderBatch.subarray(0, active * hidden), [active, hidden]);
         let logits: Tensor | undefined;
         try {
+          profiler?.count('joinerRuns');
+          const joinerStart = profiler ? performance.now() : 0;
           const outputs = await this.joiner.run({
             [this.joinerEncoder]: encoderTensor,
             [this.joinerDecoder]: decoderTensor,
           });
+          profiler?.add('joiner', performance.now() - joinerStart);
           logits = outputs[this.joinerOut];
           if (!logits || !(logits.data instanceof Float32Array)) {
             throw new Error('Peel Listen joiner did not return float32 logits.');
@@ -366,6 +387,7 @@ export class ZipformerEngine {
     }
 
     const best = this.best(hypotheses);
+    profiler?.set('decoderCacheSize', decoderCache.size);
     return { tokens: best.ids.slice(CONTEXT_SIZE), frames: encodedFrames };
   }
 

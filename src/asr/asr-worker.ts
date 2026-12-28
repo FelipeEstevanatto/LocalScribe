@@ -35,6 +35,7 @@ async function transcribe(
     if (!engine) throw new Error('Load a speech model before transcribing.');
     const result = await engine.transcribe(request.samples, {
       signal: controller.signal,
+      profile: request.profile === true,
       onProgress: (progress) => post({ type: 'transcribeProgress', id: request.id, progress }),
       onPartial: (text) => post({ type: 'partial', id: request.id, text }),
     });

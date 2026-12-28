@@ -32,6 +32,7 @@ import { getOrt, type OrtModule } from '../app/ort-runtime.ts';
 import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from '../ocr/paddleocr-vl-storage.ts';
 import type { QwenWebGpu } from './qwen-webgpu.ts';
 import { ZipformerEngine } from './zipformer.ts';
+import { ProfileRecorder, type TranscribeProfile } from './profile.ts';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -138,6 +139,12 @@ export interface TranscribeOptions {
   onProgress?: (progress: TranscribeProgress) => void;
   /** Partial text for the current segment, updated while decoding. */
   onPartial?: (text: string) => void;
+  /** Return per-stage timing and model counters in TranscriptionResult.profile. */
+  profile?: boolean;
+  /** Internal collector used by nested engines when profiling is active. */
+  profiler?: ProfileRecorder;
+  /** Internal switch used by warmup to run a silent chunk through the graph. */
+  allowSilence?: boolean;
 }
 
 export interface TranscriptionResult {
@@ -145,6 +152,7 @@ export interface TranscriptionResult {
   tokenCount: number;
   frames: number;
   words?: WordTiming[];
+  profile?: TranscribeProfile;
 }
 
 export interface EngineOptions {
@@ -2348,7 +2356,7 @@ export class AsrEngine {
     if (this.backend !== 'webgpu' || !this.isLoaded) return;
     if (this.model.pipeline === 'cactus' || this.model.pipeline === 'granite-speech') return;
     const silence = new Float32Array(16_000);
-    await this.transcribe(silence, { signal });
+    await this.transcribe(silence, { signal, allowSilence: true });
   }
 
   /**
@@ -2410,12 +2418,48 @@ export class AsrEngine {
     samples: Float32Array,
     options: TranscribeOptions = {},
   ): Promise<TranscriptionResult> {
+    const existing = options.profiler;
+    if (!existing && !options.profile) return this.transcribeInternal(samples, options);
+    const recorder = existing ?? new ProfileRecorder();
+    const { profile: _profile, ...rest } = options;
+    const result = await this.transcribeInternal(samples, { ...rest, profiler: recorder });
+    if (!existing) result.profile = recorder.finish();
+    return result;
+  }
+
+  private async timed<T>(
+    profiler: ProfileRecorder | undefined,
+    name: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    return profiler ? profiler.timeAsync(name, action) : action();
+  }
+
+  private async transcribeInternal(
+    samples: Float32Array,
+    options: TranscribeOptions = {},
+  ): Promise<TranscriptionResult> {
+    if (!this.isLoaded) {
+      throw new AppError('The model is not loaded yet.', {
+        code: 'MODEL_NOT_READY',
+        hint: 'Load the model first, then try again.',
+      });
+    }
+    const profiler = options.profiler;
+    profiler?.set('pipeline', this.model.pipeline);
+    profiler?.set('backend', this.backend ?? 'unknown');
+    profiler?.set('samples', samples.length);
+    if (!options.allowSilence && !samples.some((value) => Number.isFinite(value) && Math.abs(value) > 1e-5)) {
+      profiler?.set('silent', true);
+      return { text: '', tokenCount: 0, frames: 0 };
+    }
+
     if (this.model.pipeline === 'granite-speech') {
-      return this.transcribeGranite(samples, options);
+      return this.timed(profiler, 'inference', () => this.transcribeGranite(samples, options));
     }
 
     if (this.model.pipeline === 'moonshine' || this.model.pipeline === 'whisper') {
-      return this.transcribeWithTransformers(samples, options);
+      return this.timed(profiler, 'inference', () => this.transcribeWithTransformers(samples, options));
     }
 
     if (this.model.pipeline === 'omnilingual') {
@@ -2423,16 +2467,16 @@ export class AsrEngine {
     }
 
     if (this.model.pipeline === 'cactus') {
-      return this.transcribeCactus(samples, options);
+      return this.timed(profiler, 'inference', () => this.transcribeCactus(samples, options));
     }
 
     if (this.model.pipeline === 'qwen3-asr') {
       return this.transcribeQwen(samples, options);
     }
 
-    if (this.nemotron) return this.nemotron.transcribe(samples, options);
-    if (this.cohere) return this.cohere.transcribe(samples, options);
-    if (this.qwenWebGpu) return this.qwenWebGpu.transcribe(samples, options);
+    if (this.nemotron) return this.timed(profiler, 'inference', () => this.nemotron!.transcribe(samples, options));
+    if (this.cohere) return this.timed(profiler, 'inference', () => this.cohere!.transcribe(samples, options));
+    if (this.qwenWebGpu) return this.timed(profiler, 'inference', () => this.qwenWebGpu!.transcribe(samples, options));
     if (this.zipformer) return this.zipformer.transcribe(samples, options);
 
     if (this.model.pipeline === 'fluid-mini-tdt') {
@@ -2455,6 +2499,7 @@ export class AsrEngine {
     if (options.signal?.aborted) throw abortError();
     await yieldToUi();
 
+    const featureStart = profiler ? performance.now() : 0;
     const padded = samples.length < 160 ? padSamples(samples, 160) : samples;
     let featureData: Float32Array;
     let featureFrames: number;
@@ -2519,6 +2564,7 @@ export class AsrEngine {
     if (featureFrames <= 0 || featureLength <= 0) {
       return { text: '', tokenCount: 0, frames: 0 };
     }
+    profiler?.add('featureExtraction', performance.now() - featureStart);
 
     const featureDims: [number, number, number] = this.featuresFirst
       ? [1, featureNMels, featureFrames]
@@ -2529,9 +2575,11 @@ export class AsrEngine {
     if (names.encoderLength) {
       encoderFeeds[names.encoderLength] = this.makeLengthTensor(ort, featureLength);
     }
+    const encoderStart = profiler ? performance.now() : 0;
     const encoderOutputs = await encoder.run(encoderFeeds).finally(() => {
       Object.values(encoderFeeds).forEach(disposeTensor);
     });
+    profiler?.add('encoder', performance.now() - encoderStart);
 
     const encoderTensor = encoderOutputs[names.encoderOut];
     if (!encoderTensor) {
@@ -2596,11 +2644,23 @@ export class AsrEngine {
     const projected = this.model.pipeline === 'projected-tdt';
     const frameDims = projected ? [1, encoded.hidden] : [1, encoded.hidden, 1];
     const tokenDims = projected ? [1] : [1, 1];
+    const frameData = new Float32Array(encoded.hidden);
+    const frameTensor = new ort.Tensor('float32', frameData, frameDims);
+    const targetData = new Int32Array(1);
+    const targetTensor = new ort.Tensor('int32', targetData, tokenDims);
+    const targetLengthTensor = names.decoderTargetLength
+      ? new ort.Tensor('int32', Int32Array.of(1), [1])
+      : undefined;
+    profiler?.set('encodedFrames', encodedFrames);
+    profiler?.set('vocabSize', tokenizer.size);
+    profiler?.set('maxTokensPerStep', maxTokens);
+    const loopStart = profiler ? performance.now() : 0;
 
     try {
       while (frame < encodedFrames) {
         if (options.signal?.aborted) throw abortError();
         iterations += 1;
+        profiler?.count('decoderIterations');
         if (iterations > guard) {
           throw new AppError('The decoder did not make progress.', {
             code: 'DECODE_STALLED',
@@ -2608,33 +2668,21 @@ export class AsrEngine {
           });
         }
 
-        const frameTensor = new ort.Tensor(
-          'float32',
-          encoded.data.subarray(frame * encoded.hidden, (frame + 1) * encoded.hidden),
-          frameDims,
-        );
-        const targetTensor = new ort.Tensor(
-          'int32',
-          Int32Array.of(lastToken),
-          tokenDims,
-        );
+        frameData.set(encoded.data.subarray(frame * encoded.hidden, (frame + 1) * encoded.hidden));
+        targetData[0] = lastToken;
         const decoderFeeds: Record<string, OrtTensor> = {
           [names.decoderEncoder]: frameTensor,
           [names.decoderTargets]: targetTensor,
           [names.decoderState1]: state1,
           [names.decoderState2]: state2,
         };
-        const targetLengthTensor = names.decoderTargetLength
-          ? new ort.Tensor('int32', Int32Array.of(1), [1])
-          : undefined;
         if (names.decoderTargetLength && targetLengthTensor) {
           decoderFeeds[names.decoderTargetLength] = targetLengthTensor;
         }
-        const decoderOutputs = await decoder.run(decoderFeeds).finally(() => {
-          disposeTensor(frameTensor);
-          disposeTensor(targetTensor);
-          disposeTensor(targetLengthTensor);
-        });
+        const decoderStart = profiler ? performance.now() : 0;
+        const decoderOutputs = await decoder.run(decoderFeeds);
+        profiler?.add('decoder', performance.now() - decoderStart);
+        profiler?.count('decoderRuns');
 
         const logitsTensor = decoderOutputs[names.decoderOut];
         if (!logitsTensor || !(logitsTensor.data instanceof Float32Array)) {
@@ -2664,6 +2712,7 @@ export class AsrEngine {
           tokenFrames.push(frame);
           lastToken = token;
           emitted += 1;
+          profiler?.count('emittedTokens');
 
           const partialNow = performance.now();
           if (options.onPartial && partialNow - lastPartialTime >= 80) {
@@ -2720,16 +2769,24 @@ export class AsrEngine {
     } finally {
       disposeTensor(state1);
       disposeTensor(state2);
+      disposeTensor(frameTensor);
+      disposeTensor(targetTensor);
+      disposeTensor(targetLengthTensor);
       disposeTensor(encoderTensor);
       disposeTensor(encodedLengthTensor);
     }
+    profiler?.add('decodeLoop', performance.now() - loopStart);
+    const postStart = profiler ? performance.now() : 0;
+    const text = tokenizer.decode(tokenIds);
+    const words = tokenizer.wordTimings(tokenIds, tokenFrames, TDT_FRAME_SECONDS, encodedFrames);
+    profiler?.add('postprocess', performance.now() - postStart);
 
     return {
-      text: tokenizer.decode(tokenIds),
+      text,
       tokenCount: tokenIds.length,
       frames: encodedFrames,
       // Each encoder frame is 8 mel frames of 10 ms.
-      words: tokenizer.wordTimings(tokenIds, tokenFrames, TDT_FRAME_SECONDS, encodedFrames),
+      words,
     };
   }
 
@@ -2751,11 +2808,16 @@ export class AsrEngine {
     if (options.signal?.aborted) throw abortError();
     await yieldToUi();
 
+    const profiler = options.profiler;
+    const featureStart = profiler ? performance.now() : 0;
     const input = new ort.Tensor('float32', normalizeOmnilingualAudio(samples), [1, samples.length]);
+    profiler?.add('featureExtraction', performance.now() - featureStart);
     options.onProgress?.({ framesDone: 1, framesTotal: 4 });
 
     try {
+      const encoderStart = profiler ? performance.now() : 0;
       const outputs = await session.run({ x: input });
+      profiler?.add('encoder', performance.now() - encoderStart);
       const logits = outputs.logits;
 
       if (
@@ -2772,12 +2834,15 @@ export class AsrEngine {
       if (options.signal?.aborted) throw abortError();
       options.onProgress?.({ framesDone: 4, framesTotal: 4 });
 
+      const decodeStart = profiler ? performance.now() : 0;
       const decoded = decodeOmnilingualLogits(
         logits.data,
         Number(logits.dims[1]),
         Number(logits.dims[2]),
         tokens,
       );
+      profiler?.add('decode', performance.now() - decodeStart);
+      profiler?.set('encodedFrames', Number(logits.dims[1]));
       const frames = Number(logits.dims[1]);
       disposeTensor(logits);
       options.onPartial?.(decoded.text);
@@ -2906,18 +2971,23 @@ export class AsrEngine {
     if (options.signal?.aborted) throw abortError();
     await yieldToUi();
 
+    const profiler = options.profiler;
+    const featureStart = profiler ? performance.now() : 0;
     const features = computeWhisperLogMel(samples);
 
     if (features.frames < 2) {
       return { text: '', tokenCount: 0, frames: 0 };
     }
+    profiler?.add('featureExtraction', performance.now() - featureStart);
 
     const convTensor = new ort.Tensor('float32', features.data, [
       1,
       features.frames,
       features.nMels,
     ]);
+    const convStart = profiler ? performance.now() : 0;
     const convOutputs = await conv.run({ [names.convFeatures]: convTensor });
+    profiler?.add('frontend', performance.now() - convStart);
     const convOutput = convOutputs[names.convOut];
 
     if (!convOutput || !(convOutput.data instanceof Float32Array)) {
@@ -2949,10 +3019,12 @@ export class AsrEngine {
 
     const mask = new Uint8Array(convFrames);
     mask.fill(1, 0, audioTokens);
+    const encoderStart = profiler ? performance.now() : 0;
     const encoderOutputs = await encoder.run({
       [names.encoderFeatures]: convOutput,
       [names.encoderMask]: new ort.Tensor('bool', mask, [1, convFrames]),
     });
+    profiler?.add('encoder', performance.now() - encoderStart);
     disposeTensor(convOutput);
 
     const audioTensor = encoderOutputs[names.encoderOut];
@@ -3128,8 +3200,18 @@ export class AsrEngine {
     const generated: number[] = [];
     let currentLength = contextLength;
     let nextToken = -1;
+    const stepIds = new BigInt64Array(1);
+    const stepMask = BigInt64Array.of(1n);
+    const stepPosition = new BigInt64Array(1);
+    const stepIdTensor = new ort.Tensor('int64', stepIds, [1, 1]);
+    const stepMaskTensor = new ort.Tensor('int64', stepMask, [1, 1]);
+    const stepPositionTensor = new ort.Tensor('int64', stepPosition, [1]);
 
+    const prefillStart = profiler ? performance.now() : 0;
     const prefill = await decoder.run(feeds);
+    profiler?.add('decoder', performance.now() - prefillStart);
+    profiler?.add('decoderPrefill', performance.now() - prefillStart);
+    profiler?.count('decoderRuns');
     const prefillLogits = prefill[names.logits];
 
     if (!prefillLogits || !(prefillLogits.data instanceof Float32Array)) {
@@ -3184,14 +3266,13 @@ export class AsrEngine {
           break;
         }
 
-        const stepIds = BigInt64Array.of(BigInt(nextToken));
-        const stepMask = BigInt64Array.of(1n);
-        const stepPosition = BigInt64Array.of(BigInt(currentLength));
+        stepIds[0] = BigInt(nextToken);
+        stepPosition[0] = BigInt(currentLength);
         const stepFeeds: Record<string, OrtTensor> = {
-          [names.inputIds]: new ort.Tensor('int64', stepIds, [1, 1]),
+          [names.inputIds]: stepIdTensor,
           [names.audioFeatures]: audioFeaturesTensor,
-          [names.attentionMask]: new ort.Tensor('int64', stepMask, [1, 1]),
-          [names.cachePosition]: new ort.Tensor('int64', stepPosition, [1]),
+          [names.attentionMask]: stepMaskTensor,
+          [names.cachePosition]: stepPositionTensor,
         };
 
         for (let layer = 0; layer < caches.length; layer += 1) {
@@ -3199,7 +3280,11 @@ export class AsrEngine {
           stepFeeds[names.cacheValueInputs[layer]] = valueTensors[layer];
         }
 
+        const decoderStart = profiler ? performance.now() : 0;
         const step = await decoder.run(stepFeeds);
+        profiler?.add('decoder', performance.now() - decoderStart);
+        profiler?.count('decoderRuns');
+        profiler?.count('generatedTokens');
         const logits = step[names.logits];
 
         if (!logits || !(logits.data instanceof Float32Array)) {
@@ -3227,15 +3312,23 @@ export class AsrEngine {
         framesDone: progressTotal,
         framesTotal: progressTotal,
       });
-      options.onPartial?.(cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions));
+      const postStart = profiler ? performance.now() : 0;
+      const text = cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions);
+      profiler?.add('postprocess', performance.now() - postStart);
+      profiler?.set('kvCacheLength', maxTotalLen);
+      profiler?.set('audioTokens', audioTokens);
+      options.onPartial?.(text);
 
       return {
-        text: cleanQwenTranscript(tokenizer.decode(generated), this.model.languageOptions),
+        text,
         tokenCount: generated.length,
         frames: audioTokens,
       };
     } finally {
       disposeTensor(audioFeaturesTensor);
+      disposeTensor(stepIdTensor);
+      disposeTensor(stepMaskTensor);
+      disposeTensor(stepPositionTensor);
     }
   }
 
@@ -3266,6 +3359,8 @@ export class AsrEngine {
     if (options.signal?.aborted) throw abortError();
     await yieldToUi();
 
+    const profiler = options.profiler;
+    const featureStart = profiler ? performance.now() : 0;
     const padded = samples.length < 160 ? padSamples(samples, 160) : samples;
     const features = computeNemoLogMel(padded, {
       nMels: this.config.numMelBins,
@@ -3281,6 +3376,7 @@ export class AsrEngine {
     if (features.validFrames <= 0) {
       return { text: '', tokenCount: 0, frames: 0 };
     }
+    profiler?.add('featureExtraction', performance.now() - featureStart);
 
     const frames = features.frames;
     const nMels = features.nMels;
@@ -3314,10 +3410,13 @@ export class AsrEngine {
           : [1, nMels, end - start],
       );
       const maskTensor = new ort.Tensor('int64', mask.slice(start, end), [1, end - start]);
+      const frontendStart = profiler ? performance.now() : 0;
       const frontendOutputs = await frontend.run({
         [names.frontendFeatures]: frontendTensor,
         [names.frontendMask]: maskTensor,
       });
+      profiler?.add('frontend', performance.now() - frontendStart);
+      profiler?.count('frontendRuns');
       const frontendTensorOut = frontendOutputs[names.frontendOut];
 
       if (!frontendTensorOut || !(frontendTensorOut.data instanceof Float32Array)) {
@@ -3368,6 +3467,9 @@ export class AsrEngine {
           }
         }
       }
+      disposeTensor(frontendTensor);
+      disposeTensor(maskTensor);
+      disposeTensor(frontendTensorOut);
     }
 
     const encoderData = this.encoderTimeFirst
@@ -3381,10 +3483,12 @@ export class AsrEngine {
         : [1, encoderHidden, total],
     );
     const lengthTensor = this.makeLengthTensor(ort, validEncoderFrames);
+    const encoderStart = profiler ? performance.now() : 0;
     const encoderOutputs = await encoder.run({
       [names.encoderHidden]: encoderTensor,
       [names.encoderLength]: lengthTensor,
     });
+    profiler?.add('encoder', performance.now() - encoderStart);
     const encoderTensorOut = encoderOutputs[names.encoderOut];
 
     if (!encoderTensorOut || !(encoderTensorOut.data instanceof Float32Array)) {
@@ -3415,11 +3519,14 @@ export class AsrEngine {
     let decoderState1: OrtTensor = state1;
     let decoderState2: OrtTensor = state2;
 
+    const firstDecoderStart = profiler ? performance.now() : 0;
     const firstDecode = await decoder.run({
       [names.decoderToken]: this.makeMiniTokenTensor(ort, this.config.blankTokenId),
       [names.decoderH]: decoderState1,
       [names.decoderC]: decoderState2,
     });
+    profiler?.add('decoder', performance.now() - firstDecoderStart);
+    profiler?.count('decoderRuns');
     let decoderOut = firstDecode[names.decoderOut];
     decoderState1 = firstDecode[names.decoderHOut];
     decoderState2 = firstDecode[names.decoderCOut];
@@ -3442,11 +3549,22 @@ export class AsrEngine {
     let lastReportedFrame = -1;
     let lastReportTime = 0;
     let lastPartialTime = 0;
+    const frameDims =
+      product(this.jointEncoderDims) === encoded.hidden
+        ? this.jointEncoderDims
+        : [1, encoded.hidden];
+    const frameData = new Float32Array(encoded.hidden);
+    const frameTensor = new ort.Tensor('float32', frameData, frameDims);
+    profiler?.set('encodedFrames', encodedFrames);
+    profiler?.set('vocabSize', tokenizer.size);
+    profiler?.set('maxTokensPerStep', maxTokens);
+    const loopStart = profiler ? performance.now() : 0;
 
     try {
       while (frame < encodedFrames) {
         if (options.signal?.aborted) throw abortError();
         iterations += 1;
+        profiler?.count('decoderIterations');
         if (iterations > guard) {
           throw new AppError('The decoder did not make progress.', {
             code: 'DECODE_STALLED',
@@ -3454,15 +3572,7 @@ export class AsrEngine {
           });
         }
 
-        const frameData = encoded.data.slice(
-          frame * encoded.hidden,
-          (frame + 1) * encoded.hidden,
-        );
-        const frameDims =
-          product(this.jointEncoderDims) === encoded.hidden
-            ? this.jointEncoderDims
-            : [1, encoded.hidden];
-        const frameTensor = new ort.Tensor('float32', frameData, frameDims);
+        frameData.set(encoded.data.subarray(frame * encoded.hidden, (frame + 1) * encoded.hidden));
 
         const decoderOutData = decoderOut.data as Float32Array;
         const decoderDims =
@@ -3475,11 +3585,13 @@ export class AsrEngine {
             ? decoderOut
             : new ort.Tensor('float32', decoderOutData, decoderDims);
 
+        const jointStart = profiler ? performance.now() : 0;
         const jointOutputs = await joint.run({
           [names.jointEncoder]: frameTensor,
           [names.jointDecoder]: decoderTensor,
         });
-        disposeTensor(frameTensor);
+        profiler?.add('joint', performance.now() - jointStart);
+        profiler?.count('jointRuns');
         if (decoderTensor !== decoderOut) disposeTensor(decoderTensor);
         const logitsTensor = jointOutputs[names.jointOut];
 
@@ -3531,11 +3643,14 @@ export class AsrEngine {
           const oldOut = decoderOut;
           const oldState1 = decoderState1;
           const oldState2 = decoderState2;
+          const decoderStart = profiler ? performance.now() : 0;
           const next = await decoder.run({
             [names.decoderToken]: tokenTensor,
             [names.decoderH]: decoderState1,
             [names.decoderC]: decoderState2,
           });
+          profiler?.add('decoder', performance.now() - decoderStart);
+          profiler?.count('decoderRuns');
           decoderOut = next[names.decoderOut];
           decoderState1 = next[names.decoderHOut];
           decoderState2 = next[names.decoderCOut];
@@ -3579,14 +3694,20 @@ export class AsrEngine {
       disposeTensor(decoderState2);
       disposeTensor(state1);
       disposeTensor(state2);
+      disposeTensor(frameTensor);
       disposeTensor(encoderTensorOut);
     }
+    profiler?.add('decodeLoop', performance.now() - loopStart);
+    const postStart = profiler ? performance.now() : 0;
+    const text = tokenizer.decode(tokenIds);
+    const words = tokenizer.wordTimings(tokenIds, miniFrames, TDT_FRAME_SECONDS, encodedFrames);
+    profiler?.add('postprocess', performance.now() - postStart);
 
     return {
-      text: tokenizer.decode(tokenIds),
+      text,
       tokenCount: tokenIds.length,
       frames: encodedFrames,
-      words: tokenizer.wordTimings(tokenIds, miniFrames, TDT_FRAME_SECONDS, encodedFrames),
+      words,
     };
   }
 
@@ -4280,20 +4401,19 @@ export class AsrEngine {
       onWarning: (message) => this.recordWarning(message),
     });
 
-    this.emit({ phase: 'session', message: 'Loading the Zipformer encoder…' });
-    const encoderResult = await open(encoderBlob, 'encoder');
+    this.emit({ phase: 'session', message: 'Loading the Zipformer encoder, decoder, and joiner…' });
+    const [encoderResult, decoderResult, joinerResult] = await Promise.all([
+      open(encoderBlob, 'encoder'),
+      open(decoderBlob, 'decoder'),
+      open(joinerBlob, 'joiner'),
+    ]);
     this.encoder = encoderResult.session;
+    this.decoder = decoderResult.session;
+    this.joint = joinerResult.session;
     this.backend = encoderResult.backend;
 
     if (signal?.aborted) throw abortError();
     if (this.disposed) throw abortError('Model loading was cancelled.');
-
-    const decoderResult = await open(decoderBlob, 'decoder');
-    this.decoder = decoderResult.session;
-
-    this.emit({ phase: 'session', message: 'Loading the Zipformer joiner…' });
-    const joinerResult = await open(joinerBlob, 'joiner');
-    this.joint = joinerResult.session;
 
     this.zipformer = new ZipformerEngine(
       ort,

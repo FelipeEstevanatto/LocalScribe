@@ -12,7 +12,7 @@ type WorkerOptions = Omit<EngineOptions, 'onProgress' | 'onWarning'>;
 
 export type AsrRequest =
   | { type: 'load'; options: WorkerOptions }
-  | { type: 'transcribe'; id: number; samples: Float32Array }
+  | { type: 'transcribe'; id: number; samples: Float32Array; profile?: boolean }
   | { type: 'cancel'; id: number };
 
 export type AsrResponse =
@@ -58,8 +58,11 @@ export class AsrClient {
     // The source may be a view into the audio used for playback and retry.
     const owned = new Float32Array(samples);
     const id = this.nextRequest++;
+    const request: AsrRequest = options.profile === true
+      ? { type: 'transcribe', id, samples: owned, profile: true }
+      : { type: 'transcribe', id, samples: owned };
     return this.request<TranscriptionResult>(
-      { type: 'transcribe', id, samples: owned }, options.signal,
+      request, options.signal,
       (message, complete) => {
         if (message.type === 'transcribeProgress') options.onProgress?.(message.progress);
         if (message.type === 'partial') options.onPartial?.(message.text);

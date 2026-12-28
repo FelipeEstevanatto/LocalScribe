@@ -1,0 +1,49 @@
+{
+  "benchmark": "stt-regression",
+  "corpus": {
+    "path": "temp/stt-suite/corpus.json",
+    "limit": 8,
+    "runs": 2
+  },
+  "capturedAt": "2026-12-28T17:30:59.962Z",
+  "targets": [
+    {
+      "target": "peel-listen-1#71mb",
+      "model": "peel-listen-1",
+      "variant": "71mb",
+      "device": "cpu",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere"
+        },
+        "threads": 8
+      },
+      "clips": 8,
+      "runs": 2,
+      "medianMs": 179.143,
+      "p90Ms": 411.1,
+      "meanErrorRate": 0.108225,
+      "errors": {
+        "en_us-0": 0,
+        "en_us-1": 0.151515,
+        "en_us-2": 0.142857,
+        "en_us-3": 0.5,
+        "en_us-4": 0,
+        "en_us-5": 0,
+        "en_us-6": 0,
+        "en_us-7": 0.071429
+      },
+      "stages": {
+        "encoder": 134.748,
+        "joiner": 12.63,
+        "featureExtraction": 11.807,
+        "decoder": 9.073,
+        "postprocess": 0.098
+      }
+    }
+  ]
+}

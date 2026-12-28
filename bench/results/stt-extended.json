@@ -1,6 +1,6 @@
 {
   "corpus": {
-    "clips": 93,
+    "clips": 112,
     "categories": [
       {
         "id": "clean-en",
@@ -15,8 +15,20 @@
         "clips": 8
       },
       {
-        "id": "long",
+        "id": "pink-10db",
+        "clips": 8
+      },
+      {
+        "id": "echo",
+        "clips": 8
+      },
+      {
+        "id": "silence",
         "clips": 2
+      },
+      {
+        "id": "long",
+        "clips": 3
       },
       {
         "id": "commands",
@@ -40,9 +52,17 @@
     },
     "sources": {
       "clean": "google/fleurs validation rows 0-23 for en_us and 0-5 for eight other languages",
-      "noise": "white noise at +10 dB and 0 dB SNR on 8 English clips each",
-      "long": "two 5-clip concatenations with 450 ms gaps",
+      "noise": "white noise at +10 dB and 0 dB SNR; pink noise at +10 dB; light room echo",
+      "silence": "1 s and 10 s digital silence, scored as false triggers",
+      "long": "two short concatenations and one five-minute concatenation with 450 ms gaps",
       "commands": "Peel publisher command samples and the bundled JFK clip"
+    },
+    "metrics": {
+      "errorRate": "Micro error rate over reference words or characters (false-trigger rate for silence).",
+      "macroErrorRate": "Mean per-clip error rate.",
+      "ci95": "Bootstrap 95% confidence interval over clips.",
+      "numeric": "Exact numeric token recall with multiset matching.",
+      "punctuation": "Punctuation mark overlap F1."
     }
   },
   "models": [
@@ -51,149 +71,571 @@
       "variant": "46mb",
       "device": "cpu",
       "backend": "wasm",
-      "loadSeconds": 9.7,
+      "loadSeconds": 16.1,
       "groups": {
         "clean-en": {
           "clips": 24,
+          "repeats": 1,
           "seconds": 202,
           "metric": "wer",
           "units": 473,
           "errors": 20,
           "errorRate": 4.23,
-          "medianMs": 288.4,
-          "rtfx": 26.65
+          "macroErrorRate": 4.29,
+          "ci95": [
+            1.73,
+            7.32
+          ],
+          "substitutions": 18,
+          "deletions": 1,
+          "insertions": 1,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 42,
+            "reference": 48,
+            "hypothesis": 53,
+            "f1": 0.8317
+          },
+          "medianMs": 264.8,
+          "p90Ms": 416.4,
+          "meanMs": 289.1,
+          "stdMs": 99,
+          "rtfx": 29.11
         },
         "noise-10db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 60,
           "metric": "wer",
           "units": 127,
           "errors": 7,
           "errorRate": 5.51,
-          "medianMs": 261.9,
-          "rtfx": 27.69
+          "macroErrorRate": 4.79,
+          "ci95": [
+            0.77,
+            10.62
+          ],
+          "substitutions": 4,
+          "deletions": 1,
+          "insertions": 2,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 12,
+            "f1": 0.8333
+          },
+          "medianMs": 273.7,
+          "p90Ms": 418.2,
+          "meanMs": 283.7,
+          "stdMs": 66.7,
+          "rtfx": 26.44
         },
         "noise-0db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 77.7,
           "metric": "wer",
           "units": 178,
           "errors": 42,
           "errorRate": 23.6,
-          "medianMs": 374.3,
-          "rtfx": 25.54
+          "macroErrorRate": 27.24,
+          "ci95": [
+            13.38,
+            34.46
+          ],
+          "substitutions": 37,
+          "deletions": 5,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 18,
+            "hypothesis": 20,
+            "f1": 0.8421
+          },
+          "medianMs": 335.3,
+          "p90Ms": 630,
+          "meanMs": 367.1,
+          "stdMs": 145.6,
+          "rtfx": 26.45
+        },
+        "pink-10db": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 3,
+          "errorRate": 2.36,
+          "macroErrorRate": 1.79,
+          "ci95": [
+            0,
+            6.57
+          ],
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 12,
+            "f1": 0.8333
+          },
+          "medianMs": 368.6,
+          "p90Ms": 426.5,
+          "meanMs": 344.3,
+          "stdMs": 55.9,
+          "rtfx": 21.78
+        },
+        "echo": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 72.32,
+          "metric": "wer",
+          "units": 161,
+          "errors": 20,
+          "errorRate": 12.42,
+          "macroErrorRate": 10.32,
+          "ci95": [
+            6.25,
+            18.89
+          ],
+          "substitutions": 18,
+          "deletions": 1,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 18,
+            "hypothesis": 22,
+            "f1": 0.8
+          },
+          "medianMs": 270.9,
+          "p90Ms": 561.8,
+          "meanMs": 324,
+          "stdMs": 113,
+          "rtfx": 27.9
+        },
+        "silence": {
+          "clips": 2,
+          "repeats": 1,
+          "seconds": 11,
+          "metric": "false_trigger",
+          "units": 2,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 0,
+            "hypothesis": 0,
+            "f1": 1
+          },
+          "medianMs": 13.4,
+          "p90Ms": 14.6,
+          "meanMs": 13.4,
+          "stdMs": 1.1,
+          "rtfx": 409.53,
+          "falseTriggers": 0
         },
         "long": {
-          "clips": 2,
-          "seconds": 84.88,
+          "clips": 3,
+          "repeats": 1,
+          "seconds": 387.52,
           "metric": "wer",
-          "units": 172,
-          "errors": 5,
-          "errorRate": 2.91,
-          "medianMs": 1391.4,
-          "rtfx": 30.5
+          "units": 823,
+          "errors": 70,
+          "errorRate": 8.51,
+          "macroErrorRate": 5.4,
+          "ci95": [
+            1.98,
+            9.98
+          ],
+          "substitutions": 33,
+          "deletions": 34,
+          "insertions": 3,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 83,
+            "reference": 86,
+            "hypothesis": 88,
+            "f1": 0.954
+          },
+          "medianMs": 1789.2,
+          "p90Ms": 11319.9,
+          "meanMs": 4820.8,
+          "stdMs": 4599,
+          "rtfx": 26.8
         },
         "commands": {
           "clips": 3,
+          "repeats": 1,
           "seconds": 19.5,
           "metric": "wer",
           "units": 40,
           "errors": 0,
           "errorRate": 0,
-          "medianMs": 184.6,
-          "rtfx": 27.49
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 6,
+            "reference": 7,
+            "hypothesis": 7,
+            "f1": 0.8571
+          },
+          "medianMs": 184.2,
+          "p90Ms": 374.1,
+          "meanMs": 239.8,
+          "stdMs": 95.4,
+          "rtfx": 27.11
         }
       },
       "english": {
-        "clips": 45,
-        "seconds": 444.08,
+        "clips": 62,
+        "repeats": 1,
+        "seconds": 879.04,
         "metric": "wer",
-        "units": 990,
-        "errors": 74,
-        "errorRate": 7.47,
-        "medianMs": 294.1,
-        "rtfx": 27.28
+        "units": 1929,
+        "errors": 162,
+        "errorRate": 8.4,
+        "macroErrorRate": 7.62,
+        "ci95": [
+          5.4,
+          10.52
+        ],
+        "substitutions": 112,
+        "deletions": 43,
+        "insertions": 7,
+        "numeric": {
+          "matched": 4,
+          "total": 4,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 183,
+          "reference": 201,
+          "hypothesis": 214,
+          "f1": 0.8819
+        },
+        "medianMs": 277.7,
+        "p90Ms": 561.8,
+        "meanMs": 527,
+        "stdMs": 1404.1,
+        "rtfx": 26.9
       },
       "languages": {
         "pt-BR": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 66.3,
           "metric": "wer",
           "units": 119,
           "errors": 106,
           "errorRate": 89.08,
-          "medianMs": 399.4,
-          "rtfx": 29.49
+          "macroErrorRate": 84.28,
+          "ci95": [
+            76.53,
+            97.3
+          ],
+          "substitutions": 38,
+          "deletions": 66,
+          "insertions": 2,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 16,
+            "hypothesis": 11,
+            "f1": 0.5926
+          },
+          "medianMs": 420,
+          "p90Ms": 679.4,
+          "meanMs": 419.9,
+          "stdMs": 146.7,
+          "rtfx": 26.32
         },
         "fr": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 59.58,
           "metric": "wer",
           "units": 155,
           "errors": 142,
           "errorRate": 91.61,
-          "medianMs": 301.5,
-          "rtfx": 27.99
+          "macroErrorRate": 86.07,
+          "ci95": [
+            79.22,
+            99.47
+          ],
+          "substitutions": 32,
+          "deletions": 110,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 5,
+            "reference": 15,
+            "hypothesis": 9,
+            "f1": 0.4167
+          },
+          "medianMs": 278.6,
+          "p90Ms": 464.7,
+          "meanMs": 322.7,
+          "stdMs": 98.3,
+          "rtfx": 30.77
         },
         "de": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 67.8,
           "metric": "wer",
           "units": 125,
           "errors": 104,
           "errorRate": 83.2,
-          "medianMs": 411.2,
-          "rtfx": 28.91
+          "macroErrorRate": 80.77,
+          "ci95": [
+            72.64,
+            91.07
+          ],
+          "substitutions": 48,
+          "deletions": 53,
+          "insertions": 3,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 11,
+            "reference": 16,
+            "hypothesis": 12,
+            "f1": 0.7857
+          },
+          "medianMs": 410.7,
+          "p90Ms": 474.5,
+          "meanMs": 378.8,
+          "stdMs": 83.8,
+          "rtfx": 29.83
         },
         "ja": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 73.08,
           "metric": "cer",
           "units": 270,
           "errors": 425,
           "errorRate": 157.41,
-          "medianMs": 369.1,
-          "rtfx": 28.73
+          "macroErrorRate": 164.92,
+          "ci95": [
+            120.76,
+            202.53
+          ],
+          "substitutions": 233,
+          "deletions": 37,
+          "insertions": 155,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 1,
+            "reference": 1,
+            "hypothesis": 14,
+            "f1": 0.1333
+          },
+          "medianMs": 344.4,
+          "p90Ms": 794.9,
+          "meanMs": 412.5,
+          "stdMs": 176.7,
+          "rtfx": 29.53
         },
         "ko": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 95.52,
           "metric": "wer",
           "units": 128,
           "errors": 132,
           "errorRate": 103.13,
-          "medianMs": 596.5,
-          "rtfx": 25.93
+          "macroErrorRate": 104.41,
+          "ci95": [
+            98.25,
+            113.89
+          ],
+          "substitutions": 106,
+          "deletions": 21,
+          "insertions": 5,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 9,
+            "reference": 10,
+            "hypothesis": 28,
+            "f1": 0.4737
+          },
+          "medianMs": 538.6,
+          "p90Ms": 888.9,
+          "meanMs": 549.6,
+          "stdMs": 236.4,
+          "rtfx": 28.97
         },
         "ru": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 63.3,
           "metric": "wer",
           "units": 107,
           "errors": 109,
           "errorRate": 101.87,
-          "medianMs": 386.7,
-          "rtfx": 28.25
+          "macroErrorRate": 103.7,
+          "ci95": [
+            100,
+            107.06
+          ],
+          "substitutions": 49,
+          "deletions": 58,
+          "insertions": 2,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 17,
+            "hypothesis": 14,
+            "f1": 0.6452
+          },
+          "medianMs": 406.9,
+          "p90Ms": 596.7,
+          "meanMs": 405.8,
+          "stdMs": 109.5,
+          "rtfx": 26
         },
         "hi": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 78.12,
           "metric": "wer",
           "units": 278,
           "errors": 278,
           "errorRate": 100,
-          "medianMs": 448.4,
-          "rtfx": 29.04
+          "macroErrorRate": 100,
+          "ci95": [
+            100,
+            100
+          ],
+          "substitutions": 114,
+          "deletions": 164,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 15,
+            "hypothesis": 17,
+            "f1": 0.5
+          },
+          "medianMs": 429.5,
+          "p90Ms": 673.7,
+          "meanMs": 427.3,
+          "stdMs": 133.5,
+          "rtfx": 30.47
         },
         "zh": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 70.72,
           "metric": "cer",
           "units": 173,
           "errors": 285,
           "errorRate": 164.74,
-          "medianMs": 391.8,
-          "rtfx": 28.26
+          "macroErrorRate": 163.15,
+          "ci95": [
+            121.05,
+            215.73
+          ],
+          "substitutions": 136,
+          "deletions": 37,
+          "insertions": 112,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 1,
+            "reference": 7,
+            "hypothesis": 10,
+            "f1": 0.1176
+          },
+          "medianMs": 345.8,
+          "p90Ms": 639.1,
+          "meanMs": 386.9,
+          "stdMs": 136,
+          "rtfx": 30.46
         }
       }
     },
@@ -202,149 +644,571 @@
       "variant": "71mb",
       "device": "cpu",
       "backend": "wasm",
-      "loadSeconds": 11.6,
+      "loadSeconds": 14,
       "groups": {
         "clean-en": {
           "clips": 24,
+          "repeats": 1,
           "seconds": 202,
           "metric": "wer",
           "units": 473,
           "errors": 19,
           "errorRate": 4.02,
-          "medianMs": 201.8,
-          "rtfx": 37.34
+          "macroErrorRate": 4.41,
+          "ci95": [
+            1.69,
+            7.21
+          ],
+          "substitutions": 17,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 41,
+            "reference": 48,
+            "hypothesis": 51,
+            "f1": 0.8283
+          },
+          "medianMs": 176.1,
+          "p90Ms": 293,
+          "meanMs": 198.8,
+          "stdMs": 83.1,
+          "rtfx": 42.35
         },
         "noise-10db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 60,
           "metric": "wer",
           "units": 127,
           "errors": 8,
           "errorRate": 6.3,
-          "medianMs": 188.3,
-          "rtfx": 39.2
+          "macroErrorRate": 5.45,
+          "ci95": [
+            1.54,
+            11.41
+          ],
+          "substitutions": 5,
+          "deletions": 1,
+          "insertions": 2,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 12,
+            "f1": 0.8333
+          },
+          "medianMs": 158.6,
+          "p90Ms": 227.5,
+          "meanMs": 165.6,
+          "stdMs": 32.9,
+          "rtfx": 45.29
         },
         "noise-0db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 77.7,
           "metric": "wer",
           "units": 178,
           "errors": 39,
           "errorRate": 21.91,
-          "medianMs": 231.7,
-          "rtfx": 38.34
+          "macroErrorRate": 25.17,
+          "ci95": [
+            11.83,
+            32.61
+          ],
+          "substitutions": 34,
+          "deletions": 4,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 18,
+            "hypothesis": 20,
+            "f1": 0.8421
+          },
+          "medianMs": 237.9,
+          "p90Ms": 514.4,
+          "meanMs": 250.4,
+          "stdMs": 123.1,
+          "rtfx": 38.79
+        },
+        "pink-10db": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 3,
+          "errorRate": 2.36,
+          "macroErrorRate": 1.79,
+          "ci95": [
+            0,
+            6.57
+          ],
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 12,
+            "f1": 0.8333
+          },
+          "medianMs": 165.4,
+          "p90Ms": 222.6,
+          "meanMs": 173.5,
+          "stdMs": 32.9,
+          "rtfx": 43.24
+        },
+        "echo": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 72.32,
+          "metric": "wer",
+          "units": 161,
+          "errors": 13,
+          "errorRate": 8.07,
+          "macroErrorRate": 7.14,
+          "ci95": [
+            4.41,
+            11.67
+          ],
+          "substitutions": 12,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 18,
+            "hypothesis": 21,
+            "f1": 0.8205
+          },
+          "medianMs": 159.6,
+          "p90Ms": 350,
+          "meanMs": 197.9,
+          "stdMs": 75.2,
+          "rtfx": 45.69
+        },
+        "silence": {
+          "clips": 2,
+          "repeats": 1,
+          "seconds": 11,
+          "metric": "false_trigger",
+          "units": 2,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 0,
+            "hypothesis": 0,
+            "f1": 1
+          },
+          "medianMs": 15.1,
+          "p90Ms": 15.9,
+          "meanMs": 15.1,
+          "stdMs": 0.8,
+          "rtfx": 363.94,
+          "falseTriggers": 0
         },
         "long": {
-          "clips": 2,
-          "seconds": 84.88,
+          "clips": 3,
+          "repeats": 1,
+          "seconds": 387.52,
           "metric": "wer",
-          "units": 172,
-          "errors": 5,
-          "errorRate": 2.91,
-          "medianMs": 999.4,
-          "rtfx": 42.47
+          "units": 823,
+          "errors": 65,
+          "errorRate": 7.9,
+          "macroErrorRate": 5.14,
+          "ci95": [
+            1.98,
+            9.22
+          ],
+          "substitutions": 31,
+          "deletions": 34,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 80,
+            "reference": 86,
+            "hypothesis": 85,
+            "f1": 0.9357
+          },
+          "medianMs": 1062.7,
+          "p90Ms": 6956,
+          "meanMs": 2950.9,
+          "stdMs": 2833.6,
+          "rtfx": 43.77
         },
         "commands": {
           "clips": 3,
+          "repeats": 1,
           "seconds": 19.5,
           "metric": "wer",
           "units": 40,
           "errors": 0,
           "errorRate": 0,
-          "medianMs": 117.3,
-          "rtfx": 42.39
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 6,
+            "reference": 7,
+            "hypothesis": 7,
+            "f1": 0.8571
+          },
+          "medianMs": 178.9,
+          "p90Ms": 489.4,
+          "meanMs": 275.6,
+          "stdMs": 151.4,
+          "rtfx": 23.58
         }
       },
       "english": {
-        "clips": 45,
-        "seconds": 444.08,
+        "clips": 62,
+        "repeats": 1,
+        "seconds": 879.04,
         "metric": "wer",
-        "units": 990,
-        "errors": 71,
-        "errorRate": 7.17,
-        "medianMs": 199,
-        "rtfx": 38.87
+        "units": 1929,
+        "errors": 147,
+        "errorRate": 7.62,
+        "macroErrorRate": 7.06,
+        "ci95": [
+          5.08,
+          9.38
+        ],
+        "substitutions": 101,
+        "deletions": 43,
+        "insertions": 3,
+        "numeric": {
+          "matched": 4,
+          "total": 4,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 179,
+          "reference": 201,
+          "hypothesis": 208,
+          "f1": 0.8753
+        },
+        "medianMs": 178.5,
+        "p90Ms": 391.5,
+        "meanMs": 334.6,
+        "stdMs": 862.6,
+        "rtfx": 42.37
       },
       "languages": {
         "pt-BR": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 66.3,
           "metric": "wer",
           "units": 119,
           "errors": 109,
           "errorRate": 91.6,
-          "medianMs": 274.3,
-          "rtfx": 40.62
+          "macroErrorRate": 85.64,
+          "ci95": [
+            76.84,
+            100
+          ],
+          "substitutions": 10,
+          "deletions": 98,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 5,
+            "reference": 16,
+            "hypothesis": 5,
+            "f1": 0.4762
+          },
+          "medianMs": 261.3,
+          "p90Ms": 306.7,
+          "meanMs": 242,
+          "stdMs": 59.9,
+          "rtfx": 45.67
         },
         "fr": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 59.58,
           "metric": "wer",
           "units": 155,
           "errors": 145,
           "errorRate": 93.55,
-          "medianMs": 258.8,
-          "rtfx": 36.97
+          "macroErrorRate": 89.37,
+          "ci95": [
+            82.48,
+            100
+          ],
+          "substitutions": 20,
+          "deletions": 125,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 3,
+            "reference": 15,
+            "hypothesis": 4,
+            "f1": 0.3158
+          },
+          "medianMs": 181.5,
+          "p90Ms": 309.9,
+          "meanMs": 214.6,
+          "stdMs": 66,
+          "rtfx": 46.27
         },
         "de": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 67.8,
           "metric": "wer",
           "units": 125,
           "errors": 102,
           "errorRate": 81.6,
-          "medianMs": 271.6,
-          "rtfx": 39.44
+          "macroErrorRate": 77.99,
+          "ci95": [
+            67.29,
+            92.59
+          ],
+          "substitutions": 38,
+          "deletions": 63,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 16,
+            "hypothesis": 11,
+            "f1": 0.7407
+          },
+          "medianMs": 274.1,
+          "p90Ms": 332.6,
+          "meanMs": 264.6,
+          "stdMs": 63.3,
+          "rtfx": 42.7
         },
         "ja": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 73.08,
           "metric": "cer",
           "units": 270,
           "errors": 427,
           "errorRate": 158.15,
-          "medianMs": 266.2,
-          "rtfx": 41.74
+          "macroErrorRate": 165.91,
+          "ci95": [
+            120.63,
+            203.38
+          ],
+          "substitutions": 209,
+          "deletions": 61,
+          "insertions": 157,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 1,
+            "reference": 1,
+            "hypothesis": 14,
+            "f1": 0.1333
+          },
+          "medianMs": 252.8,
+          "p90Ms": 553.8,
+          "meanMs": 311.9,
+          "stdMs": 121.7,
+          "rtfx": 39.05
         },
         "ko": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 95.52,
           "metric": "wer",
           "units": 128,
           "errors": 130,
           "errorRate": 101.56,
-          "medianMs": 392.8,
-          "rtfx": 41.59
+          "macroErrorRate": 102.45,
+          "ci95": [
+            98.25,
+            108.33
+          ],
+          "substitutions": 99,
+          "deletions": 28,
+          "insertions": 3,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 10,
+            "hypothesis": 28,
+            "f1": 0.5263
+          },
+          "medianMs": 362.2,
+          "p90Ms": 550.9,
+          "meanMs": 360.6,
+          "stdMs": 148,
+          "rtfx": 44.15
         },
         "ru": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 63.3,
           "metric": "wer",
           "units": 107,
           "errors": 109,
           "errorRate": 101.87,
-          "medianMs": 268.9,
-          "rtfx": 38.81
+          "macroErrorRate": 102.49,
+          "ci95": [
+            100,
+            104.71
+          ],
+          "substitutions": 52,
+          "deletions": 55,
+          "insertions": 2,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 17,
+            "hypothesis": 14,
+            "f1": 0.5161
+          },
+          "medianMs": 252.7,
+          "p90Ms": 312.9,
+          "meanMs": 240,
+          "stdMs": 54.4,
+          "rtfx": 43.96
         },
         "hi": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 78.12,
           "metric": "wer",
           "units": 278,
           "errors": 278,
           "errorRate": 100,
-          "medianMs": 310.6,
-          "rtfx": 42.24
+          "macroErrorRate": 100,
+          "ci95": [
+            100,
+            100
+          ],
+          "substitutions": 120,
+          "deletions": 158,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 5,
+            "reference": 15,
+            "hypothesis": 11,
+            "f1": 0.3846
+          },
+          "medianMs": 286.6,
+          "p90Ms": 470.7,
+          "meanMs": 286.9,
+          "stdMs": 100,
+          "rtfx": 45.38
         },
         "zh": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 70.72,
           "metric": "cer",
           "units": 173,
           "errors": 214,
           "errorRate": 123.7,
-          "medianMs": 279.6,
-          "rtfx": 42.47
+          "macroErrorRate": 115.53,
+          "ci95": [
+            100,
+            161.5
+          ],
+          "substitutions": 92,
+          "deletions": 81,
+          "insertions": 41,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 1,
+            "reference": 7,
+            "hypothesis": 8,
+            "f1": 0.1333
+          },
+          "medianMs": 240.5,
+          "p90Ms": 392.5,
+          "meanMs": 254.7,
+          "stdMs": 80.2,
+          "rtfx": 46.27
         }
       }
     },
@@ -353,149 +1217,571 @@
       "variant": "fp32",
       "device": "cpu",
       "backend": "wasm",
-      "loadSeconds": 18.3,
+      "loadSeconds": 75.1,
       "groups": {
         "clean-en": {
           "clips": 24,
+          "repeats": 1,
           "seconds": 202,
           "metric": "wer",
           "units": 473,
           "errors": 43,
           "errorRate": 9.09,
-          "medianMs": 669.8,
-          "rtfx": 12.39
+          "macroErrorRate": 10.61,
+          "ci95": [
+            4.95,
+            14.14
+          ],
+          "substitutions": 33,
+          "deletions": 2,
+          "insertions": 8,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 37,
+            "reference": 48,
+            "hypothesis": 42,
+            "f1": 0.8222
+          },
+          "medianMs": 662.3,
+          "p90Ms": 781.1,
+          "meanMs": 685,
+          "stdMs": 78.7,
+          "rtfx": 12.29
         },
         "noise-10db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 60,
           "metric": "wer",
           "units": 127,
           "errors": 44,
           "errorRate": 34.65,
-          "medianMs": 637.1,
-          "rtfx": 11.86
+          "macroErrorRate": 32.58,
+          "ci95": [
+            13.51,
+            66.67
+          ],
+          "substitutions": 31,
+          "deletions": 2,
+          "insertions": 11,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 14,
+            "f1": 0.7692
+          },
+          "medianMs": 650.3,
+          "p90Ms": 822.6,
+          "meanMs": 660.6,
+          "stdMs": 69.2,
+          "rtfx": 11.35
         },
         "noise-0db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 77.7,
           "metric": "wer",
           "units": 178,
           "errors": 161,
           "errorRate": 90.45,
-          "medianMs": 703.5,
-          "rtfx": 13.07
+          "macroErrorRate": 88.92,
+          "ci95": [
+            77.84,
+            104.74
+          ],
+          "substitutions": 123,
+          "deletions": 0,
+          "insertions": 38,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 11,
+            "reference": 18,
+            "hypothesis": 22,
+            "f1": 0.55
+          },
+          "medianMs": 745.5,
+          "p90Ms": 1050.7,
+          "meanMs": 785.1,
+          "stdMs": 143.4,
+          "rtfx": 12.37
+        },
+        "pink-10db": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 15,
+          "errorRate": 11.81,
+          "macroErrorRate": 10.91,
+          "ci95": [
+            4.1,
+            21.14
+          ],
+          "substitutions": 9,
+          "deletions": 2,
+          "insertions": 4,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 12,
+            "f1": 0.8333
+          },
+          "medianMs": 633,
+          "p90Ms": 809,
+          "meanMs": 641.2,
+          "stdMs": 76.6,
+          "rtfx": 11.7
+        },
+        "echo": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 72.32,
+          "metric": "wer",
+          "units": 161,
+          "errors": 131,
+          "errorRate": 81.37,
+          "macroErrorRate": 87.12,
+          "ci95": [
+            54.55,
+            106.76
+          ],
+          "substitutions": 91,
+          "deletions": 1,
+          "insertions": 39,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 18,
+            "hypothesis": 22,
+            "f1": 0.7
+          },
+          "medianMs": 677.4,
+          "p90Ms": 980.7,
+          "meanMs": 747.4,
+          "stdMs": 131.2,
+          "rtfx": 12.09
+        },
+        "silence": {
+          "clips": 2,
+          "repeats": 1,
+          "seconds": 11,
+          "metric": "false_trigger",
+          "units": 2,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 0,
+            "hypothesis": 0,
+            "f1": 1
+          },
+          "medianMs": 14.4,
+          "p90Ms": 15.1,
+          "meanMs": 14.4,
+          "stdMs": 0.7,
+          "rtfx": 380.69,
+          "falseTriggers": 0
         },
         "long": {
-          "clips": 2,
-          "seconds": 84.88,
+          "clips": 3,
+          "repeats": 1,
+          "seconds": 387.52,
           "metric": "wer",
-          "units": 172,
-          "errors": 41,
-          "errorRate": 23.84,
-          "medianMs": 1674.6,
-          "rtfx": 25.34
+          "units": 823,
+          "errors": 394,
+          "errorRate": 47.87,
+          "macroErrorRate": 34.12,
+          "ci95": [
+            22.77,
+            54.22
+          ],
+          "substitutions": 59,
+          "deletions": 311,
+          "insertions": 24,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 59,
+            "reference": 86,
+            "hypothesis": 63,
+            "f1": 0.7919
+          },
+          "medianMs": 1846.2,
+          "p90Ms": 11085.4,
+          "meanMs": 4889.5,
+          "stdMs": 4381.4,
+          "rtfx": 26.42
         },
         "commands": {
           "clips": 3,
+          "repeats": 1,
           "seconds": 19.5,
           "metric": "wer",
           "units": 40,
           "errors": 13,
           "errorRate": 32.5,
-          "medianMs": 547.7,
-          "rtfx": 9.91
+          "macroErrorRate": 49.17,
+          "ci95": [
+            0,
+            87.5
+          ],
+          "substitutions": 11,
+          "deletions": 1,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 3,
+            "reference": 7,
+            "hypothesis": 3,
+            "f1": 0.6
+          },
+          "medianMs": 593.5,
+          "p90Ms": 678.7,
+          "meanMs": 606.2,
+          "stdMs": 54.7,
+          "rtfx": 10.72
         }
       },
       "english": {
-        "clips": 45,
-        "seconds": 444.08,
+        "clips": 62,
+        "repeats": 1,
+        "seconds": 879.04,
         "metric": "wer",
-        "units": 990,
-        "errors": 302,
-        "errorRate": 30.51,
-        "medianMs": 660.7,
-        "rtfx": 13.61
+        "units": 1929,
+        "errors": 801,
+        "errorRate": 41.52,
+        "macroErrorRate": 36.46,
+        "ci95": [
+          27.74,
+          49.35
+        ],
+        "substitutions": 357,
+        "deletions": 319,
+        "insertions": 125,
+        "numeric": {
+          "matched": 2,
+          "total": 4,
+          "recall": 50
+        },
+        "punctuation": {
+          "matched": 144,
+          "reference": 201,
+          "hypothesis": 178,
+          "f1": 0.7599
+        },
+        "medianMs": 673.1,
+        "p90Ms": 917.3,
+        "meanMs": 896.8,
+        "stdMs": 1323.1,
+        "rtfx": 15.81
       },
       "languages": {
         "pt-BR": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 66.3,
           "metric": "wer",
           "units": 119,
           "errors": 431,
           "errorRate": 362.18,
-          "medianMs": 649.9,
-          "rtfx": 7.84
+          "macroErrorRate": 326.09,
+          "ci95": [
+            100,
+            854.84
+          ],
+          "substitutions": 85,
+          "deletions": 34,
+          "insertions": 312,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 5,
+            "reference": 16,
+            "hypothesis": 116,
+            "f1": 0.0758
+          },
+          "medianMs": 698.3,
+          "p90Ms": 4526.5,
+          "meanMs": 1358.8,
+          "stdMs": 1425.5,
+          "rtfx": 8.13
         },
         "fr": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 59.58,
           "metric": "wer",
           "units": 155,
           "errors": 164,
           "errorRate": 105.81,
-          "medianMs": 749.6,
-          "rtfx": 14.08
+          "macroErrorRate": 107.07,
+          "ci95": [
+            100,
+            117.69
+          ],
+          "substitutions": 134,
+          "deletions": 21,
+          "insertions": 9,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 15,
+            "hypothesis": 19,
+            "f1": 0.5882
+          },
+          "medianMs": 791.9,
+          "p90Ms": 1061.4,
+          "meanMs": 764,
+          "stdMs": 170.2,
+          "rtfx": 13
         },
         "de": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 67.8,
           "metric": "wer",
           "units": 125,
           "errors": 162,
           "errorRate": 129.6,
-          "medianMs": 738.4,
-          "rtfx": 12.61
+          "macroErrorRate": 126.23,
+          "ci95": [
+            107.96,
+            153.24
+          ],
+          "substitutions": 112,
+          "deletions": 6,
+          "insertions": 44,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 12,
+            "reference": 16,
+            "hypothesis": 14,
+            "f1": 0.8
+          },
+          "medianMs": 773.8,
+          "p90Ms": 1651.5,
+          "meanMs": 894.9,
+          "stdMs": 349.8,
+          "rtfx": 12.63
         },
         "ja": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 73.08,
           "metric": "cer",
           "units": 270,
           "errors": 1806,
           "errorRate": 668.89,
-          "medianMs": 649.2,
-          "rtfx": 9.88
+          "macroErrorRate": 867.75,
+          "ci95": [
+            112.75,
+            2194.81
+          ],
+          "substitutions": 198,
+          "deletions": 72,
+          "insertions": 1536,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 1,
+            "hypothesis": 8,
+            "f1": 0
+          },
+          "medianMs": 656.7,
+          "p90Ms": 4614.3,
+          "meanMs": 1332.9,
+          "stdMs": 1472.6,
+          "rtfx": 9.14
         },
         "ko": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 95.52,
           "metric": "wer",
           "units": 128,
           "errors": 257,
           "errorRate": 200.78,
-          "medianMs": 680.9,
-          "rtfx": 12.07
+          "macroErrorRate": 171.33,
+          "ci95": [
+            100,
+            343.36
+          ],
+          "substitutions": 118,
+          "deletions": 10,
+          "insertions": 129,
+          "numeric": {
+            "matched": 0,
+            "total": 4,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 10,
+            "hypothesis": 12,
+            "f1": 0.6364
+          },
+          "medianMs": 766.2,
+          "p90Ms": 4659.1,
+          "meanMs": 1397.4,
+          "stdMs": 1465.6,
+          "rtfx": 11.39
         },
         "ru": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 63.3,
           "metric": "wer",
           "units": 107,
           "errors": 231,
           "errorRate": 215.89,
-          "medianMs": 789.4,
-          "rtfx": 10.61
+          "macroErrorRate": 211.36,
+          "ci95": [
+            120.37,
+            353.49
+          ],
+          "substitutions": 98,
+          "deletions": 9,
+          "insertions": 124,
+          "numeric": {
+            "matched": 0,
+            "total": 6,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 17,
+            "hypothesis": 15,
+            "f1": 0.4375
+          },
+          "medianMs": 823,
+          "p90Ms": 1808.4,
+          "meanMs": 1050.8,
+          "stdMs": 473.6,
+          "rtfx": 10.04
         },
         "hi": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 78.12,
           "metric": "wer",
           "units": 278,
           "errors": 693,
           "errorRate": 249.28,
-          "medianMs": 953.7,
-          "rtfx": 7.47
+          "macroErrorRate": 234.71,
+          "ci95": [
+            106.88,
+            444.13
+          ],
+          "substitutions": 196,
+          "deletions": 82,
+          "insertions": 415,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 5,
+            "reference": 15,
+            "hypothesis": 16,
+            "f1": 0.3226
+          },
+          "medianMs": 991.1,
+          "p90Ms": 5346.6,
+          "meanMs": 1890.2,
+          "stdMs": 1703,
+          "rtfx": 6.89
         },
         "zh": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 70.72,
           "metric": "cer",
           "units": 173,
           "errors": 1332,
           "errorRate": 769.94,
-          "medianMs": 532.3,
-          "rtfx": 9.32
+          "macroErrorRate": 647.43,
+          "ci95": [
+            102.65,
+            1907.22
+          ],
+          "substitutions": 154,
+          "deletions": 19,
+          "insertions": 1159,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 1,
+            "reference": 7,
+            "hypothesis": 11,
+            "f1": 0.1111
+          },
+          "medianMs": 531.9,
+          "p90Ms": 4716,
+          "meanMs": 1303,
+          "stdMs": 1537,
+          "rtfx": 9.05
         }
       }
     },
@@ -504,149 +1790,571 @@
       "variant": "fp32",
       "device": "cpu",
       "backend": "wasm",
-      "loadSeconds": 18.9,
+      "loadSeconds": 29.1,
       "groups": {
         "clean-en": {
           "clips": 24,
+          "repeats": 1,
           "seconds": 202,
           "metric": "wer",
           "units": 473,
           "errors": 60,
           "errorRate": 12.68,
-          "medianMs": 810.7,
-          "rtfx": 9.7
+          "macroErrorRate": 13.95,
+          "ci95": [
+            7.39,
+            18.3
+          ],
+          "substitutions": 47,
+          "deletions": 4,
+          "insertions": 9,
+          "numeric": {
+            "matched": 2,
+            "total": 2,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 37,
+            "reference": 48,
+            "hypothesis": 45,
+            "f1": 0.7957
+          },
+          "medianMs": 796.2,
+          "p90Ms": 939.7,
+          "meanMs": 828.7,
+          "stdMs": 138.7,
+          "rtfx": 10.16
         },
         "noise-10db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 60,
           "metric": "wer",
           "units": 127,
           "errors": 40,
           "errorRate": 31.5,
-          "medianMs": 736.9,
-          "rtfx": 10.47
+          "macroErrorRate": 34.4,
+          "ci95": [
+            12.39,
+            56.3
+          ],
+          "substitutions": 29,
+          "deletions": 6,
+          "insertions": 5,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 13,
+            "f1": 0.8
+          },
+          "medianMs": 753.2,
+          "p90Ms": 985.5,
+          "meanMs": 758.4,
+          "stdMs": 102.8,
+          "rtfx": 9.89
         },
         "noise-0db": {
           "clips": 8,
+          "repeats": 1,
           "seconds": 77.7,
           "metric": "wer",
           "units": 178,
           "errors": 553,
           "errorRate": 310.67,
-          "medianMs": 929.5,
-          "rtfx": 6.12
+          "macroErrorRate": 321.9,
+          "ci95": [
+            75.71,
+            614.77
+          ],
+          "substitutions": 131,
+          "deletions": 2,
+          "insertions": 420,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 12,
+            "reference": 18,
+            "hypothesis": 67,
+            "f1": 0.2824
+          },
+          "medianMs": 921.3,
+          "p90Ms": 4160.4,
+          "meanMs": 1595,
+          "stdMs": 1314.6,
+          "rtfx": 6.09
+        },
+        "pink-10db": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 28,
+          "errorRate": 22.05,
+          "macroErrorRate": 22.11,
+          "ci95": [
+            9.01,
+            46.03
+          ],
+          "substitutions": 17,
+          "deletions": 3,
+          "insertions": 8,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 10,
+            "reference": 12,
+            "hypothesis": 13,
+            "f1": 0.8
+          },
+          "medianMs": 729.2,
+          "p90Ms": 930.3,
+          "meanMs": 743.5,
+          "stdMs": 101.8,
+          "rtfx": 10.09
+        },
+        "echo": {
+          "clips": 8,
+          "repeats": 1,
+          "seconds": 72.32,
+          "metric": "wer",
+          "units": 161,
+          "errors": 127,
+          "errorRate": 78.88,
+          "macroErrorRate": 81.13,
+          "ci95": [
+            57.06,
+            96.27
+          ],
+          "substitutions": 94,
+          "deletions": 3,
+          "insertions": 30,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 18,
+            "hypothesis": 25,
+            "f1": 0.7442
+          },
+          "medianMs": 772.5,
+          "p90Ms": 1238.4,
+          "meanMs": 854.2,
+          "stdMs": 203.3,
+          "rtfx": 10.58
+        },
+        "silence": {
+          "clips": 2,
+          "repeats": 1,
+          "seconds": 11,
+          "metric": "false_trigger",
+          "units": 2,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 0,
+            "hypothesis": 0,
+            "f1": 1
+          },
+          "medianMs": 14.4,
+          "p90Ms": 14.6,
+          "meanMs": 14.4,
+          "stdMs": 0.2,
+          "rtfx": 381.22,
+          "falseTriggers": 0
         },
         "long": {
-          "clips": 2,
-          "seconds": 84.88,
+          "clips": 3,
+          "repeats": 1,
+          "seconds": 387.52,
           "metric": "wer",
-          "units": 172,
-          "errors": 47,
-          "errorRate": 27.33,
-          "medianMs": 2486.1,
-          "rtfx": 17.07
+          "units": 823,
+          "errors": 352,
+          "errorRate": 42.77,
+          "macroErrorRate": 33.5,
+          "ci95": [
+            23.94,
+            46.85
+          ],
+          "substitutions": 77,
+          "deletions": 266,
+          "insertions": 9,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 68,
+            "reference": 86,
+            "hypothesis": 71,
+            "f1": 0.8662
+          },
+          "medianMs": 2346.8,
+          "p90Ms": 14067,
+          "meanMs": 6178.7,
+          "stdMs": 5578.6,
+          "rtfx": 20.91
         },
         "commands": {
           "clips": 3,
+          "repeats": 1,
           "seconds": 19.5,
           "metric": "wer",
           "units": 40,
           "errors": 18,
           "errorRate": 45,
-          "medianMs": 750,
-          "rtfx": 9.11
+          "macroErrorRate": 70.83,
+          "ci95": [
+            0,
+            162.5
+          ],
+          "substitutions": 12,
+          "deletions": 1,
+          "insertions": 5,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 4,
+            "reference": 7,
+            "hypothesis": 7,
+            "f1": 0.5714
+          },
+          "medianMs": 674.1,
+          "p90Ms": 791.4,
+          "meanMs": 692,
+          "stdMs": 75,
+          "rtfx": 9.39
         }
       },
       "english": {
-        "clips": 45,
-        "seconds": 444.08,
+        "clips": 62,
+        "repeats": 1,
+        "seconds": 879.04,
         "metric": "wer",
-        "units": 990,
-        "errors": 718,
-        "errorRate": 72.53,
-        "medianMs": 771.8,
-        "rtfx": 9.58
+        "units": 1929,
+        "errors": 1178,
+        "errorRate": 61.07,
+        "macroErrorRate": 69.74,
+        "ci95": [
+          34.57,
+          116.81
+        ],
+        "substitutions": 407,
+        "deletions": 285,
+        "insertions": 486,
+        "numeric": {
+          "matched": 2,
+          "total": 4,
+          "recall": 50
+        },
+        "punctuation": {
+          "matched": 157,
+          "reference": 201,
+          "hypothesis": 241,
+          "f1": 0.7104
+        },
+        "medianMs": 782.8,
+        "p90Ms": 1238.4,
+        "meanMs": 1163.1,
+        "stdMs": 1759.6,
+        "rtfx": 12.19
       },
       "languages": {
         "pt-BR": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 66.3,
           "metric": "wer",
           "units": 119,
           "errors": 37,
           "errorRate": 31.09,
-          "medianMs": 1072.6,
-          "rtfx": 11.04
+          "macroErrorRate": 31.65,
+          "ci95": [
+            18.03,
+            42.11
+          ],
+          "substitutions": 28,
+          "deletions": 7,
+          "insertions": 2,
+          "numeric": {
+            "matched": 2,
+            "total": 4,
+            "recall": 50
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 16,
+            "hypothesis": 20,
+            "f1": 0.8333
+          },
+          "medianMs": 1025.7,
+          "p90Ms": 1180.9,
+          "meanMs": 962.6,
+          "stdMs": 184.2,
+          "rtfx": 11.48
         },
         "fr": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 59.58,
           "metric": "wer",
           "units": 155,
           "errors": 80,
           "errorRate": 51.61,
-          "medianMs": 979.7,
-          "rtfx": 8.43
+          "macroErrorRate": 47.01,
+          "ci95": [
+            38.37,
+            61.76
+          ],
+          "substitutions": 62,
+          "deletions": 4,
+          "insertions": 14,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 15,
+            "hypothesis": 23,
+            "f1": 0.7368
+          },
+          "medianMs": 974.1,
+          "p90Ms": 1922.8,
+          "meanMs": 1174.8,
+          "stdMs": 433,
+          "rtfx": 8.45
         },
         "de": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 67.8,
           "metric": "wer",
           "units": 125,
           "errors": 36,
           "errorRate": 28.8,
-          "medianMs": 955,
-          "rtfx": 10.47
+          "macroErrorRate": 31.78,
+          "ci95": [
+            16.08,
+            44.86
+          ],
+          "substitutions": 27,
+          "deletions": 5,
+          "insertions": 4,
+          "numeric": {
+            "matched": 0,
+            "total": 2,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 16,
+            "hypothesis": 15,
+            "f1": 0.8387
+          },
+          "medianMs": 1036,
+          "p90Ms": 1247,
+          "meanMs": 1038.2,
+          "stdMs": 144.3,
+          "rtfx": 10.88
         },
         "ja": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 73.08,
           "metric": "cer",
           "units": 270,
           "errors": 88,
           "errorRate": 32.59,
-          "medianMs": 938.6,
-          "rtfx": 12.25
+          "macroErrorRate": 31.37,
+          "ci95": [
+            22.69,
+            38.73
+          ],
+          "substitutions": 52,
+          "deletions": 27,
+          "insertions": 9,
+          "numeric": {
+            "matched": 4,
+            "total": 6,
+            "recall": 66.67
+          },
+          "punctuation": {
+            "matched": 0,
+            "reference": 1,
+            "hypothesis": 0,
+            "f1": 0
+          },
+          "medianMs": 1014.1,
+          "p90Ms": 1322.7,
+          "meanMs": 1046.8,
+          "stdMs": 191.2,
+          "rtfx": 11.64
         },
         "ko": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 95.52,
           "metric": "wer",
           "units": 128,
           "errors": 62,
           "errorRate": 48.44,
-          "medianMs": 1457.4,
-          "rtfx": 10.74
+          "macroErrorRate": 47.56,
+          "ci95": [
+            34.07,
+            63.29
+          ],
+          "substitutions": 46,
+          "deletions": 12,
+          "insertions": 4,
+          "numeric": {
+            "matched": 3,
+            "total": 4,
+            "recall": 75
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 10,
+            "hypothesis": 8,
+            "f1": 0.7778
+          },
+          "medianMs": 1330.3,
+          "p90Ms": 1689.7,
+          "meanMs": 1305.7,
+          "stdMs": 260.4,
+          "rtfx": 12.19
         },
         "ru": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 63.3,
           "metric": "wer",
           "units": 107,
           "errors": 31,
           "errorRate": 28.97,
-          "medianMs": 1123.2,
-          "rtfx": 9.92
+          "macroErrorRate": 26.48,
+          "ci95": [
+            17.86,
+            37.88
+          ],
+          "substitutions": 26,
+          "deletions": 4,
+          "insertions": 1,
+          "numeric": {
+            "matched": 4,
+            "total": 6,
+            "recall": 66.67
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 17,
+            "hypothesis": 20,
+            "f1": 0.7568
+          },
+          "medianMs": 987.8,
+          "p90Ms": 1499.3,
+          "meanMs": 1037.9,
+          "stdMs": 256.6,
+          "rtfx": 10.16
         },
         "hi": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 78.12,
           "metric": "wer",
           "units": 278,
           "errors": 465,
           "errorRate": 167.27,
-          "medianMs": 1408.5,
-          "rtfx": 7.4
+          "macroErrorRate": 164.93,
+          "ci95": [
+            100,
+            308.55
+          ],
+          "substitutions": 174,
+          "deletions": 104,
+          "insertions": 187,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 15,
+            "hypothesis": 15,
+            "f1": 0.4667
+          },
+          "medianMs": 1384,
+          "p90Ms": 3714.3,
+          "meanMs": 1659.4,
+          "stdMs": 945.8,
+          "rtfx": 7.85
         },
         "zh": {
           "clips": 6,
+          "repeats": 1,
           "seconds": 70.72,
           "metric": "cer",
           "units": 173,
           "errors": 55,
           "errorRate": 31.79,
-          "medianMs": 903.2,
-          "rtfx": 12.02
+          "macroErrorRate": 33.44,
+          "ci95": [
+            19.21,
+            44.05
+          ],
+          "substitutions": 51,
+          "deletions": 3,
+          "insertions": 1,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 6,
+            "reference": 7,
+            "hypothesis": 9,
+            "f1": 0.75
+          },
+          "medianMs": 906.2,
+          "p90Ms": 1406.3,
+          "meanMs": 978.2,
+          "stdMs": 232.7,
+          "rtfx": 12.05
         }
       }
     }

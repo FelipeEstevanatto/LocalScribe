@@ -14,7 +14,9 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readFloatWav, writeFloatWav } from '../src/audio/pcm-audio.ts';
-import { referenceWords, SAMPLE_TRANSCRIPT } from '../src/app/benchmark.ts';
+import {
+  characterErrorDetails, numericRecall, punctuationOverlap, SAMPLE_TRANSCRIPT, wordErrorDetails,
+} from '../src/app/benchmark.ts';
 import { getModel, WASM_ONLY_PIPELINES } from '../src/asr/catalog.ts';
 
 const ROOT = resolve('temp/stt-suite');
@@ -162,6 +164,74 @@ async function prepare() {
     clips.push(await addNoise(english[index], 0, `en-noise0-${slot}.wav`, 2000 + index));
   }
 
+  const addColoredNoise = async (source, snrDb, name, seed) => {
+    const signal = await readFloat(join(FILES, source.file));
+    const random = mulberry32(seed);
+    const noise = new Float32Array(signal.length);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let noisePower = 0;
+    for (let i = 0; i < noise.length; i += 1) {
+      const white = random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      const value = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+      noise[i] = value;
+      noisePower += value * value;
+    }
+    let signalPower = 0;
+    for (const value of signal) signalPower += value * value;
+    const signalRms = Math.sqrt(signalPower / Math.max(1, signal.length));
+    const noiseRms = Math.sqrt(noisePower / Math.max(1, noise.length));
+    const scale = (signalRms / 10 ** (snrDb / 20)) / Math.max(1e-9, noiseRms);
+    const mixed = new Float32Array(signal.length);
+    for (let i = 0; i < mixed.length; i += 1) {
+      mixed[i] = Math.max(-1, Math.min(1, signal[i] + noise[i] * scale));
+    }
+    await writeFloat(join(FILES, name), mixed);
+    return {
+      id: name.replace(/\.wav$/, ''),
+      category: 'pink-10db',
+      language: 'en',
+      languageOptions: ['English'],
+      file: `files/${name}`,
+      reference: source.reference,
+    };
+  };
+  for (const [slot, index] of noise10.entries()) {
+    clips.push(await addColoredNoise(english[index], 10, `en-pink10-${slot}.wav`, 3000 + index));
+  }
+
+  const addEcho = async (source, name, seed) => {
+    const signal = await readFloat(join(FILES, source.file));
+    const random = mulberry32(seed);
+    const mixed = new Float32Array(signal.length);
+    const firstDelay = Math.round(0.18 * 16000);
+    const secondDelay = Math.round(0.42 * 16000);
+    for (let i = 0; i < mixed.length; i += 1) {
+      const jitter = (random() - 0.5) * 0.002;
+      mixed[i] = Math.max(-1, Math.min(1,
+        signal[i] + (i >= firstDelay ? 0.35 * signal[i - firstDelay] : 0) +
+        (i >= secondDelay ? 0.18 * signal[i - secondDelay] : 0) + jitter));
+    }
+    await writeFloat(join(FILES, name), mixed);
+    return {
+      id: name.replace(/\.wav$/, ''),
+      category: 'echo',
+      language: 'en',
+      languageOptions: ['English'],
+      file: `files/${name}`,
+      reference: source.reference,
+    };
+  };
+  for (const [slot, index] of [1, 4, 7, 10, 13, 16, 19, 22].entries()) {
+    clips.push(await addEcho(english[index], `en-echo-${slot}.wav`, 4000 + index));
+  }
+
   const makeLong = async (name, indexes) => {
     const gap = new Float32Array(Math.round(0.45 * 16000));
     const parts = [];
@@ -189,6 +259,24 @@ async function prepare() {
   };
   clips.push(await makeLong('en-long-1.wav', [0, 2, 4, 6, 8]));
   clips.push(await makeLong('en-long-2.wav', [10, 12, 14, 16, 18]));
+  clips.push(await makeLong('en-long-5min.wav', [
+    ...Array.from({ length: 12 }, (_, index) => index),
+    ...Array.from({ length: 12 }, (_, index) => index),
+    ...Array.from({ length: 12 }, (_, index) => index),
+  ]));
+
+  for (const [name, seconds] of [['silence-1s.wav', 1], ['silence-10s.wav', 10]]) {
+    await writeFloat(join(FILES, name), new Float32Array(16_000 * seconds));
+    clips.push({
+      id: name.replace(/\.wav$/, ''),
+      category: 'silence',
+      language: 'en',
+      languageOptions: ['English'],
+      metric: 'false_trigger',
+      file: `files/${name}`,
+      reference: '',
+    });
+  }
 
   for (const sample of COMMAND_SAMPLES) {
     await download(sample.url, join(FILES, `command-${sample.name}`));
@@ -222,17 +310,30 @@ function parseTarget(value) {
   return { model, variant: variant || model.defaultVariant };
 }
 
+function parseRunArgs(args) {
+  let runs = 1;
+  const targets = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === '--runs') {
+      runs = Math.max(1, Math.round(Number(args[index + 1])));
+      index += 1;
+    } else {
+      targets.push(args[index]);
+    }
+  }
+  return { runs: Number.isFinite(runs) ? runs : 1, targets };
+}
+
 async function run() {
   if (!existsSync(CORPUS)) await prepare();
   mkdirSync(RESULTS, { recursive: true });
-  const args = process.argv.slice(3);
-  const targets = args.length ? args : DEFAULT_TARGETS;
+  const { runs, targets: requested } = parseRunArgs(process.argv.slice(3));
+  const targets = requested.length ? requested : DEFAULT_TARGETS;
   for (const value of targets) {
     const { model, variant } = parseTarget(value);
     const device = model.preferCpu || WASM_ONLY_PIPELINES.has(model.pipeline) ? 'cpu' : 'webgpu';
-    const slug = model.id === 'peel-listen-1' ? `${model.id}-${variant}` : `${model.id}-${variant}`;
-    const output = join(RESULTS, `${slug}.json`);
-    console.error(`\n=== ${model.id} / ${variant} (${device}) ===`);
+    const output = join(RESULTS, `${model.id}-${variant}.json`);
+    console.error(`\n=== ${model.id} / ${variant} (${device}, runs=${runs}) ===`);
     const child = Bun.spawn([
       'bun', 'bench/models-stt.mjs',
       '--model', model.id,
@@ -240,7 +341,7 @@ async function run() {
       '--device', device,
       '--corpus', CORPUS,
       '--warmup',
-      '--runs', '1',
+      '--runs', String(runs),
       '--output', output,
     ], { stdout: 'ignore', stderr: 'inherit' });
     const code = await child.exited;
@@ -248,54 +349,172 @@ async function run() {
   }
 }
 
-function referenceLength(clip) {
-  if (clip.metric === 'cer') {
-    return Array.from(
-      clip.reference.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, ''),
-    ).length;
-  }
-  return referenceWords(clip.reference).length;
+function round(value, places = 2) {
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
 }
 
-function summarize(clips, cases) {
-  if (clips.length !== cases.length) throw new Error('Result case count does not match the corpus.');
-  let seconds = 0;
-  let words = 0;
-  let errors = 0;
-  const times = [];
-  const metrics = new Set(clips.map((clip) => clip.metric ?? 'wer'));
-  for (let index = 0; index < clips.length; index += 1) {
-    const clip = clips[index];
-    const result = cases[index];
-    if (result.error) throw new Error(`Failed clip ${clip.id}: ${result.error}`);
-    const length = referenceLength(clip);
-    const edits = result.errorRate * length;
-    if (Math.abs(Math.round(edits) - edits) > 1e-4) throw new Error(`Non-integer edits for ${clip.id}`);
-    seconds += result.audioSeconds;
-    words += length;
-    errors += Math.round(edits);
-    times.push(result.decodeMs);
-  }
-  times.sort((a, b) => a - b);
-  const median = times.length
-    ? (times[(times.length - 1) >> 1] + times[times.length >> 1]) / 2
+function percent(numerator, denominator) {
+  return denominator ? round((100 * numerator) / denominator, 2) : 0;
+}
+
+function quantile(sorted, fraction) {
+  if (!sorted.length) return 0;
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1));
+  return sorted[index];
+}
+
+function timingStats(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const median = sorted.length
+    ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2
     : 0;
-  const decodeSeconds = times.reduce((sum, value) => sum + value, 0) / 1000;
+  const mean = sorted.length ? sorted.reduce((sum, value) => sum + value, 0) / sorted.length : 0;
+  const variance = sorted.length
+    ? sorted.reduce((sum, value) => sum + (value - mean) ** 2, 0) / sorted.length
+    : 0;
   return {
-    clips: clips.length,
-    seconds: Math.round(seconds * 100) / 100,
-    metric: metrics.size === 1 ? [...metrics][0] : 'mixed',
-    units: words,
+    medianMs: round(median, 1),
+    p90Ms: round(quantile(sorted, 0.9), 1),
+    meanMs: round(mean, 1),
+    stdMs: round(Math.sqrt(variance), 1),
+  };
+}
+
+function bootstrapCi(rows, iterations = 500) {
+  if (!rows.length) return [0, 0];
+  const random = mulberry32(0x51a7c0de);
+  const values = [];
+  for (let iteration = 0; iteration < iterations; iteration += 1) {
+    let errors = 0;
+    let units = 0;
+    for (let sample = 0; sample < rows.length; sample += 1) {
+      const row = rows[Math.floor(random() * rows.length)];
+      errors += row.errors;
+      units += row.units;
+    }
+    values.push(units ? (100 * errors) / units : 0);
+  }
+  values.sort((a, b) => a - b);
+  return [
+    round(values[Math.floor(iterations * 0.025)], 2),
+    round(values[Math.min(iterations - 1, Math.floor(iterations * 0.975))], 2),
+  ];
+}
+
+function clipOutcome(clip, result) {
+  if (result.error) throw new Error(`Failed clip ${clip.id}: ${result.error}`);
+  if (typeof result.text !== 'string') throw new Error(`Result for ${clip.id} has no transcript text.`);
+  let details;
+  if (clip.metric === 'false_trigger') {
+    const flagged = result.text.trim() ? 1 : 0;
+    details = { substitutions: 0, deletions: 0, insertions: 0, errors: flagged, referenceLength: 1, hypothesisLength: flagged };
+  } else if (clip.metric === 'cer') {
+    details = characterErrorDetails(clip.reference, result.text);
+  } else {
+    details = wordErrorDetails(clip.reference, result.text);
+  }
+  const numeric = clip.metric === 'false_trigger'
+    ? { matched: 0, total: 0 }
+    : numericRecall(clip.reference, result.text);
+  const punctuation = clip.metric === 'false_trigger'
+    ? { matched: 0, reference: 0, hypothesis: 0, f1: 1 }
+    : punctuationOverlap(clip.reference, result.text);
+  return {
+    errors: details.errors,
+    units: details.referenceLength,
+    errorRate: details.errors / details.referenceLength,
+    details,
+    numeric,
+    punctuation,
+  };
+}
+
+function summarize(entries) {
+  if (!entries.length) throw new Error('Cannot summarize an empty group.');
+  const repeats = entries[0].cases.length;
+  if (!repeats) throw new Error('A clip has no measurement.');
+  let seconds = 0;
+  let units = 0;
+  let errors = 0;
+  let substitutions = 0;
+  let deletions = 0;
+  let insertions = 0;
+  let numericMatched = 0;
+  let numericTotal = 0;
+  let punctuationMatched = 0;
+  let punctuationReference = 0;
+  let punctuationHypothesis = 0;
+  let macroSum = 0;
+  const metrics = new Set();
+  const times = [];
+  const rows = [];
+  for (const { clip, cases } of entries) {
+    if (cases.length !== repeats) throw new Error(`Inconsistent repeat count for ${clip.id}.`);
+    const first = cases[0];
+    if (first.error) throw new Error(`Failed clip ${clip.id}: ${first.error}`);
+    const outcome = clipOutcome(clip, first);
+    const metric = clip.metric ?? 'wer';
+    metrics.add(metric);
+    seconds += first.audioSeconds;
+    units += outcome.units;
+    errors += outcome.errors;
+    substitutions += outcome.details.substitutions;
+    deletions += outcome.details.deletions;
+    insertions += outcome.details.insertions;
+    numericMatched += outcome.numeric.matched;
+    numericTotal += outcome.numeric.total;
+    punctuationMatched += outcome.punctuation.matched;
+    punctuationReference += outcome.punctuation.reference;
+    punctuationHypothesis += outcome.punctuation.hypothesis;
+    macroSum += outcome.errorRate;
+    rows.push({ errors: outcome.errors, units: outcome.units });
+    for (const result of cases) {
+      if (result.error) throw new Error(`Failed clip ${clip.id}: ${result.error}`);
+      times.push(result.decodeMs);
+    }
+  }
+  const timings = timingStats(times);
+  const decodeSeconds = times.reduce((sum, value) => sum + value, 0) / 1000 / repeats;
+  const precision = punctuationHypothesis ? punctuationMatched / punctuationHypothesis : 1;
+  const recall = punctuationReference ? punctuationMatched / punctuationReference : 1;
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+  const metric = metrics.size === 1 ? [...metrics][0] : 'mixed';
+  return {
+    clips: entries.length,
+    repeats,
+    seconds: round(seconds, 2),
+    metric,
+    units,
     errors,
-    errorRate: words ? Math.round((10000 * errors) / words) / 100 : 0,
-    medianMs: Math.round(median * 10) / 10,
-    rtfx: decodeSeconds ? Math.round((seconds / decodeSeconds) * 100) / 100 : 0,
+    errorRate: percent(errors, units),
+    macroErrorRate: percent(macroSum, entries.length),
+    ci95: bootstrapCi(rows),
+    substitutions,
+    deletions,
+    insertions,
+    numeric: {
+      matched: numericMatched,
+      total: numericTotal,
+      recall: percent(numericMatched, numericTotal),
+    },
+    punctuation: {
+      matched: punctuationMatched,
+      reference: punctuationReference,
+      hypothesis: punctuationHypothesis,
+      f1: round(f1, 4),
+    },
+    ...timings,
+    rtfx: decodeSeconds ? round(seconds / decodeSeconds, 2) : 0,
+    ...(metric === 'false_trigger' ? { falseTriggers: errors } : {}),
   };
 }
 
 async function report() {
   const clips = JSON.parse(readFileSync(CORPUS, 'utf8'));
-  const categories = ['clean-en', 'noise-10db', 'noise-0db', 'long', 'commands', 'multilingual'];
+  const categories = [
+    'clean-en', 'noise-10db', 'noise-0db', 'pink-10db', 'echo', 'silence', 'long', 'commands', 'multilingual',
+  ];
   const files = readdirSync(RESULTS).filter((name) => name.endsWith('.json'));
   const models = [];
   for (const name of files) {
@@ -304,23 +523,26 @@ async function report() {
     if (!run) continue;
     const warmup = run.cases[0];
     const cases = run.cases.slice(1);
-    if (cases.length !== clips.length) throw new Error(`Corrupt result ${name}`);
+    if (cases.length === 0 || cases.length % clips.length !== 0) {
+      console.error(`Skipping stale result ${name}: ${cases.length} cases for ${clips.length} clips.`);
+      continue;
+    }
+    const repeats = cases.length / clips.length;
+    const entries = clips.map((clip, index) => ({
+      clip,
+      cases: cases.slice(index * repeats, (index + 1) * repeats),
+    }));
     const groups = {};
     for (const category of categories) {
       if (category === 'multilingual') continue;
-      const indexes = clips.flatMap((clip, index) => clip.category === category ? [index] : []);
-      if (!indexes.length) continue;
-      groups[category] = summarize(indexes.map((index) => clips[index]), indexes.map((index) => cases[index]));
+      const subset = entries.filter((entry) => entry.clip.category === category);
+      if (subset.length) groups[category] = summarize(subset);
     }
-    const englishIndexes = clips.flatMap((clip, index) => clip.language === 'en' ? [index] : []);
     const languages = {};
-    for (const clip of clips) {
-      if (clip.category === 'multilingual') languages[clip.language] ??= [];
+    for (const tag of [...new Set(clips.filter((clip) => clip.category === 'multilingual').map((clip) => clip.language))]) {
+      languages[tag] = summarize(entries.filter((entry) => entry.clip.category === 'multilingual' && entry.clip.language === tag));
     }
-    for (const tag of Object.keys(languages)) {
-      const indexes = clips.flatMap((clip, index) => clip.category === 'multilingual' && clip.language === tag ? [index] : []);
-      languages[tag] = summarize(indexes.map((index) => clips[index]), indexes.map((index) => cases[index]));
-    }
+    const english = summarize(entries.filter((entry) => entry.clip.language === 'en' && (entry.clip.metric ?? 'wer') !== 'false_trigger'));
     models.push({
       id: run.model,
       variant: run.variant,
@@ -328,7 +550,7 @@ async function report() {
       backend: warmup.backend,
       loadSeconds: warmup.loadS ?? null,
       groups,
-      english: summarize(englishIndexes.map((index) => clips[index]), englishIndexes.map((index) => cases[index])),
+      english,
       languages,
     });
   }
@@ -343,15 +565,23 @@ async function report() {
       languages: Object.fromEntries(
         [...new Set(clips.map((clip) => clip.language))].map((tag) => [
           tag,
-          (clips.filter((clip) => clip.language === tag &&
-            (clip.category === 'clean-en' || clip.category === 'multilingual')).length),
+          clips.filter((clip) => clip.language === tag &&
+            (clip.category === 'clean-en' || clip.category === 'multilingual')).length,
         ]),
       ),
       sources: {
         clean: 'google/fleurs validation rows 0-23 for en_us and 0-5 for eight other languages',
-        noise: 'white noise at +10 dB and 0 dB SNR on 8 English clips each',
-        long: 'two 5-clip concatenations with 450 ms gaps',
+        noise: 'white noise at +10 dB and 0 dB SNR; pink noise at +10 dB; light room echo',
+        silence: '1 s and 10 s digital silence, scored as false triggers',
+        long: 'two short concatenations and one five-minute concatenation with 450 ms gaps',
         commands: 'Peel publisher command samples and the bundled JFK clip',
+      },
+      metrics: {
+        errorRate: 'Micro error rate over reference words or characters (false-trigger rate for silence).',
+        macroErrorRate: 'Mean per-clip error rate.',
+        ci95: 'Bootstrap 95% confidence interval over clips.',
+        numeric: 'Exact numeric token recall with multiset matching.',
+        punctuation: 'Punctuation mark overlap F1.',
       },
     },
     models,

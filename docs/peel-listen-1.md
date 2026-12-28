@@ -59,25 +59,35 @@ This is the English suite used by the in-app Model map: 12 clean English FLEURS 
 
 Peel Listen 1 lands between the larger multilingual models and the compact English-only models on accuracy, while running at roughly 37 times real time on CPU. Its 2.31 seconds of total decode time for 86 seconds of audio is close to Parakeet Ultra's 1.88 seconds on WebGPU.
 
-## Benchmark: extended 93-clip suite
+## Benchmark: extended 112-clip suite
 
 The existing map has only 12 clean clips in each of two languages, which is too narrow to compare a new model reliably. [`bench/stt-suite.mjs`](../bench/stt-suite.mjs) adds a reproducible extended corpus and runner:
 
 - **Clean English:** 24 FLEURS `en_us` validation clips (rows 0-23), 202 seconds, 473 reference words.
-- **Noise:** 8 English clips with deterministic white noise at +10 dB SNR and 8 clips at 0 dB SNR.
-- **Long form:** two 5-clip concatenations with 450 ms gaps, 84.88 seconds total, to exercise silence splitting and chunking.
+- **Noise and room effects:** 8 English clips with deterministic white noise at +10 dB SNR, 8 at 0 dB SNR, 8 with pink noise at +10 dB SNR, and 8 with light room echo.
+- **Silence:** 1-second and 10-second digital silence clips, scored as false triggers instead of WER.
+- **Long form:** two short concatenations and one five-minute concatenation with 450 ms gaps, 823 reference words total, to exercise silence splitting and chunking.
 - **Commands:** the publisher's `question-in-noise.wav` and `background-talker.wav` samples plus the bundled JFK clip.
 - **Eight more languages:** 6 FLEURS clips each in Brazilian Portuguese, French, German, Japanese, Korean, Russian, Hindi, and Mandarin Chinese. Japanese and Mandarin use character error rate because their references are not word-spaced; the other languages use word error rate. The harness selects a matching language prompt when a model exposes one; models without language controls run with their default behavior.
-- **Procedure:** `bun bench/stt-suite.mjs prepare`, then `bun bench/stt-suite.mjs run`, then `bun bench/stt-suite.mjs report` against a running Vite server. Raw files stay under `temp/stt-suite/`; the compact result snapshot is [`bench/results/stt-extended.json`](../bench/results/stt-extended.json).
+- **Procedure:** `bun bench/stt-suite.mjs prepare`, then `bun bench/stt-suite.mjs run`, then `bun bench/stt-suite.mjs report` against a running Vite server. Add `--runs N` for repeated-run percentiles. Raw files stay under `temp/stt-suite/`; the compact result snapshot is [`bench/results/stt-extended.json`](../bench/results/stt-extended.json).
+
+The report now records micro and macro error rates, a bootstrap 95% confidence interval, substitution/deletion/insertion counts, exact numeric token recall, punctuation F1, and median/p90 timing. See [STT benchmark and profiling](stt-profiling.md) for the stage-level profiler and regression script.
 
 ### Peel Listen 1 results
 
-| Model | English clean | +10 dB noise | 0 dB noise | Long form | Commands | English overall | Clean real-time speed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Peel Listen 1 71 MB | 4.02% (19/473) | 6.30% (8/127) | 21.91% (39/178) | 2.91% (5/172) | 0% (0/40) | 7.17% (71/990) | 38.9x |
-| Peel Listen 1 46 MB | 4.23% (20/473) | 5.51% (7/127) | 23.60% (42/178) | 2.91% (5/172) | 0% (0/40) | 7.47% (74/990) | 27.3x |
+| Model | Clean English | White +10 dB | White 0 dB | Pink +10 dB | Echo | Long form | Commands | Silence false triggers | English overall | Clean speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peel Listen 1 71 MB | 4.02% (19/473) | 6.30% (8/127) | 21.91% (39/178) | 2.36% (3/127) | 8.07% (13/161) | 7.90% (65/823) | 0% (0/40) | 0/2 | 7.62% (147/1929) | 42.35x |
+| Peel Listen 1 46 MB | 4.23% (20/473) | 5.51% (7/127) | 23.60% (42/178) | 2.36% (3/127) | 12.42% (20/161) | 8.51% (70/823) | 0% (0/40) | 0/2 | 8.40% (162/1929) | 29.11x |
 
-The 8-bit build is the better default overall: fewer clean errors and fewer 0 dB noise errors, with about 40% higher throughput. Both builds stay near 3% WER on the long concatenations, and both reproduce the three publisher/JFK clips with zero normalized word errors. The command sample is not independent of the publisher, so treat it as an integration check, not a general noise ranking.
+Clean English detail, showing the new metrics from the report:
+
+| Model | Micro error | Macro error | 95% CI | Sub / Del / Ins | Numeric recall | Punctuation F1 | Median | p90 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peel Listen 1 71 MB | 4.02% | 4.41% | 1.69% to 7.21% | 17 / 2 / 0 | 2/2 | 0.828 | 176 ms | 293 ms |
+| Peel Listen 1 46 MB | 4.23% | 4.29% | 1.73% to 7.32% | 18 / 1 / 1 | 2/2 | 0.832 | 265 ms | 416 ms |
+
+The 8-bit build is the better default: it has fewer clean errors, fewer 0 dB noise errors, fewer echo errors, and about 45% higher throughput than the 4-bit build. Pink noise at +10 dB SNR was less damaging than white noise at the same level on this set (2.36% versus 6.30%). Both builds returned empty text on the two digital silence clips (0/2 false triggers); that check exercises the engine's digital-silence short-circuit, not raw model hallucination on low-level noise. The long-form group totals 65 mistakes in 823 words for the 8-bit build across its three clips. Long-form speed stayed high: Peel 71 MB ran at 43.8x real time, Peel 46 MB at 26.8x, Whisper Tiny English at 26.4x, and Whisper Tiny timestamped at 20.9x. Fresh-profile load including transfer was 14.0 seconds for 71 MB and 16.1 seconds for 46 MB in these runs; local route-backed reload of the 71 MB build took 0.59 seconds after the first session.
 
 ### Language check
 
@@ -96,15 +106,15 @@ Peel Listen 1 is explicitly English only. Running it on the other eight FLEURS l
 
 ### Whisper Tiny comparison on the same suite
 
-The same runner also measured two existing Whisper Tiny builds on CPU/WASM. Whisper Tiny timestamped supports 99 languages; Whisper Tiny English is English-only. Both used the same 93 clips and fresh browser profiles.
+The same runner also measured two existing Whisper Tiny builds on CPU/WASM. Whisper Tiny timestamped supports 99 languages; Whisper Tiny English is English-only. Both used the same 112 clips and fresh browser profiles.
 
-| Model | Clean English | +10 dB noise | 0 dB noise | Long form | Commands | English overall | Clean real-time speed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Peel Listen 1 71 MB | 4.02% (19/473) | 6.30% (8/127) | 21.91% (39/178) | 2.91% (5/172) | 0% (0/40) | 7.17% (71/990) | 38.9x |
-| Whisper Tiny timestamped | 12.68% (60/473) | 31.50% (40/127) | 310.67% (553/178) | 27.33% (47/172) | 45.00% (18/40) | 72.53% (718/990) | 9.7x |
-| Whisper Tiny English | 9.09% (43/473) | 34.65% (44/127) | 90.45% (161/178) | 23.84% (41/172) | 32.50% (13/40) | 30.51% (302/990) | 12.4x |
+| Model | Clean English | White +10 dB | White 0 dB | Pink +10 dB | Echo | Long form | Commands | Silence | English overall | Clean speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peel Listen 1 71 MB | 4.02% | 6.30% | 21.91% | 2.36% | 8.07% | 7.90% | 0.00% | 0/2 | 7.62% | 42.35x |
+| Whisper Tiny timestamped | 12.68% | 31.50% | 310.67% | 22.05% | 78.88% | 42.77% | 45.00% | 0/2 | 61.07% | 10.16x |
+| Whisper Tiny English | 9.09% | 34.65% | 90.45% | 11.81% | 81.37% | 47.87% | 32.50% | 0/2 | 41.52% | 12.29x |
 
-Entries above 100% come from insertions. Whisper Tiny remains the better multilingual choice in the language table, but on this suite both Whisper builds trail Peel Listen 1 substantially on clean, noisy, long-form, and command English. Peel's 8-bit build reduced clean English WER by 0.21 points and its 0 dB noise WER by 1.69 points over the 4-bit build while decoding about 40% faster; fresh-profile load including the in-browser transfer was 11.6 seconds for 71 MB and 9.7 seconds for 46 MB. The long-form clips show that the 25-second splitting path preserves the references closely: Peel makes 5 errors in 172 words, while Whisper Tiny English makes 41 and Whisper Tiny timestamped makes 47. Treat these as directional numbers from one desktop machine; all raw edit counts and timings are in [`bench/results/stt-extended.json`](../bench/results/stt-extended.json).
+Entries above 100% come from insertions. Whisper Tiny remains the better multilingual choice in the language table, but on this suite both Whisper builds trail Peel Listen 1 substantially on clean, noisy, echo, long-form, and command English. Treat these as directional numbers from one desktop machine; all raw edit counts, confidence intervals, per-language rows, and timings are in [`bench/results/stt-extended.json`](../bench/results/stt-extended.json).
 
 ## Reproduce locally
 

@@ -211,12 +211,22 @@ App errors have no accuracy score. Omit `--corpus` to run the cold, warm, and
 disk-cached speed suite with the generated performance fixtures.
 
 For a wider quality check, `bun bench/stt-suite.mjs prepare`, `run`, and
-`report` build a 93-clip suite under `temp/stt-suite/`: 24 clean English FLEURS
-clips, English noise at +10 dB and 0 dB SNR, two long-form concatenations,
-three command samples, and six clips each in eight other languages. It runs
-selected models through the same Transcribe view and writes the compact summary
-to `bench/results/stt-extended.json`. See [Peel Listen 1](../docs/peel-listen-1.md)
-for the latest results and interpretation.
+`report` build a 112-clip suite under `temp/stt-suite/`: 24 clean English FLEURS
+clips, white and pink noise, light room echo, digital silence, three long-form
+concatenations, three command samples, and six clips each in eight other
+languages. It runs selected models through the same Transcribe view and writes
+the compact summary to `bench/results/stt-extended.json`. Add `--runs N` to
+`run` for repeated-run medians and tails. See [Peel Listen 1](../docs/peel-listen-1.md)
+and [STT benchmark and profiling](../docs/stt-profiling.md) for results and
+interpretation.
+
+For stage-level profiling without the UI, use `bun bench/profile-stt.mjs`
+(see `--help`-style options at the top of the file): it reports per-stage
+timings, counters, percentiles, optional threads and isolation controls, and
+optional Chrome traces. `bun bench/stt-regression.mjs capture` and `check`
+compare median speed and accuracy against
+`bench/results/stt-regression-baseline.json`; see
+[STT benchmark and profiling](../docs/stt-profiling.md).
 
 These are local, reproducible checks for the parts that dominate the app:
 the Qwen/Rumble log-mel frontend, video timeline interaction, media import,

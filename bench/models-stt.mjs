@@ -34,7 +34,11 @@ const fixture = (length) => resolve(`temp/perf/fixtures/speech-${length}.wav`);
 const warmup = argv.includes('--warmup');
 const portuguese = argv.includes('--pt-br');
 const corpusPath = opt('corpus', '');
-const metrics = { wer: wordErrorRate, cer: characterErrorRate };
+const metrics = {
+  wer: wordErrorRate,
+  cer: characterErrorRate,
+  false_trigger: (_reference, hypothesis) => hypothesis.trim() ? 1 : 0,
+};
 const corpus = corpusPath === 'jfk'
   ? [{ file: resolve('public/samples/jfk.wav'), reference: SAMPLE_TRANSCRIPT, metric: 'wer' }]
   : corpusPath ? await loadCorpus(corpusPath) : null;
@@ -173,7 +177,7 @@ for (const device of devices) {
         sample.metric = clip.metric;
         sample.errorRate = sample.error ? null : metrics[clip.metric](clip.reference, text);
       }
-      row.cases.push({ label, length, ...sample });
+      row.cases.push({ label, length, ...sample, text });
       console.error(`${model}/${row.variant} ${device} ${label} ${length}: wall ${sample.wallMs} ms · ${sample.stats || sample.outcome}${sample.error ? ' · ERROR ' + sample.error : ''}`);
       return sample;
     };
@@ -222,4 +226,4 @@ for (const device of devices) {
 mkdirSync('temp/perf/results', { recursive: true });
 const name = `temp/perf/results/${portuguese ? 'pt-br-' : ''}${warmup ? 'warm-' : ''}stt-${model}-${variant || 'default'}${corpus ? '-quality' : ''}${cpu > 1 ? `-cpu${cpu}` : ''}.json`;
 writeFileSync(opt('output', name), JSON.stringify({ benchmark: 'stt', corpus: corpusPath || null, base: BASE, results }, null, 2));
-console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));
+console.log(JSON.stringify(results.map((r) => ({ device: r.device, cases: r.cases.map(({ phase, head, text, storageDeltaMB, longTasks, longTaskMs, heapMB, stats, ...sample }) => sample) })), null, 2));

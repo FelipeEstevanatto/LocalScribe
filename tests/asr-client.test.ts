@@ -64,6 +64,11 @@ test('worker inference preserves the source buffer and the loaded engine across 
   expect(partial).toBe('kept');
   worker.reply({ type: 'result', id: 2, result: { text: 'done', frames: 1, tokenCount: 1 } });
   await expect(same).resolves.toHaveProperty('text', 'done');
+
+  const profiled = client.transcribe(samples, { profile: true });
+  expect(worker.request).toEqual({ type: 'transcribe', id: 3, samples: Float32Array.of(1, 2, 3), profile: true });
+  worker.reply({ type: 'result', id: 3, result: { text: 'profiled', frames: 1, tokenCount: 1, profile: { totalMs: 1, stages: {}, counters: {}, notes: {} } } });
+  await expect(profiled).resolves.toHaveProperty('profile.totalMs', 1);
   await client.dispose();
   expect(worker.terminated).toBe(true);
 });
