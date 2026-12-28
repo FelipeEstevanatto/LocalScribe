@@ -70,6 +70,7 @@ Other inputs use the browser’s Web Audio decoder, which loads the full decoded
 | **Omnilingual ASR 300M** | **~1.30 GB FP32 / 328 MB INT8** | 1,600+ languages | Meta: CER < 10 for 78% of languages | OmniASR CTC · raw waveform |
 | **Granite Speech 5.0 2B** | **~1.73 GB** | 6 languages + English translation | 2.43% WER on the 73-utterance LibriSpeech dummy set (4-bit ONNX) | Transformers.js / WebGPU |
 | **Whistle** | **~18 MB** (17 MB model + 1.3 MB engine) | English, German, French, Spanish, Italian, Dutch, Polish | Not published on the model card | Cactus WebAssembly engine · word timestamps |
+| **Peel Listen 1** | **46 MB 4-bit / 71 MB 8-bit** | English | 6.49% average WER on 7 English sets (8-bit, model card); 4.93% on our 12 FLEURS clips | TypeScript Kaldi fbank + Zipformer2 transducer on CPU/WASM, 4-path beam search, digits and punctuation |
 
 Fluid Speech Mini is the default English dictation model. Vision, Kokoro, Moonshine, Whisper, and Omnilingual default to FP32. Parakeet Redux defaults to the FP32 decoder with its losslessly packed ternary encoder. Choose a compact variant for lower download and memory requirements. Some browser exports have a single precision, and Fluid Speech Pro’s FP32 package exceeds the loader’s single-file limit.
 
@@ -151,6 +152,23 @@ decoder.int8.onnx
 The decoder emits KV **deltas**, which are copied into preallocated caches. The cache tensors must be passed at their full `max_total_len`; the export rejects shorter slices even though the dimension is symbolic. The int8 decoder stays on WASM because its dynamic-quantized matmuls and KV cache are not a good fit for WebGPU.
 
 Whisper log-mel is implemented in [`src/asr/whisper-mel.ts`](../../src/asr/whisper-mel.ts): 25 ms Hann window, 10 ms hop, 400-point FFT, 128 Slaney mel bins, `log10`, clamp, and `(x + 4) / 4`. The frame offset is Kaldi’s `t * 160 - 120`, not OpenAI Whisper’s `t * 160 - 200`.
+
+## Peel Listen 1 I/O
+
+```text
+encoder.int8.onnx   x        float32 [1, T, 80]    Kaldi 80-bin fbank
+                    x_lens   int64   [1]           valid fbank frames
+                 -> encoder_out       float32 [1, T/4, 512]
+                    encoder_out_lens  int64   [1]
+
+decoder.int8.onnx   y        int64   [N, 3]        last 3 tokens, padded with -1
+                 -> decoder_out float32 [N, 512]
+
+joiner.int8.onnx    encoder_out float32 [N, 512], decoder_out float32 [N, 512]
+                 -> logit       float32 [N, 500]
+```
+
+The frontend is a TypeScript port of kaldi-native-fbank: 16 kHz, 25 ms Povey window, 10 ms hop, no dither, DC removal, pre-emphasis 0.97, `snip_edges=false` with 120-sample reflection padding, 80 Kaldi-scale mel triangles from 20 Hz to 7600 Hz, and `ln(max(energy, FLT_EPSILON))`. Encoder frames advance every 40 ms. Decoding uses sherpa-onnx modified beam search with `max_active_paths=4`, log-sum-exp merging of identical paths, and length-normalized final selection. Token 0 is blank, token 7 is unknown (`<unk>`), and markers such as `<cap>`, `<upp>`, `<.>`, `<,>`, `<?>` are cleaned up after decoding; spoken numbers use the model's digit conversion. The 46 MB build uses 4-bit `MatMulNBits`; the 71 MB build uses 8-bit `DynamicQuantizeMatMul` and runs faster on WASM in our measurements.
 
 ## Granite Speech I/O
 

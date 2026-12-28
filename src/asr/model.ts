@@ -31,6 +31,7 @@ import { computeWhisperLogMel } from './whisper-mel.ts';
 import { getOrt, type OrtModule } from '../app/ort-runtime.ts';
 import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from '../ocr/paddleocr-vl-storage.ts';
 import type { QwenWebGpu } from './qwen-webgpu.ts';
+import { ZipformerEngine } from './zipformer.ts';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -56,6 +57,11 @@ import type { QwenWebGpu } from './qwen-webgpu.ts';
  *      decoder:      token [1,1] int64, h_in/c_in [2,1,640]
  *                 →  dec_out, h, c
  *      joint:        encoder_frame, dec_out → 8198 logits
+ *
+ * 3. ZIPFORMER (Peel Listen 1, src/asr/zipformer.ts):
+ *      encoder:      x [1,T,80] fbank, x_lens [1] -> encoder_out [1,T/4,512]
+ *      decoder:      y [N,3] int64 -> decoder_out [N,512]
+ *      joiner:       encoder_out [N,512], decoder_out [N,512] -> logit [N,500]
  *
  * Fluid Speech Pro is not a seq2seq encoder-decoder and does not use
  * `input_values` / `attention_mask` / a single `logits` output. TENSOR_ALIASES
@@ -2245,6 +2251,7 @@ export class AsrEngine {
   private granite: GraniteEngine | null = null;
   private transformersAsr: TransformersAsrEngine | null = null;
   private cactus: CactusModel | null = null;
+  private zipformer: ZipformerEngine | null = null;
   private omnilingualSession: OrtSession | null = null;
   private omnilingualTokens: OmnilingualTokens | null = null;
   private tokenizer: VocabularyTokenizer | null = null;
@@ -2297,6 +2304,7 @@ export class AsrEngine {
     }
 
     if (this.model.pipeline === 'cactus') return Boolean(this.cactus);
+    if (this.model.pipeline === 'zipformer') return Boolean(this.zipformer);
     if (this.model.pipeline === 'nemotron') return Boolean(this.nemotron);
     if (this.model.pipeline === 'cohere-asr') return Boolean(this.cohere);
     if (this.model.pipeline === 'qwen3-asr-webgpu') return Boolean(this.qwenWebGpu);
@@ -2425,6 +2433,7 @@ export class AsrEngine {
     if (this.nemotron) return this.nemotron.transcribe(samples, options);
     if (this.cohere) return this.cohere.transcribe(samples, options);
     if (this.qwenWebGpu) return this.qwenWebGpu.transcribe(samples, options);
+    if (this.zipformer) return this.zipformer.transcribe(samples, options);
 
     if (this.model.pipeline === 'fluid-mini-tdt') {
       return this.transcribeMini(samples, options);
@@ -3801,6 +3810,8 @@ export class AsrEngine {
 
       if (this.model.pipeline === 'fluid-mini-tdt') {
         await this.loadMiniSessions(ort, blobs, dataNameFor, signal);
+      } else if (this.model.pipeline === 'zipformer') {
+        await this.loadZipformerSessions(ort, blobs, signal);
       } else {
         await this.loadFusedSessions(ort, blobs, dataNameFor, signal);
       }
@@ -4244,6 +4255,55 @@ export class AsrEngine {
     this.backend = 'webgpu';
   }
 
+  private async loadZipformerSessions(
+    ort: OrtModule,
+    blobs: Map<ModelFileRole, ModelData>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const encoderBlob = blobs.get('encoderGraph');
+    const decoderBlob = blobs.get('decoderGraph');
+    const joinerBlob = blobs.get('jointGraph');
+    const vocabBlob = blobs.get('vocab');
+
+    if (!encoderBlob || !decoderBlob || !joinerBlob || !vocabBlob) {
+      throw new AppError('The model download is incomplete.', {
+        code: 'MODEL_FILES_MISSING',
+        hint: 'Clear the cached model and try again.',
+      });
+    }
+
+    const open = async (blob: ModelData, role: string) => createSession({
+      ort,
+      graph: await modelDataToArrayBuffer(blob),
+      label: `${this.model.name} ${role}`,
+      preferWebGPU: false,
+      onWarning: (message) => this.recordWarning(message),
+    });
+
+    this.emit({ phase: 'session', message: 'Loading the Zipformer encoder…' });
+    const encoderResult = await open(encoderBlob, 'encoder');
+    this.encoder = encoderResult.session;
+    this.backend = encoderResult.backend;
+
+    if (signal?.aborted) throw abortError();
+    if (this.disposed) throw abortError('Model loading was cancelled.');
+
+    const decoderResult = await open(decoderBlob, 'decoder');
+    this.decoder = decoderResult.session;
+
+    this.emit({ phase: 'session', message: 'Loading the Zipformer joiner…' });
+    const joinerResult = await open(joinerBlob, 'joiner');
+    this.joint = joinerResult.session;
+
+    this.zipformer = new ZipformerEngine(
+      ort,
+      this.encoder,
+      this.decoder,
+      this.joint,
+      await modelDataToText(vocabBlob),
+    );
+  }
+
   private async loadFusedSessions(
     ort: OrtModule,
     blobs: Map<ModelFileRole, ModelData>,
@@ -4624,6 +4684,7 @@ export class AsrEngine {
     this.encoder = null;
     this.decoder = null;
     this.embedding = null;
+    this.zipformer = null;
     this.nemotron = null;
     this.cohere = null;
     this.qwenWebGpu = null;

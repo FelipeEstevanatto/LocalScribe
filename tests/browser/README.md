@@ -26,3 +26,5 @@ bun tests/browser/browser-directory.mjs
 The scripts with hardcoded `/src/` imports run against the Vite dev server. Scripts that inspect the production shell, storage, routing, or SEO can run against a preview build.
 
 `browser-speech-repair.mjs` (`bun run check:speech-repair`) is a manual check that needs a running dev server, WebGPU, and network access for model downloads: it verifies all three speech-repair denoisers, Voice Isolator v1.5 caching and abort cleanup, the keep-all-speakers control, and the disabled option without WebGPU.
+
+`browser-peel-listen.mjs` (`bun run check:peel-listen`) is a manual check for Peel Listen 1. It needs a running dev server and downloads the 71 MB model once, then verifies the real Transcribe page transcript, both variant options, the CPU/WASM backend, and a cached second run that makes no Hugging Face requests.

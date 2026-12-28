@@ -38,7 +38,8 @@ export type ModelId =
   | 'qwen3-asr-1.7b'
   | 'omnilingual-300m'
   | 'granite-speech-5'
-  | 'whistle';
+  | 'whistle'
+  | 'peel-listen-1';
 
 export type ModelPipeline =
   | 'nemotron'
@@ -52,11 +53,12 @@ export type ModelPipeline =
   | 'whisper'
   | 'omnilingual'
   | 'granite-speech'
-  | 'cactus';
+  | 'cactus'
+  | 'zipformer';
 
 /** Browser engines without a WebGPU execution path. */
 export const WASM_ONLY_PIPELINES = new Set<ModelPipeline>([
-  'moonshine', 'whisper', 'nemotron', 'omnilingual', 'cactus',
+  'moonshine', 'whisper', 'nemotron', 'omnilingual', 'cactus', 'zipformer',
 ]);
 
 const WHISPER_LANGUAGES = [
@@ -215,6 +217,28 @@ const GRANITE_REVISION = 'a9cf1d13d045d65813b4bc80bde8fdd62db4c35c';
 
 const PHONON_REPO = 'enriqueag/phonon-2.5-onnx';
 const PHONON_REVISION = '5a76001bd8dfc058632290d2ef594236b7ca2bd4';
+
+const PEEL_REPO = 'BananaPeelLabs/peel-listen-1';
+const PEEL_REVISION = '53107e98fa259856a11193e615781767f2d0a968';
+const PEEL_FILES = (variant: '46mb' | '71mb'): ModelFileSeed[] => [
+  { role: 'config', name: 'config.json', size: 627 },
+  {
+    role: 'encoderGraph',
+    name: `${variant}/encoder.int8.onnx`,
+    size: variant === '46mb' ? 44_590_377 : 69_150_050,
+  },
+  {
+    role: 'decoderGraph',
+    name: `${variant}/decoder.int8.onnx`,
+    size: variant === '46mb' ? 1_217_088 : 1_317_934,
+  },
+  {
+    role: 'jointGraph',
+    name: `${variant}/joiner.int8.onnx`,
+    size: variant === '46mb' ? 162_913 : 261_395,
+  },
+  { role: 'vocab', name: `${variant}/tokens.txt`, size: 5_180 },
+];
 
 const EUROPEAN_25 = [
   'Bulgarian',
@@ -1224,6 +1248,44 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
         note:
           'Requires WebGPU: the 4-bit embedding uses GatherBlockQuantized, which has no CPU kernel. Transformers.js manages this model’s own cache and downloads, so it appears as one entry here; the runtime and model weights stay in the browser.',
         files: GRANITE_FILES,
+      },
+    ],
+  },
+  {
+    id: 'peel-listen-1',
+    name: 'Peel Listen 1',
+    family: 'Zipformer2 · 65M · sherpa-onnx',
+    pipeline: 'zipformer',
+    repo: PEEL_REPO,
+    revision: PEEL_REVISION,
+    description:
+      'A tiny English Zipformer transducer built for local voice assistants and dictation. The 8-bit build is faster and more accurate; the 4-bit build saves 25 MB. Both emit punctuation and normalize spoken numbers.',
+    languages: 'English',
+    languagesDetail: ['English'],
+    languageCount: 1,
+    wer: '6.49% average WER on 7 English sets (8-bit, model card)',
+    release: '2026-12-28',
+    license: 'Apache 2.0',
+    licenseUrl: 'https://huggingface.co/BananaPeelLabs/peel-listen-1',
+    cleanMode: false,
+    preferCpu: true,
+    chunkSeconds: 25,
+    bestFor: 'Fast English on any device',
+    defaultVariant: '71mb',
+    variants: [
+      {
+        id: '71mb',
+        label: '8-bit · 71 MB',
+        approxBytes: 70_735_186,
+        note: 'The recommended build. Uses DynamicQuantizeMatMul, which is faster than MatMulNBits on WASM and slightly more accurate.',
+        files: () => PEEL_FILES('71mb'),
+      },
+      {
+        id: '46mb',
+        label: '4-bit · 46 MB',
+        approxBytes: 45_976_185,
+        note: 'The smallest build. Uses MatMulNBits and still runs on CPU/WASM; best when the download must stay small.',
+        files: () => PEEL_FILES('46mb'),
       },
     ],
   },

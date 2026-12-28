@@ -37,6 +37,15 @@ ONNX conversion: https://huggingface.co/TypeWhisper/Rumble-2-Flash-sherpa-onnx-i
 License: Apache 2.0
          https://www.apache.org/licenses/LICENSE-2.0
 
+Peel Listen 1 (sherpa-onnx Zipformer2)
+--------------------------------------
+Model: Peel Listen 1 by BananaPeelLabs, based on SpeedASR-v1-65M by SpeedAudio
+Source: https://huggingface.co/BananaPeelLabs/peel-listen-1
+License: Apache 2.0
+         https://www.apache.org/licenses/LICENSE-2.0
+Browser frontend, decoder loop, and text cleanup are adapted from Apache-2.0
+implementations in the sherpa-onnx project and Peel Listen 1's peel_listen.py.
+
 Qwen3-ASR 0.6B (sherpa-onnx int8)
 ---------------------------------
 Model: Qwen3-ASR 0.6B by Alibaba Cloud

@@ -22,11 +22,11 @@ try {
   await page.waitForSelector('.map-row');
   const measured = page.locator('[data-source="benchmark"]');
   expect(await page.inputValue('[data-scope]')).toBe('benchmark');
-  expect(await measured.locator('.map-row').count()).toBe(20);
+  expect(await measured.locator('.map-row').count()).toBe(21);
   const dates = section => section.locator('.map-row .map-date time').evaluateAll(nodes => nodes.map(n => n.dateTime));
   await measured.locator('[data-sort="release"]').click();
   const newest = await dates(measured);
-  expect(newest.length).toBe(20);
+  expect(newest.length).toBe(21);
   expect(newest).toEqual([...newest].sort().reverse());
   await page.selectOption('[data-order]', 'error');
   const numbers = column => measured.locator('.map-row summary > :nth-child(' + column + ')').evaluateAll(
@@ -60,7 +60,7 @@ try {
   expect(await measured.locator('.bench-method').innerText()).toContain('RTX 3060 Ti');
   await page.selectOption('[data-scope]', 'reference');
   expect(await page.locator('.map-group').count()).toBe(4);
-  expect(await page.locator('.map-row').count()).toBe(20);
+  expect(await page.locator('.map-row').count()).toBe(21);
   const board = page.locator('[data-source="leaderboard"]');
   const first = () => board.locator('.map-row').first().getAttribute('data-point');
   expect(await first()).toBe('cohere-full');
@@ -143,7 +143,7 @@ try {
   expect(await page.isVisible('#clean-mode-field')).toBe(true);
   await panel('att-extra');
   await page.click('[data-dataset="trials"]');
-  expect(await page.locator('[data-trial] time').count()).toBe(14);
+  expect(await page.locator('[data-trial] time').count()).toBe(15);
   await page.selectOption('[data-extra-order]', 'old');
   expect(await page.locator('[data-trial]').first().getAttribute('data-trial')).toBe('parakeet-ultra');
   await page.selectOption('[data-extra-order]', '');

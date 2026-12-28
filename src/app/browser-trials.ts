@@ -29,6 +29,7 @@ export function browserTrials(order = '') {
           ['nemotron-streaming', '<button data-trial="nemotron-streaming">Nemotron 3.5 →</button><span>7.62%</span><span>29.0 s</span>'],
           ['whistle', '<button data-trial="whistle">Whistle →</button><span>9.84%</span><span>2.9 s</span>'],
           ['omnilingual-300m', '<button data-trial="omnilingual-300m" data-variant="int8">Omnilingual INT8 →</button><span>29.13%</span><span>9.8 s</span>'],
+          ['peel-listen-1', '<button data-trial="peel-listen-1">Peel Listen 1 →</button><span>4.76%</span><span>0.6 s</span>'],
         ])}
       </div>
     </section>

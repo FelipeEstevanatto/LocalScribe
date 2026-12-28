@@ -1,0 +1,654 @@
+{
+  "corpus": {
+    "clips": 93,
+    "categories": [
+      {
+        "id": "clean-en",
+        "clips": 24
+      },
+      {
+        "id": "noise-10db",
+        "clips": 8
+      },
+      {
+        "id": "noise-0db",
+        "clips": 8
+      },
+      {
+        "id": "long",
+        "clips": 2
+      },
+      {
+        "id": "commands",
+        "clips": 3
+      },
+      {
+        "id": "multilingual",
+        "clips": 48
+      }
+    ],
+    "languages": {
+      "en": 24,
+      "pt-BR": 6,
+      "fr": 6,
+      "de": 6,
+      "ja": 6,
+      "ko": 6,
+      "ru": 6,
+      "hi": 6,
+      "zh": 6
+    },
+    "sources": {
+      "clean": "google/fleurs validation rows 0-23 for en_us and 0-5 for eight other languages",
+      "noise": "white noise at +10 dB and 0 dB SNR on 8 English clips each",
+      "long": "two 5-clip concatenations with 450 ms gaps",
+      "commands": "Peel publisher command samples and the bundled JFK clip"
+    }
+  },
+  "models": [
+    {
+      "id": "peel-listen-1",
+      "variant": "46mb",
+      "device": "cpu",
+      "backend": "wasm",
+      "loadSeconds": 9.7,
+      "groups": {
+        "clean-en": {
+          "clips": 24,
+          "seconds": 202,
+          "metric": "wer",
+          "units": 473,
+          "errors": 20,
+          "errorRate": 4.23,
+          "medianMs": 288.4,
+          "rtfx": 26.65
+        },
+        "noise-10db": {
+          "clips": 8,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 7,
+          "errorRate": 5.51,
+          "medianMs": 261.9,
+          "rtfx": 27.69
+        },
+        "noise-0db": {
+          "clips": 8,
+          "seconds": 77.7,
+          "metric": "wer",
+          "units": 178,
+          "errors": 42,
+          "errorRate": 23.6,
+          "medianMs": 374.3,
+          "rtfx": 25.54
+        },
+        "long": {
+          "clips": 2,
+          "seconds": 84.88,
+          "metric": "wer",
+          "units": 172,
+          "errors": 5,
+          "errorRate": 2.91,
+          "medianMs": 1391.4,
+          "rtfx": 30.5
+        },
+        "commands": {
+          "clips": 3,
+          "seconds": 19.5,
+          "metric": "wer",
+          "units": 40,
+          "errors": 0,
+          "errorRate": 0,
+          "medianMs": 184.6,
+          "rtfx": 27.49
+        }
+      },
+      "english": {
+        "clips": 45,
+        "seconds": 444.08,
+        "metric": "wer",
+        "units": 990,
+        "errors": 74,
+        "errorRate": 7.47,
+        "medianMs": 294.1,
+        "rtfx": 27.28
+      },
+      "languages": {
+        "pt-BR": {
+          "clips": 6,
+          "seconds": 66.3,
+          "metric": "wer",
+          "units": 119,
+          "errors": 106,
+          "errorRate": 89.08,
+          "medianMs": 399.4,
+          "rtfx": 29.49
+        },
+        "fr": {
+          "clips": 6,
+          "seconds": 59.58,
+          "metric": "wer",
+          "units": 155,
+          "errors": 142,
+          "errorRate": 91.61,
+          "medianMs": 301.5,
+          "rtfx": 27.99
+        },
+        "de": {
+          "clips": 6,
+          "seconds": 67.8,
+          "metric": "wer",
+          "units": 125,
+          "errors": 104,
+          "errorRate": 83.2,
+          "medianMs": 411.2,
+          "rtfx": 28.91
+        },
+        "ja": {
+          "clips": 6,
+          "seconds": 73.08,
+          "metric": "cer",
+          "units": 270,
+          "errors": 425,
+          "errorRate": 157.41,
+          "medianMs": 369.1,
+          "rtfx": 28.73
+        },
+        "ko": {
+          "clips": 6,
+          "seconds": 95.52,
+          "metric": "wer",
+          "units": 128,
+          "errors": 132,
+          "errorRate": 103.13,
+          "medianMs": 596.5,
+          "rtfx": 25.93
+        },
+        "ru": {
+          "clips": 6,
+          "seconds": 63.3,
+          "metric": "wer",
+          "units": 107,
+          "errors": 109,
+          "errorRate": 101.87,
+          "medianMs": 386.7,
+          "rtfx": 28.25
+        },
+        "hi": {
+          "clips": 6,
+          "seconds": 78.12,
+          "metric": "wer",
+          "units": 278,
+          "errors": 278,
+          "errorRate": 100,
+          "medianMs": 448.4,
+          "rtfx": 29.04
+        },
+        "zh": {
+          "clips": 6,
+          "seconds": 70.72,
+          "metric": "cer",
+          "units": 173,
+          "errors": 285,
+          "errorRate": 164.74,
+          "medianMs": 391.8,
+          "rtfx": 28.26
+        }
+      }
+    },
+    {
+      "id": "peel-listen-1",
+      "variant": "71mb",
+      "device": "cpu",
+      "backend": "wasm",
+      "loadSeconds": 11.6,
+      "groups": {
+        "clean-en": {
+          "clips": 24,
+          "seconds": 202,
+          "metric": "wer",
+          "units": 473,
+          "errors": 19,
+          "errorRate": 4.02,
+          "medianMs": 201.8,
+          "rtfx": 37.34
+        },
+        "noise-10db": {
+          "clips": 8,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 8,
+          "errorRate": 6.3,
+          "medianMs": 188.3,
+          "rtfx": 39.2
+        },
+        "noise-0db": {
+          "clips": 8,
+          "seconds": 77.7,
+          "metric": "wer",
+          "units": 178,
+          "errors": 39,
+          "errorRate": 21.91,
+          "medianMs": 231.7,
+          "rtfx": 38.34
+        },
+        "long": {
+          "clips": 2,
+          "seconds": 84.88,
+          "metric": "wer",
+          "units": 172,
+          "errors": 5,
+          "errorRate": 2.91,
+          "medianMs": 999.4,
+          "rtfx": 42.47
+        },
+        "commands": {
+          "clips": 3,
+          "seconds": 19.5,
+          "metric": "wer",
+          "units": 40,
+          "errors": 0,
+          "errorRate": 0,
+          "medianMs": 117.3,
+          "rtfx": 42.39
+        }
+      },
+      "english": {
+        "clips": 45,
+        "seconds": 444.08,
+        "metric": "wer",
+        "units": 990,
+        "errors": 71,
+        "errorRate": 7.17,
+        "medianMs": 199,
+        "rtfx": 38.87
+      },
+      "languages": {
+        "pt-BR": {
+          "clips": 6,
+          "seconds": 66.3,
+          "metric": "wer",
+          "units": 119,
+          "errors": 109,
+          "errorRate": 91.6,
+          "medianMs": 274.3,
+          "rtfx": 40.62
+        },
+        "fr": {
+          "clips": 6,
+          "seconds": 59.58,
+          "metric": "wer",
+          "units": 155,
+          "errors": 145,
+          "errorRate": 93.55,
+          "medianMs": 258.8,
+          "rtfx": 36.97
+        },
+        "de": {
+          "clips": 6,
+          "seconds": 67.8,
+          "metric": "wer",
+          "units": 125,
+          "errors": 102,
+          "errorRate": 81.6,
+          "medianMs": 271.6,
+          "rtfx": 39.44
+        },
+        "ja": {
+          "clips": 6,
+          "seconds": 73.08,
+          "metric": "cer",
+          "units": 270,
+          "errors": 427,
+          "errorRate": 158.15,
+          "medianMs": 266.2,
+          "rtfx": 41.74
+        },
+        "ko": {
+          "clips": 6,
+          "seconds": 95.52,
+          "metric": "wer",
+          "units": 128,
+          "errors": 130,
+          "errorRate": 101.56,
+          "medianMs": 392.8,
+          "rtfx": 41.59
+        },
+        "ru": {
+          "clips": 6,
+          "seconds": 63.3,
+          "metric": "wer",
+          "units": 107,
+          "errors": 109,
+          "errorRate": 101.87,
+          "medianMs": 268.9,
+          "rtfx": 38.81
+        },
+        "hi": {
+          "clips": 6,
+          "seconds": 78.12,
+          "metric": "wer",
+          "units": 278,
+          "errors": 278,
+          "errorRate": 100,
+          "medianMs": 310.6,
+          "rtfx": 42.24
+        },
+        "zh": {
+          "clips": 6,
+          "seconds": 70.72,
+          "metric": "cer",
+          "units": 173,
+          "errors": 214,
+          "errorRate": 123.7,
+          "medianMs": 279.6,
+          "rtfx": 42.47
+        }
+      }
+    },
+    {
+      "id": "whisper-tiny-en",
+      "variant": "fp32",
+      "device": "cpu",
+      "backend": "wasm",
+      "loadSeconds": 18.3,
+      "groups": {
+        "clean-en": {
+          "clips": 24,
+          "seconds": 202,
+          "metric": "wer",
+          "units": 473,
+          "errors": 43,
+          "errorRate": 9.09,
+          "medianMs": 669.8,
+          "rtfx": 12.39
+        },
+        "noise-10db": {
+          "clips": 8,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 44,
+          "errorRate": 34.65,
+          "medianMs": 637.1,
+          "rtfx": 11.86
+        },
+        "noise-0db": {
+          "clips": 8,
+          "seconds": 77.7,
+          "metric": "wer",
+          "units": 178,
+          "errors": 161,
+          "errorRate": 90.45,
+          "medianMs": 703.5,
+          "rtfx": 13.07
+        },
+        "long": {
+          "clips": 2,
+          "seconds": 84.88,
+          "metric": "wer",
+          "units": 172,
+          "errors": 41,
+          "errorRate": 23.84,
+          "medianMs": 1674.6,
+          "rtfx": 25.34
+        },
+        "commands": {
+          "clips": 3,
+          "seconds": 19.5,
+          "metric": "wer",
+          "units": 40,
+          "errors": 13,
+          "errorRate": 32.5,
+          "medianMs": 547.7,
+          "rtfx": 9.91
+        }
+      },
+      "english": {
+        "clips": 45,
+        "seconds": 444.08,
+        "metric": "wer",
+        "units": 990,
+        "errors": 302,
+        "errorRate": 30.51,
+        "medianMs": 660.7,
+        "rtfx": 13.61
+      },
+      "languages": {
+        "pt-BR": {
+          "clips": 6,
+          "seconds": 66.3,
+          "metric": "wer",
+          "units": 119,
+          "errors": 431,
+          "errorRate": 362.18,
+          "medianMs": 649.9,
+          "rtfx": 7.84
+        },
+        "fr": {
+          "clips": 6,
+          "seconds": 59.58,
+          "metric": "wer",
+          "units": 155,
+          "errors": 164,
+          "errorRate": 105.81,
+          "medianMs": 749.6,
+          "rtfx": 14.08
+        },
+        "de": {
+          "clips": 6,
+          "seconds": 67.8,
+          "metric": "wer",
+          "units": 125,
+          "errors": 162,
+          "errorRate": 129.6,
+          "medianMs": 738.4,
+          "rtfx": 12.61
+        },
+        "ja": {
+          "clips": 6,
+          "seconds": 73.08,
+          "metric": "cer",
+          "units": 270,
+          "errors": 1806,
+          "errorRate": 668.89,
+          "medianMs": 649.2,
+          "rtfx": 9.88
+        },
+        "ko": {
+          "clips": 6,
+          "seconds": 95.52,
+          "metric": "wer",
+          "units": 128,
+          "errors": 257,
+          "errorRate": 200.78,
+          "medianMs": 680.9,
+          "rtfx": 12.07
+        },
+        "ru": {
+          "clips": 6,
+          "seconds": 63.3,
+          "metric": "wer",
+          "units": 107,
+          "errors": 231,
+          "errorRate": 215.89,
+          "medianMs": 789.4,
+          "rtfx": 10.61
+        },
+        "hi": {
+          "clips": 6,
+          "seconds": 78.12,
+          "metric": "wer",
+          "units": 278,
+          "errors": 693,
+          "errorRate": 249.28,
+          "medianMs": 953.7,
+          "rtfx": 7.47
+        },
+        "zh": {
+          "clips": 6,
+          "seconds": 70.72,
+          "metric": "cer",
+          "units": 173,
+          "errors": 1332,
+          "errorRate": 769.94,
+          "medianMs": 532.3,
+          "rtfx": 9.32
+        }
+      }
+    },
+    {
+      "id": "whisper-tiny-timestamped",
+      "variant": "fp32",
+      "device": "cpu",
+      "backend": "wasm",
+      "loadSeconds": 18.9,
+      "groups": {
+        "clean-en": {
+          "clips": 24,
+          "seconds": 202,
+          "metric": "wer",
+          "units": 473,
+          "errors": 60,
+          "errorRate": 12.68,
+          "medianMs": 810.7,
+          "rtfx": 9.7
+        },
+        "noise-10db": {
+          "clips": 8,
+          "seconds": 60,
+          "metric": "wer",
+          "units": 127,
+          "errors": 40,
+          "errorRate": 31.5,
+          "medianMs": 736.9,
+          "rtfx": 10.47
+        },
+        "noise-0db": {
+          "clips": 8,
+          "seconds": 77.7,
+          "metric": "wer",
+          "units": 178,
+          "errors": 553,
+          "errorRate": 310.67,
+          "medianMs": 929.5,
+          "rtfx": 6.12
+        },
+        "long": {
+          "clips": 2,
+          "seconds": 84.88,
+          "metric": "wer",
+          "units": 172,
+          "errors": 47,
+          "errorRate": 27.33,
+          "medianMs": 2486.1,
+          "rtfx": 17.07
+        },
+        "commands": {
+          "clips": 3,
+          "seconds": 19.5,
+          "metric": "wer",
+          "units": 40,
+          "errors": 18,
+          "errorRate": 45,
+          "medianMs": 750,
+          "rtfx": 9.11
+        }
+      },
+      "english": {
+        "clips": 45,
+        "seconds": 444.08,
+        "metric": "wer",
+        "units": 990,
+        "errors": 718,
+        "errorRate": 72.53,
+        "medianMs": 771.8,
+        "rtfx": 9.58
+      },
+      "languages": {
+        "pt-BR": {
+          "clips": 6,
+          "seconds": 66.3,
+          "metric": "wer",
+          "units": 119,
+          "errors": 37,
+          "errorRate": 31.09,
+          "medianMs": 1072.6,
+          "rtfx": 11.04
+        },
+        "fr": {
+          "clips": 6,
+          "seconds": 59.58,
+          "metric": "wer",
+          "units": 155,
+          "errors": 80,
+          "errorRate": 51.61,
+          "medianMs": 979.7,
+          "rtfx": 8.43
+        },
+        "de": {
+          "clips": 6,
+          "seconds": 67.8,
+          "metric": "wer",
+          "units": 125,
+          "errors": 36,
+          "errorRate": 28.8,
+          "medianMs": 955,
+          "rtfx": 10.47
+        },
+        "ja": {
+          "clips": 6,
+          "seconds": 73.08,
+          "metric": "cer",
+          "units": 270,
+          "errors": 88,
+          "errorRate": 32.59,
+          "medianMs": 938.6,
+          "rtfx": 12.25
+        },
+        "ko": {
+          "clips": 6,
+          "seconds": 95.52,
+          "metric": "wer",
+          "units": 128,
+          "errors": 62,
+          "errorRate": 48.44,
+          "medianMs": 1457.4,
+          "rtfx": 10.74
+        },
+        "ru": {
+          "clips": 6,
+          "seconds": 63.3,
+          "metric": "wer",
+          "units": 107,
+          "errors": 31,
+          "errorRate": 28.97,
+          "medianMs": 1123.2,
+          "rtfx": 9.92
+        },
+        "hi": {
+          "clips": 6,
+          "seconds": 78.12,
+          "metric": "wer",
+          "units": 278,
+          "errors": 465,
+          "errorRate": 167.27,
+          "medianMs": 1408.5,
+          "rtfx": 7.4
+        },
+        "zh": {
+          "clips": 6,
+          "seconds": 70.72,
+          "metric": "cer",
+          "units": 173,
+          "errors": 55,
+          "errorRate": 31.79,
+          "medianMs": 903.2,
+          "rtfx": 12.02
+        }
+      }
+    }
+  ]
+}

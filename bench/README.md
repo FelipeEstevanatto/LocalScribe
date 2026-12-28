@@ -193,7 +193,10 @@ bun bench/models-stt.mjs --model rumble-2-flash --device webgpu --runs 1 --corpu
 Each entry in the JSON corpus identifies an audio file relative to the manifest.
 The metric defaults to WER. Use CER for unspaced text such as Mandarin. Both
 metrics ignore punctuation and case. The optional `language` must match a model
-language setting. Omit it for automatic detection.
+language setting. Omit it for automatic detection. An optional
+`languageOptions` array lists candidate language prompt names; the runner picks
+the first one that the selected model exposes and leaves models without
+language controls alone.
 
 ```json
 [
@@ -206,6 +209,14 @@ Reports under `temp/perf/results/` show the backend, whether it matched the
 requested device, and an outcome for each clip. Empty results score 100% error.
 App errors have no accuracy score. Omit `--corpus` to run the cold, warm, and
 disk-cached speed suite with the generated performance fixtures.
+
+For a wider quality check, `bun bench/stt-suite.mjs prepare`, `run`, and
+`report` build a 93-clip suite under `temp/stt-suite/`: 24 clean English FLEURS
+clips, English noise at +10 dB and 0 dB SNR, two long-form concatenations,
+three command samples, and six clips each in eight other languages. It runs
+selected models through the same Transcribe view and writes the compact summary
+to `bench/results/stt-extended.json`. See [Peel Listen 1](../docs/peel-listen-1.md)
+for the latest results and interpretation.
 
 These are local, reproducible checks for the parts that dominate the app:
 the Qwen/Rumble log-mel frontend, video timeline interaction, media import,

@@ -75,6 +75,7 @@ bun run typecheck
 - [Media engine plan](docs/notes/media-engine-plan.md)
 - [Stem Splitter benchmarks](docs/stem-splitter.md)
 - [Voice Isolator v1.5 in Speech repair](docs/voice-isolator-v15.md)
+- [Peel Listen 1](docs/peel-listen-1.md)
 - [Compact OCR candidates](docs/compact-ocr.md)
 - [Quick tools verification](docs/quick-tools-verification.md)
 - [Media engine benchmark results](bench/results/README.md)

@@ -45,7 +45,9 @@ async function loadCorpus(path) {
   return cases.map((clip) => {
     const metric = clip?.metric ?? 'wer';
     if (typeof clip?.file !== 'string' || typeof clip.reference !== 'string' || !Object.hasOwn(metrics, metric)
-      || (clip.language !== undefined && typeof clip.language !== 'string')) {
+      || (clip.language !== undefined && typeof clip.language !== 'string')
+      || (clip.languageOptions !== undefined &&
+        (!Array.isArray(clip.languageOptions) || clip.languageOptions.some((name) => typeof name !== 'string')))) {
       throw new Error('Each corpus clip must have a file, reference, and a valid WER or CER metric.');
     }
     metrics[metric](clip.reference, '');
@@ -186,11 +188,16 @@ for (const device of devices) {
         });
         if (sample.error) throw new Error(sample.error);
       }
+      const promptOptions = await page.locator('#language-select option')
+        .evaluateAll((options) => options.map((option) => option.value));
       for (const item of corpus) {
         const clip = language ? { ...item, language } : item;
-        if ((clip.language !== undefined || await page.locator('#language-select option').count()) &&
-            await page.inputValue('#language-select') !== (clip.language ?? '')) {
-          await page.selectOption('#language-select', clip.language ?? '', { force: true });
+        if (promptOptions.length) {
+          const prompt = clip.languageOptions?.find((name) => promptOptions.includes(name))
+            ?? (clip.language && promptOptions.includes(clip.language) ? clip.language : '');
+          if (await page.inputValue('#language-select') !== prompt) {
+            await page.selectOption('#language-select', prompt, { force: true });
+          }
         }
         for (let run = 0; run < runs; run += 1) await record('quality', clip.file, clip);
       }
