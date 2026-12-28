@@ -96,7 +96,7 @@ export class PhononPlugin implements TtsPlugin {
     { label: 'License', value: 'Apache 2.0' },
   ];
   readonly caveat =
-    'Runs on the CPU with up to three threads in a worker, or on WebGPU where that is faster. The model downloads once and stays in the browser cache. The speed slider does not affect Phonon.';
+    'Runs on the CPU with up to three threads in a worker, or on WebGPU when that is faster. The model downloads once and stays in the browser cache. The speed slider does not affect Phonon.';
   readonly link = { href: 'https://huggingface.co/gradium/phonon-31m-en', text: 'Model card ↗' };
   readonly downloadHint = 'First generation downloads about 65 MB and caches it locally. Playback starts while it is still speaking.';
   readonly usesSpeed = false;
@@ -148,11 +148,16 @@ export class PhononPlugin implements TtsPlugin {
     const stream = this.instance.stream(text, { signal });
     const chunks: Float32Array[] = [];
     let samples = 0;
+    let lastProgress = 0;
     for await (const pcm of stream) {
       chunks.push(pcm);
       samples += pcm.length;
       onChunk?.(pcm, stream.sampleRate);
-      onProgress?.(null, `Speaking · ${(samples / stream.sampleRate).toFixed(1)} s generated`);
+      const now = performance.now();
+      if (now - lastProgress >= 80) {
+        lastProgress = now;
+        onProgress?.(null, `Speaking · ${(samples / stream.sampleRate).toFixed(1)} s generated`);
+      }
     }
     await stream.done;
     signal?.throwIfAborted();
@@ -184,8 +189,11 @@ const SUPERTONIC_GRAPHS = {
 type SupertonicGraph = keyof typeof SUPERTONIC_GRAPHS;
 const SUPERTONIC_INDEXER = { file: 'onnx/unicode_indexer.json', bytes: 277_676 };
 const SUPERTONIC_BYTES = Object.values(SUPERTONIC_GRAPHS).reduce((sum, graph) => sum + graph.bytes, 0) + SUPERTONIC_INDEXER.bytes;
-/** Matches the reference web demo. */
-const SUPERTONIC_STEPS = 8;
+/**
+ * Seven steps matched the eight-step default on our Portuguese checks, where
+ * six steps dropped UTMOS, while removing one vector-estimator pass per chunk.
+ */
+const SUPERTONIC_STEPS = 7;
 const SUPERTONIC_RATE = 44_100;
 const SUPERTONIC_CHUNK = 512;
 const SUPERTONIC_COMPRESS = 6;
@@ -444,6 +452,7 @@ export class SupertonicPlugin implements TtsPlugin {
     const chunks = supertonicChunks(text, lang);
     const silence = new Float32Array(Math.floor(0.3 * SUPERTONIC_RATE));
     const parts: Float32Array[] = [];
+    let samples = 0;
     // Speed 1 in this app maps to the reference demo's default of 1.05.
     const pace = Math.max(0.5, Math.min(2, speed * 1.05));
     for (let index = 0; index < chunks.length; index += 1) {
@@ -453,18 +462,20 @@ export class SupertonicPlugin implements TtsPlugin {
       });
       if (index > 0) {
         parts.push(silence);
+        samples += silence.length;
         onChunk?.(silence, SUPERTONIC_RATE);
       }
       parts.push(pcm);
+      samples += pcm.length;
       onChunk?.(pcm, SUPERTONIC_RATE);
     }
-    const samples = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
+    const joined = new Float32Array(samples);
     let offset = 0;
     for (const part of parts) {
-      samples.set(part, offset);
+      joined.set(part, offset);
       offset += part.length;
     }
-    return { samples, sampleRate: SUPERTONIC_RATE };
+    return { samples: joined, sampleRate: SUPERTONIC_RATE };
   }
 
   get runsOn(): string {

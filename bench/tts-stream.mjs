@@ -1,7 +1,9 @@
 /**
  * Measures Phonon streaming and the browser's Web Audio context lifecycle.
- * Run `bun bench/tts-stream.mjs baseline 5` against the dev server on port 5174.
- * Use a different label for the follow-up run to preserve the baseline.
+ * The player keeps one shared AudioContext per sample rate, so the
+ * `liveAfterDrain` summary should be 1 after the first generation rather than
+ * dropping to 0. Run `bun bench/tts-stream.mjs baseline 5` against the dev
+ * server on port 5174. Use a different label for the follow-up run.
  */
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';

@@ -2,7 +2,7 @@ import type { TtsPlugin } from './tts-plugins.ts';
 import type { KokoroMode, TtsResult, TtsFormat, TtsOutput } from './tts.ts';
 import { KOKORO_VOICES, ttsResultFromSamples, TinyVocaEngine, TTS_FORMATS, KokoroEngine, convertTtsResult } from './tts.ts';
 import type { ReverbProgress, ReverbVoice } from './reverb.ts';
-import { REVERB_LANGUAGES, ReverbEngine, REVERB_LICENSE } from './reverb.ts';
+import { REVERB_LANGUAGES, REVERB_STEPS, ReverbEngine, REVERB_LICENSE } from './reverb.ts';
 import type { WoofProgress } from './woof-tts.ts';
 import { WOOF_VOICES, WoofTtsEngine, WOOF_LICENSE } from './woof-tts.ts';
 import { errorMessage as describeError, isAbortError } from '../app/errors.ts';
@@ -146,6 +146,7 @@ export function renderVoiceSelection(): void {
 
 export async function previewVoice(id: string): Promise<void> {
   if (runtime.ttsBusy || runtime.previewBusy) return;
+  await runtime.webgpuReady;
 
   const key = runtime.ttsModelId === 'kokoro'
     ? `${runtime.ttsModelId}:${kokoroMode()}:${id}`
@@ -715,42 +716,82 @@ export function renderTtsModel(): void {
   }
 }
 
+interface PlaybackOutput {
+  context: AudioContext;
+  sources: Set<AudioBufferSourceNode>;
+}
+
+// Creating and closing an AudioContext costs tens of milliseconds on some
+// systems. Keep one context per sample rate for the page lifetime and cancel
+// the previous generation when a new one starts playing.
+const playbackOutputs = new Map<number, PlaybackOutput>();
+
+function playbackOutput(sampleRate: number): PlaybackOutput {
+  let output = playbackOutputs.get(sampleRate);
+  if (!output || output.context.state === 'closed') {
+    output = { context: new AudioContext({ sampleRate }), sources: new Set() };
+    playbackOutputs.set(sampleRate, output);
+  }
+  if (output.context.state === 'suspended') {
+    void output.context.resume().catch(() => undefined);
+  }
+  return output;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    for (const output of playbackOutputs.values()) {
+      void output.context.close().catch(() => undefined);
+    }
+    playbackOutputs.clear();
+  });
+}
+
 export class LivePlayer {
-  private context: AudioContext | null = null;
+  private output: PlaybackOutput | null = null;
   private at = 0;
-  private pendingSources = 0;
-  private finished = false;
+  private sources = new Set<AudioBufferSourceNode>();
 
   push(pcm: Float32Array, sampleRate: number): void {
-    this.context ??= new AudioContext({ sampleRate });
-    const buffer = this.context.createBuffer(1, pcm.length, sampleRate);
+    if (!this.output) {
+      const output = playbackOutput(sampleRate);
+      for (const source of output.sources) {
+        try { source.stop(); } catch { /* already stopped */ }
+        try { source.disconnect(); } catch { /* already disconnected */ }
+      }
+      output.sources.clear();
+      this.output = output;
+    }
+    const { context, sources } = this.output;
+    const buffer = context.createBuffer(1, pcm.length, sampleRate);
     buffer.getChannelData(0).set(pcm);
-    const source = this.context.createBufferSource();
+    const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.context.destination);
+    source.connect(context.destination);
     source.addEventListener('ended', () => {
-      this.pendingSources -= 1;
-      this.closeWhenFinished();
+      sources.delete(source);
+      this.sources.delete(source);
+      try { source.disconnect(); } catch { /* context may be gone */ }
     }, { once: true });
     // A short lead keeps the first chunks from underrunning.
-    this.at = Math.max(this.at, this.context.currentTime + 0.12);
+    this.at = Math.max(this.at, context.currentTime + 0.12);
     source.start(this.at);
-    this.pendingSources += 1;
+    sources.add(source);
+    this.sources.add(source);
     this.at += buffer.duration;
   }
 
   finish(): void {
-    this.finished = true;
-    this.closeWhenFinished();
-  }
-
-  private closeWhenFinished(): void {
-    if (this.finished && this.pendingSources === 0) this.stop();
+    // Scheduled sources continue playing in the shared context.
   }
 
   stop(): void {
-    void this.context?.close().catch(() => undefined);
-    this.context = null;
+    for (const source of this.sources) {
+      try { source.stop(); } catch { /* already stopped */ }
+      try { source.disconnect(); } catch { /* already disconnected */ }
+      this.output?.sources.delete(source);
+    }
+    this.sources.clear();
   }
 }
 
@@ -801,6 +842,8 @@ export async function generateSpeech(): Promise<void> {
     return;
   }
 
+  // Plugin and engine backend selection depends on WebGPU availability.
+  await runtime.webgpuReady;
   const format = runtime.ttsFormatId;
 
   runtime.ttsBusy = true;
@@ -942,7 +985,7 @@ export async function generateSpeech(): Promise<void> {
       const audio = await runtime.reverbEngine.speak(
         text,
         voice,
-        { steps: 8, seed: 0 },
+        { steps: REVERB_STEPS, seed: 0 },
         (done, total) => {
           const percent = total > 0 ? 92 + (done / total) * 8 : 92;
           els.ttsProgressLabel.textContent = `Cloning the reference voice · ${Math.min(
@@ -1017,6 +1060,12 @@ export async function generateSpeech(): Promise<void> {
       els.ttsMeta.dataset.backend = runtime.woofEngine.backend;
       els.ttsMeta.textContent += ' · ' + (runtime.woofEngine.backend === 'Hybrid' ? 'WebGPU + CPU' : runtime.woofEngine.backend);
     }
+    if (!els.ttsMeta.dataset.backend) {
+      const runsOn = plugin && 'runsOn' in plugin
+        ? String((plugin as { runsOn?: string }).runsOn ?? '')
+        : runtime.ttsModelId === 'reverb' ? 'WebGPU' : runtime.ttsEngine ? 'CPU (WASM)' : '';
+      if (runsOn) els.ttsMeta.dataset.backend = runsOn;
+    }
     completed = true;
     els.ttsStatus.textContent = `The ${output.extension.toUpperCase()} audio is ready. Play it here or download it; everything was generated locally.`;
   } catch (error) {
@@ -1047,6 +1096,7 @@ export function showSpeechResult(result: TtsOutput): void {
   if (runtime.ttsObjectUrl) URL.revokeObjectURL(runtime.ttsObjectUrl);
   runtime.ttsObjectUrl = result.url;
 
+  delete els.ttsMeta.dataset.backend;
   els.ttsAudio.src = result.url;
   els.ttsDownload.href = result.url;
   const plugin = ttsPlugin();

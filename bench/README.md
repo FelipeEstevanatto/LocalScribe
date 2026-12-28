@@ -568,3 +568,26 @@ WOOF_DEVICE=ar bun bench/tts-map.mjs woof
 bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus temp/perf/tts-woof-ar/corpus.json --runs 1 --output temp/perf/tts-woof-ar/scores.json
 WOOF_DEVICE=ar bun bench/tts-map.mjs naturalness
 ```
+
+### Extended TTS suite, profiling and regression
+
+For a broader quality check, `bun bench/tts-suite.mjs run`, `score`, and
+`report` cover 57 prompts under `temp/tts-suite/`: the 16 English and 16
+Brazilian Portuguese conversation prompts shared with the model map, plus 25
+English prompts for number words, punctuation, names, multi-sentence
+paragraphs, and short assistant commands. `run` accepts engine names, `--runs
+N`, `--limit N`, and `--profile <dir>`; `score` uses Parakeet Ultra W4A8 and
+UTMOS22 Strong; `report` writes `bench/results/tts-extended.json` with micro
+and macro word error rate, a bootstrap 95% confidence interval, numeric recall,
+punctuation F1, UTMOS, first-audio latency, median and p90 synthesis time,
+real-time factor, and per-category summaries.
+
+For direct per-stage timing without the UI, `bun bench/profile-tts.mjs`
+reports load time, synthesis and WAV encoding time, first-chunk latency, output
+seconds, RMS/peak level, real-time factor, and median/p90 statistics. It also
+records Supertonic's duration, encoder, vector-estimator, and vocoder graph
+times. `bun bench/tts-regression.mjs capture` and `check` compare speed, output
+level, and duration against `bench/results/tts-regression-baseline.json`; see
+[TTS benchmark and profiling](../docs/tts-profiling.md) for results and
+commands. Both tools default to `http://127.0.0.1:5174`; set `BENCH_URL` and
+`BENCH_CHANNEL=msedge` on Windows.

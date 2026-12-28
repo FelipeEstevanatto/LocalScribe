@@ -31,6 +31,13 @@ export const REVERB_LANGUAGES: Array<{ id: ReverbLanguage; label: string }> = [
 export const REVERB_LICENSE =
   'Reverb-TTS by Software Mansion · CC BY-NC 4.0 (non-commercial)';
 
+/**
+ * Six flow-matching steps keep UTMOS within noise of eight across the English
+ * and Portuguese checks while removing two transformer passes per utterance.
+ * Four steps dropped UTMOS on the larger prompt set.
+ */
+export const REVERB_STEPS = 6;
+
 export interface ReverbProgress {
   phase: 'runtime' | 'weights' | 'ready';
   text: string;
@@ -199,12 +206,13 @@ export class ReverbEngine {
   ): Promise<{ samples: Float32Array; sampleRate: number }> {
     if (!this.tts) throw new Error('Reverb-TTS is not loaded yet.');
 
+    const synthesis = { steps: REVERB_STEPS, ...options };
     const pieces = splitReverbText(text);
     const chunks: Float32Array[] = [];
     for (let index = 0; index < pieces.length; index += 1) {
       onProgress?.(index, pieces.length);
       chunks.push(
-        await this.tts.synthesize(pieces[index], voice as Voice, options),
+        await this.tts.synthesize(pieces[index], voice as Voice, synthesis),
       );
     }
 

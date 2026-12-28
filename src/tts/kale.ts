@@ -12,11 +12,12 @@ export class KalePlugin implements TtsPlugin {
   description = 'Ten synthetic English voices. Plays each sentence as it finishes on the CPU.';
   facts = [{ label: 'Voices', value: '10' }, { label: 'Sample rate', value: '24 kHz' },
     { label: 'Parameters', value: '45.7M' }, { label: 'License', value: 'Apache 2.0' }];
-  caveat = 'Fixed pace. The first run downloads the model and pronunciation data. Label generated speech as synthetic.';
+  caveat = 'Fixed pace. The WebGPU FP32 graph currently produces broken audio in this ONNX Runtime build, so the app keeps the verified INT8 CPU graph. Label generated speech as synthetic.';
   link = { href: 'https://huggingface.co/KaleComputer/kale-tts-1-tiny', text: 'Kale model card' };
   downloadHint = 'About 87 MB on first use';
   usesSpeed = false;
   streams = true;
+  backend: 'wasm' | '' = '';
   voices() { return voices; }
   private engine?: KaleTTS;
 
@@ -33,23 +34,27 @@ export class KalePlugin implements TtsPlugin {
       await engine.session.release();
       signal.throwIfAborted();
     }
+    this.backend = 'wasm';
     this.engine = engine;
   }
 
   async speak({ text, voice, onChunk, signal }: PluginSpeakOptions) {
     if (!this.engine) throw new Error('Kale has not loaded yet.');
     const chunks: Float32Array[] = [];
+    let total = 0;
     for await (const part of this.engine.stream(text, { voice })) {
       signal?.throwIfAborted();
       if (chunks.length) {
         const gap = new Float32Array(2880);
         chunks.push(gap);
+        total += gap.length;
         onChunk?.(gap, 24000);
       }
       chunks.push(part.audio);
+      total += part.audio.length;
       onChunk?.(part.audio, 24000);
     }
-    const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    const samples = new Float32Array(total);
     let offset = 0;
     for (const chunk of chunks) {
       samples.set(chunk, offset);
@@ -59,9 +64,14 @@ export class KalePlugin implements TtsPlugin {
     return { samples, sampleRate: 24000 };
   }
 
+  get runsOn(): string {
+    return this.backend === 'wasm' ? 'CPU (WebAssembly)' : '';
+  }
+
   async clearCache() {
     await this.engine?.session.release();
     this.engine = undefined;
+    this.backend = '';
     return typeof caches !== 'undefined' && caches.delete(KALE_CACHE);
   }
 }

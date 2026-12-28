@@ -9,7 +9,7 @@ export const voiceIds: Record<string, string> = {
 };
 const labels: Record<string, string> = {
   'tiny-voca': 'F2 · Fast', woof: 'Juno', kokoro: 'Heart · FP32', phonon: 'Q8',
-  kale: 'Kenzie', reverb: 'Supertonic F1 · 8 steps', supertonic: 'F1',
+  kale: 'Kenzie', reverb: 'Supertonic F1 · 6 steps', supertonic: 'F1',
 };
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 const points = MODEL_CHART_DATASETS.find(d => d.id === 'tts')!.points;

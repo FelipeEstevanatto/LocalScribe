@@ -1,0 +1,2760 @@
+{
+  "benchmark": "tts-extended",
+  "corpus": {
+    "clips": 57,
+    "english": 41,
+    "portuguese": 16,
+    "categories": {
+      "commands": 4,
+      "conversation-en": 16,
+      "conversation-pt": 16,
+      "long-form": 3,
+      "names": 4,
+      "numbers": 8,
+      "punctuation": 6
+    },
+    "sources": {
+      "conversation": "16 FLEURS-style everyday English prompts and 16 Brazilian Portuguese prompts shared with the model map",
+      "numbers": "8 English prompts using written-out number words, dates, prices and measurements",
+      "punctuation": "6 English prompts covering quotes, questions, commas, colons, semicolons and parentheses",
+      "names": "4 English prompts with names, places, acronyms and technical terms",
+      "long": "3 English multi-sentence paragraphs for chunking and streaming",
+      "commands": "4 short assistant-style English commands"
+    },
+    "metrics": {
+      "errorRate": "Micro word error rate from Parakeet Ultra transcriptions.",
+      "macroErrorRate": "Mean per-clip word error rate.",
+      "ci95": "Bootstrap 95% confidence interval over clips.",
+      "mos": "Mean UTMOS22 strong prediction on 16 kHz mono audio.",
+      "firstAudioMs": "For streaming engines, time from Generate until the first audio buffer is scheduled.",
+      "rtfx": "Generated audio seconds divided by synthesis seconds."
+    }
+  },
+  "models": [
+    {
+      "engine": "kale",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "CPU (WebAssembly)"
+      ],
+      "warmupMs": {
+        "en": 12802.8
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 207.11,
+        "units": 600,
+        "errors": 86,
+        "errorRate": 14.33,
+        "macroErrorRate": 11.71,
+        "ci95": [
+          6.71,
+          22.94
+        ],
+        "substitutions": 41,
+        "deletions": 45,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 79,
+          "reference": 90,
+          "hypothesis": 90,
+          "f1": 0.8778
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4556,
+          "median": 4.4821,
+          "std": 0.0943
+        },
+        "n": 41,
+        "medianMs": 135,
+        "p90Ms": 197.2,
+        "meanMs": 158.2,
+        "stdMs": 64.4,
+        "firstAudioMs": {
+          "n": 41,
+          "medianMs": 240,
+          "p90Ms": 306.7
+        },
+        "rtfx": 31.93
+      },
+      "portuguese": null,
+      "overall": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 207.11,
+        "units": 600,
+        "errors": 86,
+        "errorRate": 14.33,
+        "macroErrorRate": 11.71,
+        "ci95": [
+          6.71,
+          22.94
+        ],
+        "substitutions": 41,
+        "deletions": 45,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 79,
+          "reference": 90,
+          "hypothesis": 90,
+          "f1": 0.8778
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4556,
+          "median": 4.4821,
+          "std": 0.0943
+        },
+        "n": 41,
+        "medianMs": 135,
+        "p90Ms": 197.2,
+        "meanMs": 158.2,
+        "stdMs": 64.4,
+        "firstAudioMs": {
+          "n": 41,
+          "medianMs": 240,
+          "p90Ms": 306.7
+        },
+        "rtfx": 31.93
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 16.17,
+          "units": 54,
+          "errors": 3,
+          "errorRate": 5.56,
+          "macroErrorRate": 5.05,
+          "ci95": [
+            0,
+            11.48
+          ],
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4833,
+            "median": 4.4853,
+            "std": 0.013
+          },
+          "n": 4,
+          "medianMs": 183,
+          "p90Ms": 197.1,
+          "meanMs": 176.8,
+          "stdMs": 20.5,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 293.8,
+            "p90Ms": 309.3
+          },
+          "rtfx": 22.87
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 64.6,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 22,
+            "reference": 23,
+            "hypothesis": 23,
+            "f1": 0.9565
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.4325,
+            "median": 4.4584,
+            "std": 0.1055
+          },
+          "n": 16,
+          "medianMs": 125.8,
+          "p90Ms": 151.3,
+          "meanMs": 129.6,
+          "stdMs": 15.8,
+          "firstAudioMs": {
+            "n": 16,
+            "medianMs": 236.6,
+            "p90Ms": 263.9
+          },
+          "rtfx": 31.15
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 39.17,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 16,
+            "hypothesis": 17,
+            "f1": 0.9091
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.5006,
+            "median": 4.4957,
+            "std": 0.0245
+          },
+          "n": 3,
+          "medianMs": 351.2,
+          "p90Ms": 385.5,
+          "meanMs": 361.8,
+          "stdMs": 16.8,
+          "firstAudioMs": {
+            "n": 3,
+            "medianMs": 231.9,
+            "p90Ms": 240
+          },
+          "rtfx": 36.08
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 19.3,
+          "units": 61,
+          "errors": 21,
+          "errorRate": 34.43,
+          "macroErrorRate": 25.68,
+          "ci95": [
+            0,
+            60
+          ],
+          "substitutions": 8,
+          "deletions": 13,
+          "insertions": 0,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 7,
+            "hypothesis": 7,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.446,
+            "median": 4.4455,
+            "std": 0.0531
+          },
+          "n": 4,
+          "medianMs": 150,
+          "p90Ms": 192.8,
+          "meanMs": 152.3,
+          "stdMs": 34.1,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 263.7,
+            "p90Ms": 306.7
+          },
+          "rtfx": 31.69
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 44,
+          "units": 136,
+          "errors": 59,
+          "errorRate": 43.38,
+          "macroErrorRate": 41.77,
+          "ci95": [
+            35,
+            51.15
+          ],
+          "substitutions": 30,
+          "deletions": 29,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 19,
+            "f1": 0.8125
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.436,
+            "median": 4.4809,
+            "std": 0.1287
+          },
+          "n": 8,
+          "medianMs": 150.5,
+          "p90Ms": 216,
+          "meanMs": 162.1,
+          "stdMs": 33.4,
+          "firstAudioMs": {
+            "n": 8,
+            "medianMs": 263.5,
+            "p90Ms": 329.7
+          },
+          "rtfx": 33.93
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 23.87,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 23,
+            "hypothesis": 16,
+            "f1": 0.7179
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.5088,
+            "median": 4.5077,
+            "std": 0.0186
+          },
+          "n": 6,
+          "medianMs": 119.2,
+          "p90Ms": 143.5,
+          "meanMs": 118.8,
+          "stdMs": 15.4,
+          "firstAudioMs": {
+            "n": 6,
+            "medianMs": 226,
+            "p90Ms": 257
+          },
+          "rtfx": 33.49
+        }
+      }
+    },
+    {
+      "engine": "kokoro",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "webgpu"
+      ],
+      "warmupMs": {
+        "en": 39854.9
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 233.92,
+        "units": 600,
+        "errors": 88,
+        "errorRate": 14.67,
+        "macroErrorRate": 12.2,
+        "ci95": [
+          6.47,
+          24.08
+        ],
+        "substitutions": 42,
+        "deletions": 44,
+        "insertions": 2,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 80,
+          "reference": 90,
+          "hypothesis": 92,
+          "f1": 0.8791
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.5113,
+          "median": 4.5144,
+          "std": 0.0193
+        },
+        "n": 41,
+        "medianMs": 540.1,
+        "p90Ms": 790.5,
+        "meanMs": 608.4,
+        "stdMs": 222.7,
+        "firstAudioMs": null,
+        "rtfx": 9.38
+      },
+      "portuguese": null,
+      "overall": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 233.92,
+        "units": 600,
+        "errors": 88,
+        "errorRate": 14.67,
+        "macroErrorRate": 12.2,
+        "ci95": [
+          6.47,
+          24.08
+        ],
+        "substitutions": 42,
+        "deletions": 44,
+        "insertions": 2,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 80,
+          "reference": 90,
+          "hypothesis": 92,
+          "f1": 0.8791
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.5113,
+          "median": 4.5144,
+          "std": 0.0193
+        },
+        "n": 41,
+        "medianMs": 540.1,
+        "p90Ms": 790.5,
+        "meanMs": 608.4,
+        "stdMs": 222.7,
+        "firstAudioMs": null,
+        "rtfx": 9.38
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 17.48,
+          "units": 54,
+          "errors": 2,
+          "errorRate": 3.7,
+          "macroErrorRate": 3.13,
+          "ci95": [
+            0,
+            10
+          ],
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4936,
+            "median": 4.4928,
+            "std": 0.0191
+          },
+          "n": 4,
+          "medianMs": 439.1,
+          "p90Ms": 489.4,
+          "meanMs": 437.5,
+          "stdMs": 45.2,
+          "firstAudioMs": null,
+          "rtfx": 9.99
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 73.1,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 23,
+            "reference": 23,
+            "hypothesis": 24,
+            "f1": 0.9787
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.5062,
+            "median": 4.4998,
+            "std": 0.0159
+          },
+          "n": 16,
+          "medianMs": 507.4,
+          "p90Ms": 722.3,
+          "meanMs": 542.9,
+          "stdMs": 106.3,
+          "firstAudioMs": null,
+          "rtfx": 8.42
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 42.78,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 16,
+            "hypothesis": 16,
+            "f1": 0.9375
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.5268,
+            "median": 4.5206,
+            "std": 0.0095
+          },
+          "n": 3,
+          "medianMs": 1312.3,
+          "p90Ms": 1317.6,
+          "meanMs": 1303.7,
+          "stdMs": 16.1,
+          "firstAudioMs": null,
+          "rtfx": 10.94
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 22.53,
+          "units": 61,
+          "errors": 29,
+          "errorRate": 47.54,
+          "macroErrorRate": 38.65,
+          "ci95": [
+            9.09,
+            71.76
+          ],
+          "substitutions": 15,
+          "deletions": 12,
+          "insertions": 2,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 7,
+            "hypothesis": 9,
+            "f1": 0.875
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.5161,
+            "median": 4.5131,
+            "std": 0.01
+          },
+          "n": 4,
+          "medianMs": 586.5,
+          "p90Ms": 648.6,
+          "meanMs": 574.7,
+          "stdMs": 73.2,
+          "firstAudioMs": null,
+          "rtfx": 9.8
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 50.45,
+          "units": 136,
+          "errors": 54,
+          "errorRate": 39.71,
+          "macroErrorRate": 38.73,
+          "ci95": [
+            28.89,
+            50
+          ],
+          "substitutions": 25,
+          "deletions": 29,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 17,
+            "f1": 0.8667
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.526,
+            "median": 4.5234,
+            "std": 0.0123
+          },
+          "n": 8,
+          "medianMs": 587.7,
+          "p90Ms": 840.2,
+          "meanMs": 613,
+          "stdMs": 129.1,
+          "firstAudioMs": null,
+          "rtfx": 10.29
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 27.6,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 23,
+            "hypothesis": 18,
+            "f1": 0.6829
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.5064,
+            "median": 4.5144,
+            "std": 0.0242
+          },
+          "n": 6,
+          "medianMs": 546.7,
+          "p90Ms": 673.8,
+          "meanMs": 565.7,
+          "stdMs": 79.3,
+          "firstAudioMs": null,
+          "rtfx": 8.13
+        }
+      }
+    },
+    {
+      "engine": "phonon",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "WebGPU"
+      ],
+      "warmupMs": {
+        "en": 13164.5
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 219.52,
+        "units": 600,
+        "errors": 85,
+        "errorRate": 14.17,
+        "macroErrorRate": 11.48,
+        "ci95": [
+          6.54,
+          22.94
+        ],
+        "substitutions": 37,
+        "deletions": 48,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 78,
+          "reference": 90,
+          "hypothesis": 88,
+          "f1": 0.8764
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4173,
+          "median": 4.4493,
+          "std": 0.1249
+        },
+        "n": 41,
+        "medianMs": 58.9,
+        "p90Ms": 84.3,
+        "meanMs": 66.8,
+        "stdMs": 24,
+        "firstAudioMs": {
+          "n": 41,
+          "medianMs": 129.3,
+          "p90Ms": 131.2
+        },
+        "rtfx": 80.12
+      },
+      "portuguese": null,
+      "overall": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 219.52,
+        "units": 600,
+        "errors": 85,
+        "errorRate": 14.17,
+        "macroErrorRate": 11.48,
+        "ci95": [
+          6.54,
+          22.94
+        ],
+        "substitutions": 37,
+        "deletions": 48,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 78,
+          "reference": 90,
+          "hypothesis": 88,
+          "f1": 0.8764
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4173,
+          "median": 4.4493,
+          "std": 0.1249
+        },
+        "n": 41,
+        "medianMs": 58.9,
+        "p90Ms": 84.3,
+        "meanMs": 66.8,
+        "stdMs": 24,
+        "firstAudioMs": {
+          "n": 41,
+          "medianMs": 129.3,
+          "p90Ms": 131.2
+        },
+        "rtfx": 80.12
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 17.04,
+          "units": 54,
+          "errors": 2,
+          "errorRate": 3.7,
+          "macroErrorRate": 3.13,
+          "ci95": [
+            0,
+            10
+          ],
+          "substitutions": 1,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4187,
+            "median": 4.4059,
+            "std": 0.0541
+          },
+          "n": 4,
+          "medianMs": 54,
+          "p90Ms": 58.9,
+          "meanMs": 54.1,
+          "stdMs": 3.5,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 129.6,
+            "p90Ms": 131.2
+          },
+          "rtfx": 78.82
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 67.2,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 22,
+            "reference": 23,
+            "hypothesis": 23,
+            "f1": 0.9565
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.4086,
+            "median": 4.4508,
+            "std": 0.1299
+          },
+          "n": 16,
+          "medianMs": 56.5,
+          "p90Ms": 62.6,
+          "meanMs": 56.4,
+          "stdMs": 4.7,
+          "firstAudioMs": {
+            "n": 16,
+            "medianMs": 128.8,
+            "p90Ms": 131.3
+          },
+          "rtfx": 74.47
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 39.12,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 16,
+            "hypothesis": 17,
+            "f1": 0.9697
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.4587,
+            "median": 4.4642,
+            "std": 0.0142
+          },
+          "n": 3,
+          "medianMs": 145.4,
+          "p90Ms": 146.2,
+          "meanMs": 144.3,
+          "stdMs": 2.2,
+          "firstAudioMs": {
+            "n": 3,
+            "medianMs": 126.6,
+            "p90Ms": 127.9
+          },
+          "rtfx": 90.39
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 21.36,
+          "units": 61,
+          "errors": 23,
+          "errorRate": 37.7,
+          "macroErrorRate": 29.51,
+          "ci95": [
+            4.55,
+            61.18
+          ],
+          "substitutions": 8,
+          "deletions": 15,
+          "insertions": 0,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 4,
+            "reference": 7,
+            "hypothesis": 4,
+            "f1": 0.7273
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.2955,
+            "median": 4.4268,
+            "std": 0.2548
+          },
+          "n": 4,
+          "medianMs": 62,
+          "p90Ms": 79.8,
+          "meanMs": 63.7,
+          "stdMs": 11,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 129.6,
+            "p90Ms": 131.6
+          },
+          "rtfx": 83.9
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 46.64,
+          "units": 136,
+          "errors": 57,
+          "errorRate": 41.91,
+          "macroErrorRate": 39.64,
+          "ci95": [
+            33.06,
+            50.62
+          ],
+          "substitutions": 27,
+          "deletions": 30,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 17,
+            "f1": 0.8667
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.4683,
+            "median": 4.4712,
+            "std": 0.0248
+          },
+          "n": 8,
+          "medianMs": 68.7,
+          "p90Ms": 96.3,
+          "meanMs": 71.5,
+          "stdMs": 13.9,
+          "firstAudioMs": {
+            "n": 8,
+            "medianMs": 130.1,
+            "p90Ms": 131.3
+          },
+          "rtfx": 81.57
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 28.16,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 23,
+            "hypothesis": 19,
+            "f1": 0.7143
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.4321,
+            "median": 4.432,
+            "std": 0.0265
+          },
+          "n": 6,
+          "medianMs": 61.6,
+          "p90Ms": 69.9,
+          "meanMs": 60.4,
+          "stdMs": 7.7,
+          "firstAudioMs": {
+            "n": 6,
+            "medianMs": 129.9,
+            "p90Ms": 130.7
+          },
+          "rtfx": 77.77
+        }
+      }
+    },
+    {
+      "engine": "reverb",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "WebGPU"
+      ],
+      "warmupMs": {
+        "en": 12142.6,
+        "pt-BR": 7296
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 187.69,
+        "units": 600,
+        "errors": 93,
+        "errorRate": 15.5,
+        "macroErrorRate": 12.55,
+        "ci95": [
+          7.06,
+          24.79
+        ],
+        "substitutions": 42,
+        "deletions": 51,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 76,
+          "reference": 90,
+          "hypothesis": 89,
+          "f1": 0.8492
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.3702,
+          "median": 4.464,
+          "std": 0.4684
+        },
+        "n": 41,
+        "medianMs": 352.5,
+        "p90Ms": 471.2,
+        "meanMs": 383,
+        "stdMs": 101.2,
+        "firstAudioMs": null,
+        "rtfx": 11.95
+      },
+      "portuguese": {
+        "clips": 16,
+        "failed": 0,
+        "words": 190,
+        "seconds": 69.89,
+        "units": 190,
+        "errors": 0,
+        "errorRate": 0,
+        "macroErrorRate": 0,
+        "ci95": [
+          0,
+          0
+        ],
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "numeric": {
+          "matched": 0,
+          "total": 0,
+          "recall": 0
+        },
+        "punctuation": {
+          "matched": 25,
+          "reference": 25,
+          "hypothesis": 25,
+          "f1": 1
+        },
+        "mos": {
+          "n": 16,
+          "mean": 3.9917,
+          "median": 4.0456,
+          "std": 0.2556
+        },
+        "n": 16,
+        "medianMs": 378,
+        "p90Ms": 420.9,
+        "meanMs": 381.1,
+        "stdMs": 22.8,
+        "firstAudioMs": null,
+        "rtfx": 11.46
+      },
+      "overall": {
+        "clips": 57,
+        "failed": 0,
+        "words": 790,
+        "seconds": 257.58,
+        "units": 790,
+        "errors": 93,
+        "errorRate": 11.77,
+        "macroErrorRate": 9.02,
+        "ci95": [
+          5.95,
+          19.56
+        ],
+        "substitutions": 42,
+        "deletions": 51,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 101,
+          "reference": 115,
+          "hypothesis": 114,
+          "f1": 0.8821
+        },
+        "mos": {
+          "n": 57,
+          "mean": 4.264,
+          "median": 4.4455,
+          "std": 0.4529
+        },
+        "n": 57,
+        "medianMs": 363.9,
+        "p90Ms": 469.3,
+        "meanMs": 382.5,
+        "stdMs": 86.7,
+        "firstAudioMs": null,
+        "rtfx": 11.81
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 13.62,
+          "units": 54,
+          "errors": 4,
+          "errorRate": 7.41,
+          "macroErrorRate": 6.61,
+          "ci95": [
+            0,
+            16.39
+          ],
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.3855,
+            "median": 4.404,
+            "std": 0.0563
+          },
+          "n": 4,
+          "medianMs": 332.2,
+          "p90Ms": 339.1,
+          "meanMs": 331.7,
+          "stdMs": 5.6,
+          "firstAudioMs": null,
+          "rtfx": 10.27
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 59.77,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 22,
+            "reference": 23,
+            "hypothesis": 25,
+            "f1": 0.9167
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.4718,
+            "median": 4.4704,
+            "std": 0.0187
+          },
+          "n": 16,
+          "medianMs": 353.9,
+          "p90Ms": 371,
+          "meanMs": 348.6,
+          "stdMs": 19.2,
+          "firstAudioMs": null,
+          "rtfx": 10.72
+        },
+        "conversation-pt": {
+          "clips": 16,
+          "failed": 0,
+          "words": 190,
+          "seconds": 69.89,
+          "units": 190,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 25,
+            "reference": 25,
+            "hypothesis": 25,
+            "f1": 1
+          },
+          "mos": {
+            "n": 16,
+            "mean": 3.9917,
+            "median": 4.0456,
+            "std": 0.2556
+          },
+          "n": 16,
+          "medianMs": 378,
+          "p90Ms": 420.9,
+          "meanMs": 381.1,
+          "stdMs": 22.8,
+          "firstAudioMs": null,
+          "rtfx": 11.46
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 37.06,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 16,
+            "hypothesis": 16,
+            "f1": 0.9375
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.4235,
+            "median": 4.3952,
+            "std": 0.0461
+          },
+          "n": 3,
+          "medianMs": 721.4,
+          "p90Ms": 760,
+          "meanMs": 707.2,
+          "stdMs": 49.9,
+          "firstAudioMs": null,
+          "rtfx": 17.47
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 14.98,
+          "units": 61,
+          "errors": 27,
+          "errorRate": 44.26,
+          "macroErrorRate": 32.68,
+          "ci95": [
+            0,
+            78.82
+          ],
+          "substitutions": 8,
+          "deletions": 19,
+          "insertions": 0,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 4,
+            "reference": 7,
+            "hypothesis": 4,
+            "f1": 0.7273
+          },
+          "mos": {
+            "n": 4,
+            "mean": 3.7042,
+            "median": 4.4433,
+            "std": 1.2975
+          },
+          "n": 4,
+          "medianMs": 332.9,
+          "p90Ms": 372.8,
+          "meanMs": 341.7,
+          "stdMs": 18.1,
+          "firstAudioMs": null,
+          "rtfx": 10.96
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 42.58,
+          "units": 136,
+          "errors": 58,
+          "errorRate": 42.65,
+          "macroErrorRate": 40.73,
+          "ci95": [
+            33.61,
+            50.68
+          ],
+          "substitutions": 29,
+          "deletions": 29,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 19,
+            "f1": 0.8125
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.4604,
+            "median": 4.4662,
+            "std": 0.0356
+          },
+          "n": 8,
+          "medianMs": 400.7,
+          "p90Ms": 507.1,
+          "meanMs": 410.8,
+          "stdMs": 64,
+          "firstAudioMs": null,
+          "rtfx": 12.96
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 19.68,
+          "units": 65,
+          "errors": 4,
+          "errorRate": 6.15,
+          "macroErrorRate": 5.24,
+          "ci95": [
+            0,
+            14.08
+          ],
+          "substitutions": 2,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 23,
+            "hypothesis": 17,
+            "f1": 0.7
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.3864,
+            "median": 4.4611,
+            "std": 0.1885
+          },
+          "n": 6,
+          "medianMs": 328.8,
+          "p90Ms": 368.1,
+          "meanMs": 337.6,
+          "stdMs": 19.6,
+          "firstAudioMs": null,
+          "rtfx": 9.72
+        }
+      }
+    },
+    {
+      "engine": "supertonic",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "WebGPU"
+      ],
+      "warmupMs": {
+        "en": 4547.5,
+        "pt-BR": 2382.7
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 238.13,
+        "units": 600,
+        "errors": 88,
+        "errorRate": 14.67,
+        "macroErrorRate": 12.09,
+        "ci95": [
+          7.24,
+          23.12
+        ],
+        "substitutions": 41,
+        "deletions": 47,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 73,
+          "reference": 90,
+          "hypothesis": 87,
+          "f1": 0.8249
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4784,
+          "median": 4.4827,
+          "std": 0.0311
+        },
+        "n": 41,
+        "medianMs": 217.4,
+        "p90Ms": 249.7,
+        "meanMs": 216.7,
+        "stdMs": 27.5,
+        "firstAudioMs": {
+          "n": 41,
+          "medianMs": 334,
+          "p90Ms": 363.3
+        },
+        "rtfx": 26.81
+      },
+      "portuguese": {
+        "clips": 16,
+        "failed": 0,
+        "words": 190,
+        "seconds": 87.54,
+        "units": 190,
+        "errors": 1,
+        "errorRate": 0.53,
+        "macroErrorRate": 0.52,
+        "ci95": [
+          0,
+          1.61
+        ],
+        "substitutions": 1,
+        "deletions": 0,
+        "insertions": 0,
+        "numeric": {
+          "matched": 0,
+          "total": 0,
+          "recall": 0
+        },
+        "punctuation": {
+          "matched": 23,
+          "reference": 25,
+          "hypothesis": 24,
+          "f1": 0.9388
+        },
+        "mos": {
+          "n": 16,
+          "mean": 4.2066,
+          "median": 4.2582,
+          "std": 0.1463
+        },
+        "n": 16,
+        "medianMs": 209.9,
+        "p90Ms": 257.4,
+        "meanMs": 217.1,
+        "stdMs": 24.1,
+        "firstAudioMs": {
+          "n": 16,
+          "medianMs": 326.2,
+          "p90Ms": 374.7
+        },
+        "rtfx": 25.21
+      },
+      "overall": {
+        "clips": 57,
+        "failed": 0,
+        "words": 790,
+        "seconds": 325.67,
+        "units": 790,
+        "errors": 89,
+        "errorRate": 11.27,
+        "macroErrorRate": 8.84,
+        "ci95": [
+          6.04,
+          17.97
+        ],
+        "substitutions": 42,
+        "deletions": 47,
+        "insertions": 0,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 96,
+          "reference": 115,
+          "hypothesis": 111,
+          "f1": 0.8496
+        },
+        "mos": {
+          "n": 57,
+          "mean": 4.4022,
+          "median": 4.4717,
+          "std": 0.1471
+        },
+        "n": 57,
+        "medianMs": 212.9,
+        "p90Ms": 251.2,
+        "meanMs": 216.8,
+        "stdMs": 26.6,
+        "firstAudioMs": {
+          "n": 57,
+          "medianMs": 330.4,
+          "p90Ms": 364.6
+        },
+        "rtfx": 26.36
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 18.13,
+          "units": 54,
+          "errors": 4,
+          "errorRate": 7.41,
+          "macroErrorRate": 6.61,
+          "ci95": [
+            0,
+            16.39
+          ],
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.466,
+            "median": 4.4634,
+            "std": 0.0313
+          },
+          "n": 4,
+          "medianMs": 209.4,
+          "p90Ms": 244.9,
+          "meanMs": 207.7,
+          "stdMs": 30.5,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 326.8,
+            "p90Ms": 362.7
+          },
+          "rtfx": 21.82
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 74.83,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 21,
+            "reference": 23,
+            "hypothesis": 22,
+            "f1": 0.9333
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.472,
+            "median": 4.4807,
+            "std": 0.0201
+          },
+          "n": 16,
+          "medianMs": 208.2,
+          "p90Ms": 237,
+          "meanMs": 208.5,
+          "stdMs": 18.5,
+          "firstAudioMs": {
+            "n": 16,
+            "medianMs": 325.3,
+            "p90Ms": 354.3
+          },
+          "rtfx": 22.43
+        },
+        "conversation-pt": {
+          "clips": 16,
+          "failed": 0,
+          "words": 190,
+          "seconds": 87.54,
+          "units": 190,
+          "errors": 1,
+          "errorRate": 0.53,
+          "macroErrorRate": 0.52,
+          "ci95": [
+            0,
+            1.61
+          ],
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 23,
+            "reference": 25,
+            "hypothesis": 24,
+            "f1": 0.9388
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.2066,
+            "median": 4.2582,
+            "std": 0.1463
+          },
+          "n": 16,
+          "medianMs": 209.9,
+          "p90Ms": 257.4,
+          "meanMs": 217.1,
+          "stdMs": 24.1,
+          "firstAudioMs": {
+            "n": 16,
+            "medianMs": 326.2,
+            "p90Ms": 374.7
+          },
+          "rtfx": 25.21
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 42.78,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 14,
+            "reference": 16,
+            "hypothesis": 17,
+            "f1": 0.8485
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.5126,
+            "median": 4.5049,
+            "std": 0.0126
+          },
+          "n": 3,
+          "medianMs": 251.2,
+          "p90Ms": 251.3,
+          "meanMs": 250.7,
+          "stdMs": 0.7,
+          "firstAudioMs": {
+            "n": 3,
+            "medianMs": 364.6,
+            "p90Ms": 367
+          },
+          "rtfx": 56.87
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 21.74,
+          "units": 61,
+          "errors": 22,
+          "errorRate": 36.07,
+          "macroErrorRate": 27.95,
+          "ci95": [
+            4.55,
+            60
+          ],
+          "substitutions": 7,
+          "deletions": 15,
+          "insertions": 0,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 4,
+            "reference": 7,
+            "hypothesis": 5,
+            "f1": 0.6667
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4834,
+            "median": 4.4852,
+            "std": 0.0054
+          },
+          "n": 4,
+          "medianMs": 215.8,
+          "p90Ms": 284.2,
+          "meanMs": 230.4,
+          "stdMs": 31.5,
+          "firstAudioMs": {
+            "n": 4,
+            "medianMs": 332.9,
+            "p90Ms": 400.6
+          },
+          "rtfx": 23.59
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 51.85,
+          "units": 136,
+          "errors": 59,
+          "errorRate": 43.38,
+          "macroErrorRate": 41.77,
+          "ci95": [
+            35,
+            51.15
+          ],
+          "substitutions": 30,
+          "deletions": 29,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 19,
+            "f1": 0.8125
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.4732,
+            "median": 4.4758,
+            "std": 0.0498
+          },
+          "n": 8,
+          "medianMs": 219.8,
+          "p90Ms": 233,
+          "meanMs": 211.8,
+          "stdMs": 19.4,
+          "firstAudioMs": {
+            "n": 8,
+            "medianMs": 336.6,
+            "p90Ms": 350
+          },
+          "rtfx": 30.61
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 28.8,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 23,
+            "hypothesis": 16,
+            "f1": 0.6667
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.4906,
+            "median": 4.493,
+            "std": 0.0221
+          },
+          "n": 6,
+          "medianMs": 211.8,
+          "p90Ms": 298.7,
+          "meanMs": 224.9,
+          "stdMs": 37.8,
+          "firstAudioMs": {
+            "n": 6,
+            "medianMs": 325.9,
+            "p90Ms": 415
+          },
+          "rtfx": 21.34
+        }
+      }
+    },
+    {
+      "engine": "tiny-voca",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "CPU (WASM)"
+      ],
+      "warmupMs": {
+        "en": 1196
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 199.45,
+        "units": 600,
+        "errors": 91,
+        "errorRate": 15.17,
+        "macroErrorRate": 12.38,
+        "ci95": [
+          7.06,
+          24.32
+        ],
+        "substitutions": 45,
+        "deletions": 45,
+        "insertions": 1,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 80,
+          "reference": 90,
+          "hypothesis": 91,
+          "f1": 0.884
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.408,
+          "median": 4.4449,
+          "std": 0.123
+        },
+        "n": 41,
+        "medianMs": 74.6,
+        "p90Ms": 159.9,
+        "meanMs": 92.6,
+        "stdMs": 47.2,
+        "firstAudioMs": null,
+        "rtfx": 52.51
+      },
+      "portuguese": null,
+      "overall": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 199.45,
+        "units": 600,
+        "errors": 91,
+        "errorRate": 15.17,
+        "macroErrorRate": 12.38,
+        "ci95": [
+          7.06,
+          24.32
+        ],
+        "substitutions": 45,
+        "deletions": 45,
+        "insertions": 1,
+        "numeric": {
+          "matched": 1,
+          "total": 1,
+          "recall": 100
+        },
+        "punctuation": {
+          "matched": 80,
+          "reference": 90,
+          "hypothesis": 91,
+          "f1": 0.884
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.408,
+          "median": 4.4449,
+          "std": 0.123
+        },
+        "n": 41,
+        "medianMs": 74.6,
+        "p90Ms": 159.9,
+        "meanMs": 92.6,
+        "stdMs": 47.2,
+        "firstAudioMs": null,
+        "rtfx": 52.51
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 15.72,
+          "units": 54,
+          "errors": 4,
+          "errorRate": 7.41,
+          "macroErrorRate": 6.61,
+          "ci95": [
+            0,
+            16.39
+          ],
+          "substitutions": 3,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 8,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.3639,
+            "median": 4.3863,
+            "std": 0.1205
+          },
+          "n": 4,
+          "medianMs": 79.4,
+          "p90Ms": 93.2,
+          "meanMs": 79,
+          "stdMs": 10.3,
+          "firstAudioMs": null,
+          "rtfx": 49.74
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 61.57,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 21,
+            "reference": 23,
+            "hypothesis": 21,
+            "f1": 0.9545
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.4157,
+            "median": 4.4544,
+            "std": 0.1334
+          },
+          "n": 16,
+          "medianMs": 70.6,
+          "p90Ms": 75.6,
+          "meanMs": 70.5,
+          "stdMs": 5.1,
+          "firstAudioMs": null,
+          "rtfx": 54.62
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 36.92,
+          "units": 107,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 15,
+            "reference": 16,
+            "hypothesis": 15,
+            "f1": 0.9677
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.4502,
+            "median": 4.4282,
+            "std": 0.0436
+          },
+          "n": 3,
+          "medianMs": 205.8,
+          "p90Ms": 211,
+          "meanMs": 199.9,
+          "stdMs": 12.2,
+          "firstAudioMs": null,
+          "rtfx": 61.55
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 18.81,
+          "units": 61,
+          "errors": 24,
+          "errorRate": 39.34,
+          "macroErrorRate": 29.42,
+          "ci95": [
+            0,
+            68.24
+          ],
+          "substitutions": 11,
+          "deletions": 12,
+          "insertions": 1,
+          "numeric": {
+            "matched": 1,
+            "total": 1,
+            "recall": 100
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 7,
+            "hypothesis": 8,
+            "f1": 0.9333
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.2684,
+            "median": 4.2475,
+            "std": 0.1474
+          },
+          "n": 4,
+          "medianMs": 77.8,
+          "p90Ms": 125.5,
+          "meanMs": 86.7,
+          "stdMs": 23.9,
+          "firstAudioMs": null,
+          "rtfx": 54.23
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 42.6,
+          "units": 136,
+          "errors": 60,
+          "errorRate": 44.12,
+          "macroErrorRate": 42.55,
+          "ci95": [
+            36.94,
+            51.15
+          ],
+          "substitutions": 30,
+          "deletions": 30,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 19,
+            "f1": 0.8125
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.4517,
+            "median": 4.476,
+            "std": 0.0731
+          },
+          "n": 8,
+          "medianMs": 102.1,
+          "p90Ms": 270.7,
+          "meanMs": 123,
+          "stdMs": 64.5,
+          "firstAudioMs": null,
+          "rtfx": 43.28
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 23.83,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 23,
+            "hypothesis": 20,
+            "f1": 0.7442
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.4307,
+            "median": 4.4713,
+            "std": 0.0726
+          },
+          "n": 6,
+          "medianMs": 69.8,
+          "p90Ms": 90.7,
+          "meanMs": 70.6,
+          "stdMs": 11.7,
+          "firstAudioMs": null,
+          "rtfx": 56.25
+        }
+      }
+    },
+    {
+      "engine": "woof",
+      "browser": "159.0.4402.78",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere",
+          "description": ""
+        }
+      },
+      "backend": [
+        "WebGPU"
+      ],
+      "warmupMs": {
+        "en": 7922.9
+      },
+      "english": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 230.92,
+        "units": 600,
+        "errors": 90,
+        "errorRate": 15,
+        "macroErrorRate": 12.47,
+        "ci95": [
+          7.54,
+          24.01
+        ],
+        "substitutions": 44,
+        "deletions": 45,
+        "insertions": 1,
+        "numeric": {
+          "matched": 0,
+          "total": 1,
+          "recall": 0
+        },
+        "punctuation": {
+          "matched": 83,
+          "reference": 90,
+          "hypothesis": 92,
+          "f1": 0.9121
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4571,
+          "median": 4.474,
+          "std": 0.0604
+        },
+        "n": 41,
+        "medianMs": 263.4,
+        "p90Ms": 443.9,
+        "meanMs": 306.8,
+        "stdMs": 144.5,
+        "firstAudioMs": null,
+        "rtfx": 18.36
+      },
+      "portuguese": null,
+      "overall": {
+        "clips": 41,
+        "failed": 0,
+        "words": 600,
+        "seconds": 230.92,
+        "units": 600,
+        "errors": 90,
+        "errorRate": 15,
+        "macroErrorRate": 12.47,
+        "ci95": [
+          7.54,
+          24.01
+        ],
+        "substitutions": 44,
+        "deletions": 45,
+        "insertions": 1,
+        "numeric": {
+          "matched": 0,
+          "total": 1,
+          "recall": 0
+        },
+        "punctuation": {
+          "matched": 83,
+          "reference": 90,
+          "hypothesis": 92,
+          "f1": 0.9121
+        },
+        "mos": {
+          "n": 41,
+          "mean": 4.4571,
+          "median": 4.474,
+          "std": 0.0604
+        },
+        "n": 41,
+        "medianMs": 263.4,
+        "p90Ms": 443.9,
+        "meanMs": 306.8,
+        "stdMs": 144.5,
+        "firstAudioMs": null,
+        "rtfx": 18.36
+      },
+      "categories": {
+        "commands": {
+          "clips": 4,
+          "failed": 0,
+          "words": 54,
+          "seconds": 17.68,
+          "units": 54,
+          "errors": 3,
+          "errorRate": 5.56,
+          "macroErrorRate": 5.05,
+          "ci95": [
+            0,
+            11.48
+          ],
+          "substitutions": 2,
+          "deletions": 1,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 8,
+            "reference": 8,
+            "hypothesis": 9,
+            "f1": 0.9412
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4469,
+            "median": 4.4584,
+            "std": 0.0252
+          },
+          "n": 4,
+          "medianMs": 221.9,
+          "p90Ms": 259,
+          "meanMs": 230.6,
+          "stdMs": 16.5,
+          "firstAudioMs": null,
+          "rtfx": 19.17
+        },
+        "conversation-en": {
+          "clips": 16,
+          "failed": 0,
+          "words": 177,
+          "seconds": 72.04,
+          "units": 177,
+          "errors": 0,
+          "errorRate": 0,
+          "macroErrorRate": 0,
+          "ci95": [
+            0,
+            0
+          ],
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 23,
+            "reference": 23,
+            "hypothesis": 24,
+            "f1": 0.9787
+          },
+          "mos": {
+            "n": 16,
+            "mean": 4.46,
+            "median": 4.4794,
+            "std": 0.0591
+          },
+          "n": 16,
+          "medianMs": 261.7,
+          "p90Ms": 300.1,
+          "meanMs": 244.9,
+          "stdMs": 37.7,
+          "firstAudioMs": null,
+          "rtfx": 18.38
+        },
+        "long-form": {
+          "clips": 3,
+          "failed": 0,
+          "words": 107,
+          "seconds": 41.92,
+          "units": 107,
+          "errors": 1,
+          "errorRate": 0.93,
+          "macroErrorRate": 1.04,
+          "ci95": [
+            0,
+            3.13
+          ],
+          "substitutions": 1,
+          "deletions": 0,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 16,
+            "hypothesis": 17,
+            "f1": 0.9697
+          },
+          "mos": {
+            "n": 3,
+            "mean": 4.4753,
+            "median": 4.4894,
+            "std": 0.0285
+          },
+          "n": 3,
+          "medianMs": 777.4,
+          "p90Ms": 790,
+          "meanMs": 757.3,
+          "stdMs": 37.7,
+          "firstAudioMs": null,
+          "rtfx": 18.45
+        },
+        "names": {
+          "clips": 4,
+          "failed": 0,
+          "words": 61,
+          "seconds": 21.28,
+          "units": 61,
+          "errors": 25,
+          "errorRate": 40.98,
+          "macroErrorRate": 34.77,
+          "ci95": [
+            18.18,
+            60
+          ],
+          "substitutions": 12,
+          "deletions": 12,
+          "insertions": 1,
+          "numeric": {
+            "matched": 0,
+            "total": 1,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 7,
+            "reference": 7,
+            "hypothesis": 7,
+            "f1": 1
+          },
+          "mos": {
+            "n": 4,
+            "mean": 4.4624,
+            "median": 4.4566,
+            "std": 0.0324
+          },
+          "n": 4,
+          "medianMs": 281.4,
+          "p90Ms": 373.3,
+          "meanMs": 298,
+          "stdMs": 48,
+          "firstAudioMs": null,
+          "rtfx": 17.85
+        },
+        "numbers": {
+          "clips": 8,
+          "failed": 0,
+          "words": 136,
+          "seconds": 50.4,
+          "units": 136,
+          "errors": 58,
+          "errorRate": 42.65,
+          "macroErrorRate": 40.73,
+          "ci95": [
+            33.61,
+            50.68
+          ],
+          "substitutions": 28,
+          "deletions": 30,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 13,
+            "reference": 13,
+            "hypothesis": 17,
+            "f1": 0.8667
+          },
+          "mos": {
+            "n": 8,
+            "mean": 4.4619,
+            "median": 4.4949,
+            "std": 0.0788
+          },
+          "n": 8,
+          "medianMs": 323.9,
+          "p90Ms": 520.2,
+          "meanMs": 349.7,
+          "stdMs": 100.4,
+          "firstAudioMs": null,
+          "rtfx": 18.02
+        },
+        "punctuation": {
+          "clips": 6,
+          "failed": 0,
+          "words": 65,
+          "seconds": 27.6,
+          "units": 65,
+          "errors": 3,
+          "errorRate": 4.62,
+          "macroErrorRate": 3.85,
+          "ci95": [
+            0,
+            13.24
+          ],
+          "substitutions": 1,
+          "deletions": 2,
+          "insertions": 0,
+          "numeric": {
+            "matched": 0,
+            "total": 0,
+            "recall": 0
+          },
+          "punctuation": {
+            "matched": 16,
+            "reference": 23,
+            "hypothesis": 18,
+            "f1": 0.7805
+          },
+          "mos": {
+            "n": 6,
+            "mean": 4.4372,
+            "median": 4.4509,
+            "std": 0.0712
+          },
+          "n": 6,
+          "medianMs": 250.7,
+          "p90Ms": 303.7,
+          "meanMs": 246.3,
+          "stdMs": 36.8,
+          "firstAudioMs": null,
+          "rtfx": 18.67
+        }
+      }
+    }
+  ]
+}

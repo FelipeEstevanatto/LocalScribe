@@ -77,6 +77,7 @@ bun run typecheck
 - [Voice Isolator v1.5 in Speech repair](docs/voice-isolator-v15.md)
 - [Peel Listen 1](docs/peel-listen-1.md)
 - [STT benchmark and profiling](docs/stt-profiling.md)
+- [TTS benchmark and profiling](docs/tts-profiling.md)
 - [Compact OCR candidates](docs/compact-ocr.md)
 - [Quick tools verification](docs/quick-tools-verification.md)
 - [Media engine benchmark results](bench/results/README.md)

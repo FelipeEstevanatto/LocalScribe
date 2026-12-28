@@ -1,0 +1,43 @@
+/** Shared English and Brazilian Portuguese prompts for TTS benchmarks. */
+export const prompts = {
+  en: [
+    'The morning train leaves after breakfast and arrives just before noon.',
+    'Could you leave the blue umbrella beside the kitchen door?',
+    'After three days of rain, the children finally played outside.',
+    'Please bring two fresh loaves of bread and a dozen eggs.',
+    'When the lights went out, everyone in the room stopped talking.',
+    'We crossed the old wooden bridge and followed the path along the river.',
+    'My sister works at the library, but she studies music at night.',
+    'First, open the window. Then turn off the fan and close the door.',
+    'The rural railway rarely runs through the northern suburbs during winter.',
+    'She sells freshly squeezed orange juice near the crowded street market.',
+    'Although the forecast looked promising, thick fog delayed the flight to Edinburgh.',
+    'The pharmacist carefully explained which prescription required refrigeration.',
+    'Would you rather read the entire report or just the executive summary?',
+    'The photographer adjusted the exposure before the orchestra began rehearsing.',
+    'Scientists discovered microscopic organisms beneath the surface of the lake.',
+    'Please record the address, check the receipt and return the borrowed equipment.',
+  ],
+  'pt-BR': [
+    'O trem da manhã sai depois do café e chega pouco antes do meio-dia.',
+    'Você pode deixar o guarda-chuva azul ao lado da porta da cozinha?',
+    'Depois de três dias de chuva, as crianças finalmente brincaram lá fora.',
+    'Por favor, traga dois pães frescos e uma dúzia de ovos.',
+    'Quando as luzes se apagaram, todo mundo na sala parou de conversar.',
+    'Atravessamos a velha ponte de madeira e seguimos pela trilha à beira do rio.',
+    'Minha irmã trabalha na biblioteca, mas estuda música à noite.',
+    'Primeiro, abra a janela. Depois desligue o ventilador e feche a porta.',
+    'O trem rural raramente passa pelos bairros do norte durante o inverno.',
+    'Ela vende suco de laranja espremido na hora perto da feira movimentada.',
+    'Embora a previsão fosse boa, a neblina atrasou o voo para Florianópolis.',
+    'A farmacêutica explicou com cuidado qual medicamento precisava de refrigeração.',
+    'Você prefere ler o relatório inteiro ou apenas o resumo executivo?',
+    'A fotógrafa ajustou a exposição antes que a orquestra começasse o ensaio.',
+    'Cientistas descobriram organismos microscópicos abaixo da superfície do lago.',
+    'Por favor, anote o endereço, confira o recibo e devolva o equipamento emprestado.',
+  ],
+};
+export const warmup = {
+  en: 'On a sunny afternoon, we sat together in the garden and talked about our plans for the weekend.',
+  'pt-BR': 'Numa tarde de sol, a gente sentou no jardim e conversou sobre os planos para o fim de semana.',
+};
