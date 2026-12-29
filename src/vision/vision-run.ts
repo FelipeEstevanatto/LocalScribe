@@ -5,7 +5,7 @@
  */
 
 import type { RawImage } from '@huggingface/transformers';
-import type { OcrLine, OcrModelId } from '../ocr/ocr.ts';
+import type { OcrLine, OcrModelId, OcrProfile } from '../ocr/ocr.ts';
 import type { MirageScene } from '../asr/cactus.ts';
 import {
   getVisionTask,
@@ -58,6 +58,11 @@ export { visionModelKey };
 
 export async function preloadVisionModel(selection: VisionSelection): Promise<void> {
   await loadPipeline(selection);
+}
+
+export async function decodeVisionImage(source: Blob | string): Promise<RawImage> {
+  const { RawImage } = await import('@huggingface/transformers');
+  return RawImage.fromBlob(typeof source === 'string' ? await (await fetch(source)).blob() : source);
 }
 
 function humanBytes(bytes: number): string {
@@ -141,9 +146,13 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
         await ocr.loadOcr(ocrModel, (loaded, total) => onProgress?.({
           phase: 'loading', text: `Downloading ${ocr.OCR_MODELS[ocrModel].label}`, percent: (loaded / total) * 100, loaded, total,
         }));
-        const read = async (image: RawImage) => ocr.runOcr(
+        const read = async (image: RawImage, runOptions?: { profile?: VisionProfile }) => ocr.runOcr(
           { data: image.data as Uint8ClampedArray, width: image.width, height: image.height, channels: image.channels },
-          { model: ocrModel, onProgress: (fraction, text) => onProgress?.({ phase: 'running', text, percent: fraction * 100 }) },
+          {
+            model: ocrModel,
+            onProgress: (fraction, text) => onProgress?.({ phase: 'running', text, percent: fraction * 100 }),
+            ...(runOptions?.profile?.ocr ? { profile: runOptions.profile.ocr } : {}),
+          },
         );
         return read as unknown as LoadedPipeline;
       }
@@ -223,9 +232,15 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
         const outputName = ['output', 'output_image', 'alphas', 'logits'].find((name) => outputNames.includes(name))
           ?? outputNames[outputNames.length - 1]
           ?? 'output';
-        const removeBackground = async (image: RawImage): Promise<RawImage> => {
+        const removeBackground = async (image: RawImage, runOptions?: { profile?: VisionProfile }): Promise<RawImage> => {
+          const detail = runOptions?.profile?.detail;
+          const prepStart = performance.now();
           const { pixel_values } = await processor(image);
+          if (detail) detail.preprocessMs = performance.now() - prepStart;
+          const inferStart = performance.now();
           const outputs = await network({ [inputName]: pixel_values }) as Record<string, InstanceType<typeof transformers.Tensor>>;
+          if (detail) detail.backgroundInferMs = performance.now() - inferStart;
+          const postStart = performance.now();
           let matte = outputs[outputName] ?? Object.values(outputs)[0];
           // RMBG and MODNet return a 0–1 matte; BiRefNet returns logits.
           const data = matte.data as Float32Array;
@@ -240,7 +255,9 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
           const mask = await transformers.RawImage
             .fromTensor(first.mul(255).to('uint8'))
             .resize(image.width, image.height);
-          return image.clone().putAlpha(mask);
+          const result = image.clone().putAlpha(mask);
+          if (detail) detail.postprocessMs = performance.now() - postStart;
+          return result;
         };
         return Object.assign(removeBackground, {
           dispose: async () => { await network.dispose(); },
@@ -285,12 +302,22 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
   return promise;
 }
 
+export interface VisionProfile {
+  totalMs: number;
+  loadMs: number;
+  inferMs: number;
+  detail: Record<string, number>;
+  ocr?: OcrProfile;
+}
+
 export interface RunVisionOptions extends VisionSelection {
   image: RawImage;
   threshold?: number;
   topK?: number;
   /** Clicks for "select-object"; the image centre when empty. */
   points?: SelectPoint[];
+  /** Optional mutable timing record filled during this run. */
+  profile?: VisionProfile;
 }
 
 /** Drop a loaded pipeline (after it failed at run time). */
@@ -321,9 +348,27 @@ export async function runVision(options: RunVisionOptions): Promise<VisionResult
 
 /** One run without the WASM retry (the worker's page side retries in a fresh worker). */
 export async function runOnce(options: RunVisionOptions): Promise<VisionResult> {
-  const { task, image, onProgress } = options;
-  onProgress?.({ phase: 'loading', text: 'Preparing the vision model…' });
+  const { task, image, onProgress, profile } = options;
+  if (profile) {
+    profile.totalMs = 0;
+    profile.loadMs = 0;
+    profile.inferMs = 0;
+    profile.detail ??= {};
+    for (const key of Object.keys(profile.detail)) delete profile.detail[key];
+    if (task === 'ocr' && !profile.ocr) profile.ocr = {} as OcrProfile;
+  }
+  const totalStart = performance.now();
+  onProgress?.({ phase: 'loading', text: 'Preparing the vision model...' });
+  const loadStart = performance.now();
   const pipe = await loadPipeline(options);
+  if (profile) profile.loadMs = performance.now() - loadStart;
+  const runPipe = async (input: RawImage, pipeOptions?: unknown) => {
+    const start = performance.now();
+    const output = await pipe(input, pipeOptions as Record<string, unknown> | undefined);
+    if (profile) profile.inferMs += performance.now() - start;
+    return output;
+  };
+  try {
   options.signal?.throwIfAborted();
 
   onProgress?.({
@@ -342,38 +387,38 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
     const points = options.points?.length
       ? options.points
       : [{ x: image.width / 2, y: image.height / 2, positive: true }];
-    const selection = (await (pipe as unknown as (image: RawImage, points: SelectPoint[]) => Promise<Omit<Extract<VisionResult, { kind: 'select' }>, 'kind'>>)(image, points));
+    const selection = (await runPipe(image, points)) as Omit<Extract<VisionResult, { kind: 'select' }>, 'kind'>;
     onProgress?.({ phase: 'ready', text: 'Selection ready.', percent: 100 });
     return { kind: 'select', ...selection };
   }
 
   if (task === 'describe-scene') {
-    const scene = (await pipe(image)) as MirageScene;
+    const scene = (await runPipe(image)) as MirageScene;
     const count = scene.objects?.length ?? 0;
     onProgress?.({ phase: 'ready', text: `${count} object${count === 1 ? '' : 's'} described.`, percent: 100 });
     return { kind: 'scene', scene };
   }
 
   if (task === 'ocr') {
-    const lines = (await pipe(image)) as OcrLine[];
+    const lines = (await runPipe(image, { profile })) as OcrLine[];
     onProgress?.({ phase: 'ready', text: `${lines.length} line${lines.length === 1 ? '' : 's'} of text found.`, percent: 100 });
     return { kind: 'ocr', lines };
   }
 
   if (task === 'ocr-vl') {
-    const output = await pipe(image) as Omit<Extract<VisionResult, { kind: 'ocr-vl' }>, 'kind'>;
+    const output = await runPipe(image) as Omit<Extract<VisionResult, { kind: 'ocr-vl' }>, 'kind'>;
     onProgress?.({ phase: 'ready', text: 'Text ready.', percent: 100 });
     return { kind: 'ocr-vl', ...output };
   }
 
   if (task === 'background-removal') {
-    const output = (await pipe(image)) as RawImage;
+    const output = (await runPipe(image, { profile })) as RawImage;
     onProgress?.({ phase: 'ready', text: 'Cutout ready.', percent: 100 });
     return { kind: 'image', image: output, label: 'Transparent PNG' };
   }
 
   if (task === 'depth-estimation') {
-    const output = (await pipe(image)) as {
+    const output = (await runPipe(image)) as {
       depth?: RawImage;
       predicted_depth?: unknown;
     };
@@ -383,7 +428,7 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
   }
 
   if (task === 'object-detection' || task === 'page-layout') {
-    const output = (await pipe(image, {
+    const output = (await runPipe(image, {
       threshold: options.threshold ?? 0.5,
       percentage: true,
     })) as Array<{
@@ -414,7 +459,7 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
   }
 
   if (task === 'image-segmentation') {
-    const output = (await pipe(image)) as VisionSegment[];
+    const output = (await runPipe(image)) as VisionSegment[];
     const sorted = output.slice().sort((a, b) => b.score - a.score);
     onProgress?.({
       phase: 'ready',
@@ -429,17 +474,20 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
   }
 
   if (task === 'image-classification') {
-    const output = (await pipe(image, {
+    const output = (await runPipe(image, {
       top_k: options.topK ?? 5,
     })) as VisionLabel[];
     onProgress?.({ phase: 'ready', text: 'Classification ready.', percent: 100 });
     return { kind: 'labels', items: output };
   }
 
-  const output = (await pipe(image, {
+  const output = (await runPipe(image, {
     max_new_tokens: 64,
   })) as Array<{ generated_text?: string }>;
   const text = output[0]?.generated_text?.trim() ?? '';
   onProgress?.({ phase: 'ready', text: 'Caption ready.', percent: 100 });
   return { kind: 'text', text: text || 'No caption was generated.' };
+  } finally {
+    if (profile) profile.totalMs = performance.now() - totalStart;
+  }
 }

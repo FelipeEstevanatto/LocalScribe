@@ -201,19 +201,20 @@ export class ReverbEngine {
   async speak(
     text: string,
     voice: ReverbVoice,
-    options: { steps?: number; seed?: number } = {},
+    options: { steps?: number; seed?: number; onChunk?: (samples: Float32Array, sampleRate: number) => void } = {},
     onProgress?: (done: number, total: number) => void,
   ): Promise<{ samples: Float32Array; sampleRate: number }> {
     if (!this.tts) throw new Error('Reverb-TTS is not loaded yet.');
 
-    const synthesis = { steps: REVERB_STEPS, ...options };
+    const { onChunk, ...sampling } = options;
+    const synthesis = { steps: REVERB_STEPS, ...sampling };
     const pieces = splitReverbText(text);
     const chunks: Float32Array[] = [];
     for (let index = 0; index < pieces.length; index += 1) {
       onProgress?.(index, pieces.length);
-      chunks.push(
-        await this.tts.synthesize(pieces[index], voice as Voice, synthesis),
-      );
+      const chunk = await this.tts.synthesize(pieces[index], voice as Voice, synthesis);
+      chunks.push(chunk);
+      onChunk?.(chunk, this.tts.sampleRate);
     }
 
     const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);

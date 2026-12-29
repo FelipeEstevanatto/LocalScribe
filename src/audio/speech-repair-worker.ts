@@ -22,7 +22,7 @@ export type RepairWorkerRequest =
 
 export type RepairWorkerResponse =
   | { type: 'progress'; id: number; done: number; total: number }
-  | { type: 'result'; id: number; samples?: Float32Array; info?: { cutoff: number; boost: number } }
+  | { type: 'result'; id: number; samples?: Float32Array; info?: { cutoff: number; boost: number }; workerMs?: number; modelMs?: number }
   | { type: 'error'; id: number; message: string };
 
 type Session = Awaited<ReturnType<OrtModule['InferenceSession']['create']>>;
@@ -42,20 +42,25 @@ async function load(bytes: ArrayBuffer): Promise<void> {
   model = { ort, session, initial };
 }
 
-async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenuation: number): Promise<Float32Array> {
+async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenuation: number): Promise<{ samples: Float32Array; modelMs: number }> {
   if (!model) throw new Error('The noise removal model is not loaded.');
   const { ort, session } = model;
   if (model.initial) {
     const { denoiseDpdf } = await import('./dpdfnet.ts');
-    return denoiseDpdf(ort, session, model.initial, input, plan, attenuation,
+    const started = performance.now();
+    const samples = await denoiseDpdf(ort, session, model.initial, input, plan, attenuation,
       (done, total) => scope.postMessage({ type: 'progress', id, done, total }));
+    return { samples, modelMs: performance.now() - started };
   }
   let states: InstanceType<OrtModule['Tensor']> = new ort.Tensor('float32', new Float32Array(DENOISE_STATE_SIZE), [DENOISE_STATE_SIZE]);
   const limit = new ort.Tensor('float32', new Float32Array([attenuation]), []);
+  let modelMs = 0;
   try {
-    return await denoiseChunk(input, plan, async (frame) => {
+    const samples = await denoiseChunk(input, plan, async (frame) => {
       const feeds = { input_frame: new ort.Tensor('float32', frame, [DENOISE_HOP]), states, atten_lim_db: limit };
+      const started = performance.now();
       const result = await session.run(feeds);
+      modelMs += performance.now() - started;
       states.dispose();
       states = result.new_states;
       result.lsnr?.dispose();
@@ -64,6 +69,7 @@ async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenua
       output.dispose();
       return samples;
     }, (done, total) => scope.postMessage({ type: 'progress', id, done, total }));
+    return { samples, modelMs };
   } finally {
     states.dispose();
   }
@@ -72,19 +78,20 @@ async function denoise(id: number, input: Float32Array, plan: ChunkPlan, attenua
 scope.onmessage = (event) => {
   const request = event.data;
   void (async () => {
+    const started = performance.now();
     try {
       if (request.type === 'load') {
         await load(request.model);
         scope.postMessage({ type: 'result', id: request.id });
       } else if (request.type === 'demuffle') {
         const result = demuffle(request.input, request.sampleRate, { strength: request.strength });
-        scope.postMessage({ type: 'result', id: request.id, samples: result.samples, info: { cutoff: result.cutoff, boost: result.boost } }, [result.samples.buffer]);
+        scope.postMessage({ type: 'result', id: request.id, samples: result.samples, info: { cutoff: result.cutoff, boost: result.boost }, workerMs: performance.now() - started }, [result.samples.buffer]);
       } else if (request.type === 'declip') {
         const samples = declipRange(request.input, request.offset, request.length, request.from, request.to, request.levels, { frame: request.frame });
-        scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);
+        scope.postMessage({ type: 'result', id: request.id, samples, workerMs: performance.now() - started }, [samples.buffer]);
       } else {
-        const samples = await denoise(request.id, request.input, request.plan, request.attenuation);
-        scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);
+        const { samples, modelMs } = await denoise(request.id, request.input, request.plan, request.attenuation);
+        scope.postMessage({ type: 'result', id: request.id, samples, workerMs: performance.now() - started, modelMs }, [samples.buffer]);
       }
     } catch (error) {
       scope.postMessage({ type: 'error', id: request.id, message: error instanceof Error ? error.message : String(error) });

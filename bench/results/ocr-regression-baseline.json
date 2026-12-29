@@ -1,0 +1,101 @@
+{
+  "benchmark": "ocr-regression",
+  "capturedAt": "2026-12-29T02:26:04.861Z",
+  "runs": 3,
+  "source": "real",
+  "randomize": 1,
+  "models": [
+    {
+      "model": "tiny",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere"
+        }
+      },
+      "images": 22,
+      "runs": 3,
+      "wallMs": {
+        "n": 66,
+        "median": 52,
+        "p90": 81.6,
+        "mean": 58.92,
+        "min": 34.6,
+        "max": 146.2
+      },
+      "imageDecodeMs": {
+        "n": 66,
+        "median": 3.4,
+        "p90": 7.5,
+        "mean": 4.14,
+        "min": 1.8,
+        "max": 10.8
+      },
+      "stages": {
+        "preprocessMs": 4.48,
+        "detectMs": 19.09,
+        "postprocessMs": 3.19,
+        "cropMs": 3.01,
+        "recognizeMs": 20.38,
+        "ctcMs": 1.75
+      },
+      "quality": {
+        "cer": 4.238,
+        "exact": 9,
+        "edits": 92,
+        "chars": 2171,
+        "numbers": 51,
+        "correct": 40
+      }
+    },
+    {
+      "model": "small",
+      "env": {
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "crossOriginIsolated": true,
+        "hardwareConcurrency": 16,
+        "gpuAdapter": {
+          "vendor": "nvidia",
+          "architecture": "ampere"
+        }
+      },
+      "images": 22,
+      "runs": 3,
+      "wallMs": {
+        "n": 66,
+        "median": 143.5,
+        "p90": 255.2,
+        "mean": 175.8,
+        "min": 85.2,
+        "max": 426.7
+      },
+      "imageDecodeMs": {
+        "n": 66,
+        "median": 3.15,
+        "p90": 5.5,
+        "mean": 3.65,
+        "min": 1.9,
+        "max": 8.6
+      },
+      "stages": {
+        "preprocessMs": 4.54,
+        "detectMs": 44.44,
+        "postprocessMs": 2.72,
+        "cropMs": 3.08,
+        "recognizeMs": 84.78,
+        "ctcMs": 4.58
+      },
+      "quality": {
+        "cer": 3.501,
+        "exact": 12,
+        "edits": 76,
+        "chars": 2171,
+        "numbers": 51,
+        "correct": 44
+      }
+    }
+  ]
+}

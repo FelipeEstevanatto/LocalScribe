@@ -205,19 +205,38 @@ export function findTextRegions(
       sum += map[index];
       count += 1;
       let boundary = false;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
-          boundary = true;
-          continue;
+      if (x + 1 >= width) boundary = true;
+      else {
+        const next = index + 1;
+        if (map[next] <= binThreshold) boundary = true;
+        else if (!seen[next]) {
+          seen[next] = 1;
+          stack.push(next);
         }
-        const next = ny * width + nx;
-        if (map[next] <= binThreshold) {
-          boundary = true;
-          continue;
+      }
+      if (x === 0) boundary = true;
+      else {
+        const next = index - 1;
+        if (map[next] <= binThreshold) boundary = true;
+        else if (!seen[next]) {
+          seen[next] = 1;
+          stack.push(next);
         }
-        if (!seen[next]) {
+      }
+      if (y + 1 >= height) boundary = true;
+      else {
+        const next = index + width;
+        if (map[next] <= binThreshold) boundary = true;
+        else if (!seen[next]) {
+          seen[next] = 1;
+          stack.push(next);
+        }
+      }
+      if (y === 0) boundary = true;
+      else {
+        const next = index - width;
+        if (map[next] <= binThreshold) boundary = true;
+        else if (!seen[next]) {
           seen[next] = 1;
           stack.push(next);
         }
@@ -377,35 +396,120 @@ function sampler(image: OcrImage) {
 const DET_MEAN = [0.485, 0.456, 0.406];
 const DET_STD = [0.229, 0.224, 0.225];
 
+/** Detector tensor with separable bilinear sampling, keeping the generic sampler's math. */
+function detTensor(image: OcrImage, width: number, height: number): Float32Array {
+  const { data, width: sourceWidth, height: sourceHeight, channels } = image;
+  const out = new Float32Array(3 * width * height);
+  const plane = width * height;
+  const x0 = new Int32Array(width);
+  const x1 = new Int32Array(width);
+  const xw = new Float64Array(width);
+  const y0 = new Int32Array(height);
+  const y1 = new Int32Array(height);
+  const yw = new Float64Array(height);
+  const sx = sourceWidth / width;
+  const sy = sourceHeight / height;
+  for (let x = 0; x < width; x += 1) {
+    const fx = (x + 0.5) * sx - 0.5;
+    const raw = Math.floor(fx);
+    const ax = fx - raw;
+    const a = Math.min(sourceWidth - 1, Math.max(0, raw));
+    x0[x] = a;
+    x1[x] = Math.min(sourceWidth - 1, a + 1);
+    xw[x] = ax;
+  }
+  for (let y = 0; y < height; y += 1) {
+    const fy = (y + 0.5) * sy - 0.5;
+    const raw = Math.floor(fy);
+    const ay = fy - raw;
+    const a = Math.min(sourceHeight - 1, Math.max(0, raw));
+    y0[y] = a;
+    y1[y] = Math.min(sourceHeight - 1, a + 1);
+    yw[y] = ay;
+  }
+  const chR = 0;
+  const chG = Math.min(1, channels - 1);
+  const chB = Math.min(2, channels - 1);
+  for (let y = 0; y < height; y += 1) {
+    const topRow = y0[y] * sourceWidth;
+    const bottomRow = y1[y] * sourceWidth;
+    const ay = yw[y];
+    const wy0 = 1 - ay;
+    for (let x = 0; x < width; x += 1) {
+      const tl = (topRow + x0[x]) * channels;
+      const tr = (topRow + x1[x]) * channels;
+      const bl = (bottomRow + x0[x]) * channels;
+      const br = (bottomRow + x1[x]) * channels;
+      const ax = xw[x];
+      const wx0 = 1 - ax;
+      const index = y * width + x;
+      const bTop = data[tl + chB] * wx0 + data[tr + chB] * ax;
+      const bBottom = data[bl + chB] * wx0 + data[br + chB] * ax;
+      const b = bTop * wy0 + bBottom * ay;
+      const gTop = data[tl + chG] * wx0 + data[tr + chG] * ax;
+      const gBottom = data[bl + chG] * wx0 + data[br + chG] * ax;
+      const g = gTop * wy0 + gBottom * ay;
+      const rTop = data[tl + chR] * wx0 + data[tr + chR] * ax;
+      const rBottom = data[bl + chR] * wx0 + data[br + chR] * ax;
+      const r = rTop * wy0 + rBottom * ay;
+      out[index] = (b / 255 - DET_MEAN[0]) / DET_STD[0];
+      out[plane + index] = (g / 255 - DET_MEAN[1]) / DET_STD[1];
+      out[2 * plane + index] = (r / 255 - DET_MEAN[2]) / DET_STD[2];
+    }
+  }
+  return out;
+}
+
+export interface OcrProfile {
+  totalMs: number;
+  preprocessMs: number;
+  detectMs: number;
+  postprocessMs: number;
+  cropMs: number;
+  recognizeMs: number;
+  ctcMs: number;
+  boxes: number;
+  lines: number;
+}
+
 export interface RunOcrOptions {
   model?: OcrModelId;
   maxSide?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number, text: string) => void;
+  /** Optional mutable timing record filled during this run. */
+  profile?: OcrProfile;
 }
 
 export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Promise<OcrLine[]> {
+  const started = performance.now();
   const model = options.model ?? DEFAULT_OCR_MODEL;
   const loaded = models.get(model);
   if (!loaded) throw new Error('Load the OCR model first.');
   const { det, rec, ort, dictionary, spec } = loaded;
   const sample = sampler(image);
+  if (options.profile) {
+    Object.assign(options.profile, {
+      totalMs: 0, preprocessMs: 0, detectMs: 0, postprocessMs: 0,
+      cropMs: 0, recognizeMs: 0, ctcMs: 0, boxes: 0, lines: 0,
+    });
+  }
 
   // Detection at up to maxSide pixels, both sides multiples of 32.
+  const preprocessStart = performance.now();
   const maxSide = options.maxSide ?? 1280;
   const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
   const detWidth = Math.max(32, Math.round((image.width * scale) / 32) * 32);
   const detHeight = Math.max(32, Math.round((image.height * scale) / 32) * 32);
   const sx = image.width / detWidth;
   const sy = image.height / detHeight;
-  const detInput = bgrTensor(
-    (x, y, out) => sample((x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5, out),
-    detWidth,
-    detHeight,
-    (channel, value) => (value / 255 - DET_MEAN[channel]) / DET_STD[channel],
-  );
+  const detInput = detTensor(image, detWidth, detHeight);
+  if (options.profile) options.profile.preprocessMs = performance.now() - preprocessStart;
   options.onProgress?.(0.05, 'Finding text');
+  const detectStart = performance.now();
   const detOut = await det.run({ x: new ort.Tensor('float32', detInput, [1, 3, detHeight, detWidth]) });
+  if (options.profile) options.profile.detectMs = performance.now() - detectStart;
+  const postprocessStart = performance.now();
   const mapTensor = Object.values(detOut)[0];
   const map = mapTensor.data as Float32Array;
   const regions = findTextRegions(map, detWidth, detHeight, {
@@ -423,11 +527,19 @@ export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Prom
     height: rect.height * (Math.abs(Math.sin(rect.angle)) * sx + Math.abs(Math.cos(rect.angle)) * sy),
   }));
   boxes.sort((a, b) => (Math.abs(a.cy - b.cy) < Math.min(a.height, b.height) * 0.5 ? a.cx - b.cx : a.cy - b.cy));
+  if (options.profile) {
+    options.profile.postprocessMs = performance.now() - postprocessStart;
+    options.profile.boxes = boxes.length;
+  }
 
   const lines: OcrLine[] = [];
+  let cropMs = 0;
+  let recognizeMs = 0;
+  let ctcMs = 0;
   for (const [i, box] of boxes.entries()) {
     options.signal?.throwIfAborted();
     options.onProgress?.(0.1 + 0.9 * (i / Math.max(1, boxes.length)), `Reading line ${i + 1} of ${boxes.length}`);
+    const cropStart = performance.now();
     const width = Math.min(REC_MAX_WIDTH, Math.max(8, Math.round((REC_HEIGHT * box.width) / Math.max(1, box.height))));
     const cos = Math.cos(box.angle);
     const sin = Math.sin(box.angle);
@@ -442,12 +554,24 @@ export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Prom
       REC_HEIGHT,
       (_, value) => (value / 255 - 0.5) / 0.5,
     );
+    cropMs += performance.now() - cropStart;
+    const recognizeStart = performance.now();
     const recOut = await rec.run({ x: new ort.Tensor('float32', recInput, [1, 3, REC_HEIGHT, width]) });
+    recognizeMs += performance.now() - recognizeStart;
+    const decodeStart = performance.now();
     const tensor = Object.values(recOut)[0];
     const [, steps, classes] = tensor.dims as number[];
     const decoded = ctcDecode(tensor.data as Float32Array, steps, classes, dictionary);
     for (const out of Object.values(recOut)) out.dispose?.();
+    ctcMs += performance.now() - decodeStart;
     if (decoded.text && decoded.score >= 0.5) lines.push({ text: decoded.text, score: decoded.score, box: rectCorners(box) });
+  }
+  if (options.profile) {
+    options.profile.cropMs = cropMs;
+    options.profile.recognizeMs = recognizeMs;
+    options.profile.ctcMs = ctcMs;
+    options.profile.lines = lines.length;
+    options.profile.totalMs = performance.now() - started;
   }
   return lines;
 }

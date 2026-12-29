@@ -13,11 +13,18 @@ export type MusicRequest =
   | { task: 'download'; variant: MusicModelVariant }
   | { task: 'analyze'; blob: Blob; audio: EditorAudio }
   | { task: 'vocals' | 'stems'; variant: MusicModelVariant; blob: Blob; audio: EditorAudio; passes?: number; webgpu?: boolean };
+export interface SeparationProfile {
+  totalMs: number;
+  loadMs: number;
+  passMs: number[];
+  stages: Record<string, number>;
+}
+
 export type MusicResponse =
   | { type: 'progress'; message: string; stage: 'download' | 'prepare' | 'separate'; fraction?: number; loaded?: number; total?: number }
   | { type: 'estimate'; estimate: MusicEstimate }
   | { type: 'downloaded' }
-  | { type: 'stems'; stems: { name: string; blob: Blob }[] }
+  | { type: 'stems'; stems: { name: string; blob: Blob }[]; profile?: SeparationProfile }
   | { type: 'error'; message: string };
 
 const worker = self as unknown as Worker;
@@ -91,6 +98,7 @@ async function separatePass(
   stemCount: number,
   output: Float32Array[],
   report: (fraction: number, message: string) => void,
+  profile?: Record<string, number>,
 ): Promise<void> {
   // Shifting the input by a fraction of a second and averaging passes
   // ("shift trick") reduces chunk-boundary artefacts.
@@ -101,6 +109,7 @@ async function separatePass(
     report(segment / count, 'Separating section ' + (segment + 1) + ' of ' + count);
     const start = segment * STEP;
     const valid = Math.min(FRAMES, total - start);
+    const prepareStart = performance.now();
     chunk.fill(0);
     for (let i = 0; i < valid; i += 1) {
       const source = start + i - shift;
@@ -108,13 +117,17 @@ async function separatePass(
       chunk[i] = pcm[source * 2];
       chunk[FRAMES + i] = pcm[source * 2 + 1];
     }
+    if (profile) profile.prepareMs = (profile.prepareMs ?? 0) + performance.now() - prepareStart;
+    const inferStart = performance.now();
     const input = new ort.Tensor('float32', chunk, [1, 2, FRAMES]);
     const result = await session.run({ mix: input });
+    if (profile) profile.inferMs = (profile.inferMs ?? 0) + performance.now() - inferStart;
     try {
       const stems = result.stems?.data;
       if (!(stems instanceof Float32Array) || stems.length !== stemCount * 2 * FRAMES) {
         throw new Error('HTDemucs returned an unexpected stem shape.');
       }
+      const overlapStart = performance.now();
       for (let i = 0; i < valid; i += 1) {
         const target = start + i - shift;
         if (target < 0) continue;
@@ -127,6 +140,7 @@ async function separatePass(
           output[out][target * 2 + 1] += stems[offset + FRAMES + i] * weight;
         }
       }
+      if (profile) profile.overlapMs = (profile.overlapMs ?? 0) + performance.now() - overlapStart;
     } finally {
       for (const tensor of Object.values(result)) tensor.dispose();
       input.dispose();
@@ -174,6 +188,8 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
 
 async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, variant: MusicModelVariant, passes: number, webgpu: boolean): Promise<void> {
   if (audio.channels !== 2 || audio.sampleRate !== SAMPLE_RATE) throw new Error('The separator needs stereo audio at 44.1 kHz.');
+  const started = performance.now();
+  const profile: SeparationProfile = { totalMs: 0, loadMs: 0, passMs: [], stages: {} };
   const backend = webgpu ? 'webgpu' : 'wasm';
   const sub=isSubRoformer(variant);
   if(sub && !webgpu) throw Error('SubRoFormer requires WebGPU.');
@@ -182,6 +198,7 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     subCache=undefined;
   }
   if(sub && sessionCache){await sessionCache.session.release();sessionCache=null;}
+  const loadStart = performance.now();
   const ort = sub ? null : await getOrt(backend);
   const session = sub ? null : await getSession(variant, backend);
   try {
@@ -198,6 +215,7 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
       post({ type: 'progress', stage: 'prepare', message: 'Preparing SubRoFormer on WebGPU' });
       subCache={variant,full:!vocalsOnly,session:await createSubRoformer(weights,variant==='subperc',picks)};
     }
+    profile.loadMs = performance.now() - loadStart;
     const run = variant in formats ? spectralPass(variant as keyof typeof formats, !!session?.runPcm) : separatePass;
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.
@@ -208,9 +226,11 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
           message: count > 1 ? `Pass ${pass + 1} of ${count} · ${message}` : message,
         });
       };
+      const passStart = performance.now();
       if(subCache) await subPass(subCache.session,pcm,shift,output,report);
-      else if (session && ort) await run(session,ort,pcm,shift,picks,all.length,output,report);
+      else if (session && ort) await run(session,ort,pcm,shift,picks,all.length,output,report,profile.stages);
       else throw Error('The separation session is unavailable.');
+      profile.passMs.push(performance.now() - passStart);
     }
     for (const stem of output) {
       for (let i = 0; i < stem.length; i++) {
@@ -222,7 +242,9 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
     if (vocalsOnly) {
       for (let i = 0; i < pcm.length; i += 1) output[1][i] = pcm[i] - output[0][i];
     }
-    post({ type: 'stems', stems: names.map((name, i) => ({ name, blob: stereoWav(output[i]) })) });
+    profile.totalMs = performance.now() - started;
+    for (const key of Object.keys(profile.stages)) profile.stages[key] = +profile.stages[key].toFixed(2);
+    post({ type: 'stems', stems: names.map((name, i) => ({ name, blob: stereoWav(output[i]) })), profile });
   } catch (error) {
     // An inference failure may leave the session in a bad state; rebuild it
     // on the next run instead of reusing it.

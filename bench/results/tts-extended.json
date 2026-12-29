@@ -2071,7 +2071,7 @@
         "CPU (WASM)"
       ],
       "warmupMs": {
-        "en": 1196
+        "en": 1037.8
       },
       "english": {
         "clips": 41,
@@ -2102,17 +2102,21 @@
         },
         "mos": {
           "n": 41,
-          "mean": 4.408,
+          "mean": 4.4075,
           "median": 4.4449,
-          "std": 0.123
+          "std": 0.1228
         },
         "n": 41,
         "medianMs": 74.6,
         "p90Ms": 159.9,
-        "meanMs": 92.6,
-        "stdMs": 47.2,
-        "firstAudioMs": null,
-        "rtfx": 52.51
+        "meanMs": 93,
+        "stdMs": 47,
+        "firstAudioMs": {
+          "n": 1,
+          "medianMs": 183.8,
+          "p90Ms": 183.8
+        },
+        "rtfx": 52.33
       },
       "portuguese": null,
       "overall": {
@@ -2144,17 +2148,21 @@
         },
         "mos": {
           "n": 41,
-          "mean": 4.408,
+          "mean": 4.4075,
           "median": 4.4449,
-          "std": 0.123
+          "std": 0.1228
         },
         "n": 41,
         "medianMs": 74.6,
         "p90Ms": 159.9,
-        "meanMs": 92.6,
-        "stdMs": 47.2,
-        "firstAudioMs": null,
-        "rtfx": 52.51
+        "meanMs": 93,
+        "stdMs": 47,
+        "firstAudioMs": {
+          "n": 1,
+          "medianMs": 183.8,
+          "p90Ms": 183.8
+        },
+        "rtfx": 52.33
       },
       "categories": {
         "commands": {
@@ -2391,17 +2399,21 @@
           },
           "mos": {
             "n": 6,
-            "mean": 4.4307,
-            "median": 4.4713,
-            "std": 0.0726
+            "mean": 4.4271,
+            "median": 4.4605,
+            "std": 0.0711
           },
           "n": 6,
-          "medianMs": 69.8,
+          "medianMs": 70.7,
           "p90Ms": 90.7,
-          "meanMs": 70.6,
-          "stdMs": 11.7,
-          "firstAudioMs": null,
-          "rtfx": 56.25
+          "meanMs": 72.9,
+          "stdMs": 9.8,
+          "firstAudioMs": {
+            "n": 1,
+            "medianMs": 183.8,
+            "p90Ms": 183.8
+          },
+          "rtfx": 54.49
         }
       }
     },

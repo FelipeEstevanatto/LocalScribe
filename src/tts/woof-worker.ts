@@ -223,6 +223,15 @@ async function handleSynthesize(
   const queue = pieces.length > 0 ? pieces : [text];
   // Each piece is decoded in the pool while the next piece is generated here.
   const chunks: Promise<Float32Array>[] = [];
+  let streamed = Promise.resolve();
+  const enqueue = (chunk: Promise<Float32Array>) => {
+    chunks.push(chunk);
+    streamed = streamed.then(async () => {
+      const samples = await chunk;
+      const copy = samples.slice();
+      post({ id, type: 'chunk', samples: copy, sampleRate: SAMPLE_RATE }, [copy.buffer]);
+    }).catch(() => undefined);
+  };
 
   for (let index = 0; index < queue.length; index += 1) {
     const piece = queue[index];
@@ -244,7 +253,7 @@ async function handleSynthesize(
       const saved = rng.snapshot();
       try {
         const { hidden, frames } = await step(piece, voice, rng);
-        chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
+        enqueue(Promise.resolve(await gpu.decode(hidden, frames)));
         continue;
       } catch (error) {
         console.warn('Woof GPU generation failed, retrying on CPU', error);
@@ -257,20 +266,21 @@ async function handleSynthesize(
     const frames = hidden.length / engine.dec.D;
     if (gpu) {
       try {
-        chunks.push(Promise.resolve(await gpu.decode(hidden, frames)));
+        enqueue(Promise.resolve(await gpu.decode(hidden, frames)));
       } catch (error) {
         console.warn('Woof WebGPU failed, continuing on CPU', error);
         step = undefined;
         gpu.dispose();
         gpu = null;
         // Reuse the same hidden states. Repeating generation would advance the RNG.
-        chunks.push(Promise.resolve(engine.dec.seanetRange(hidden, 0, frames)));
+        enqueue(Promise.resolve(engine.dec.seanetRange(hidden, 0, frames)));
       }
     } else {
-      chunks.push(pool!.decode(hidden, frames, engine.dec.D, engine.dec.seanetContext));
+      enqueue(pool!.decode(hidden, frames, engine.dec.D, engine.dec.seanetContext));
     }
   }
 
+  await streamed;
   const decoded = await Promise.all(chunks);
   const length = decoded.reduce((sum, chunk) => sum + chunk.length, 0);
   if (length === 0) throw new Error('Woof returned empty audio.');

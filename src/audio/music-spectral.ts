@@ -78,14 +78,18 @@ export function spectralPass(id: keyof typeof formats, gpuFft = false) {
 
   return async (session: MusicSession, ort: OrtModule, pcm: Float32Array, shift: number,
     picks: number[], stemCount: number, output: Float32Array[],
-    report: (fraction: number, message: string) => void) => {
+    report: (fraction: number, message: string) => void,
+    profile?: Record<string, number>) => {
     const total = pcm.length / 2 + shift;
     const count = 1 + Math.max(0, Math.ceil((total - length) / step));
     for (let part = 0; part < count; part++) {
       report(part / count, 'Separating section ' + (part + 1) + ' of ' + count);
       const base = part * step - shift;
       if (session.runPcm) {
+        const gpuStart = performance.now();
         const samples = await session.runPcm(pcm, base, picks);
+        if (profile) profile.gpuRunMs = (profile.gpuRunMs ?? 0) + performance.now() - gpuStart;
+        const overlapStart = performance.now();
         for (let out=0;out<picks.length;out++) {
           for (let i=Math.max(0,-base);i<Math.min(length,pcm.length/2-base);i++) {
             const target = 2*(base+i);
@@ -96,6 +100,7 @@ export function spectralPass(id: keyof typeof formats, gpuFft = false) {
             output[out][target + 1] += weight * samples[source + 1];
           }
         }
+        if (profile) profile.overlapMs = (profile.overlapMs ?? 0) + performance.now() - overlapStart;
         continue;
       }
       if (!transform) throw Error('Missing GPU spectral transform');
@@ -113,6 +118,7 @@ export function spectralPass(id: keyof typeof formats, gpuFft = false) {
       }
       const stride = mdx ? 2 * plane : plane;
       const imaginary = mdx ? plane : 0;
+      const forwardStart = performance.now();
       for (let f = 0; f < forward; f++) {
         const start = f * hop - n / 2;
         for (let i = 0; i < n; i++) {
@@ -133,16 +139,20 @@ export function spectralPass(id: keyof typeof formats, gpuFft = false) {
           im[offset + stride + imaginary] = (x[mirror] - x[k]) * (scale / 2);
         }
       }
+      if (profile) profile.forwardMs = (profile.forwardMs ?? 0) + performance.now() - forwardStart;
+      const inferStart = performance.now();
       const tensor = (data: Float32Array) => new ort.Tensor('float32', data, [1, mdx ? 4 : 2, bins, frames]);
       const feeds: Record<string, Tensor> = mdx ? { [session.inputNames[0]]: tensor(re) }
         : { spec_real: tensor(re), spec_imag: tensor(im) };
       let result: Record<string, Tensor> = {};
       try {
         result = await session.run(feeds);
+        if (profile) profile.inferMs = (profile.inferMs ?? 0) + performance.now() - inferStart;
         const real = result[mdx ? session.outputNames[0] : 'out_spec_real'].data;
         const imag = mdx ? real : result.out_spec_imag.data;
         if (!(real instanceof Float32Array) || !(imag instanceof Float32Array) ||
           real.length !== re.length * stemCount || imag.length !== real.length) throw new Error('Unexpected separator spectrum.');
+        const inverseStart = performance.now();
         for (const [out, stem] of picks.entries()) {
           left.fill(0);
           right.fill(0);
@@ -184,6 +194,7 @@ export function spectralPass(id: keyof typeof formats, gpuFft = false) {
             output[out][target + 1] += weight * (id === 'kara' ? pcm[target + 1] - r * 1.065 : r);
           }
         }
+        if (profile) profile.inverseMs = (profile.inverseMs ?? 0) + performance.now() - inverseStart;
       } finally {
         for (const t of [...Object.values(feeds), ...Object.values(result)]) t.dispose();
       }

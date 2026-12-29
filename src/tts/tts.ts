@@ -515,6 +515,7 @@ export class TinyVocaEngine {
     speed: number,
     onProgress?: (index: number, total: number) => void,
     shouldCancel?: () => boolean,
+    onChunk?: (samples: Float32Array, sampleRate: number) => void,
   ): Promise<TtsResult> {
     await this.load();
     const config = this.config;
@@ -541,7 +542,9 @@ export class TinyVocaEngine {
           error.name = 'AbortError';
           throw error;
         }
-        chunks.push(await this.synthesize(phones, voice, speed));
+        const chunk = await this.synthesize(phones, voice, speed);
+        chunks.push(chunk);
+        onChunk?.(chunk, config.sample_rate);
       }
     }
 
@@ -745,6 +748,7 @@ export class KokoroEngine {
     onProgress?: (index: number, total: number) => void,
     shouldCancel?: () => boolean,
     signal?: AbortSignal,
+    onChunk?: (samples: Float32Array, sampleRate: number) => void,
   ): Promise<TtsResult> {
     // A cancelled run may still be finishing its last sentence inside ONNX
     // Runtime. Wait for it so two runs never share the session at once.
@@ -776,8 +780,9 @@ export class KokoroEngine {
       const reply = await raceAbort(run, signal);
       this.pending = null;
       if (!reply.audio?.length) throw new Error('Kokoro returned empty audio.');
-      chunks.push(reply.audio);
       if (reply.sampleRate) sampleRate = reply.sampleRate;
+      chunks.push(reply.audio);
+      onChunk?.(reply.audio, sampleRate);
     }
 
     onProgress?.(list.length, list.length);

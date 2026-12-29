@@ -820,6 +820,14 @@ export function warmTinyVoca(): void {
   });
 }
 
+function benchmarkSeed(): number | undefined {
+  if (typeof location === 'undefined') return undefined;
+  const value = new URLSearchParams(location.search).get('tts-seed');
+  if (value === null || value === '') return undefined;
+  const seed = Number(value);
+  return Number.isFinite(seed) ? seed : undefined;
+}
+
 export async function generateSpeech(): Promise<void> {
   if (runtime.ttsBusy) return;
 
@@ -875,7 +883,9 @@ export async function generateSpeech(): Promise<void> {
   let completed = false;
   let result: TtsResult | null = null;
   const plugin = ttsPlugin();
-  let live: LivePlayer | null = null;
+  const seed = benchmarkSeed();
+  let live: LivePlayer | null = plugin ? (plugin.streams ? new LivePlayer() : null) : new LivePlayer();
+  const streamChunk = live ? (pcm: Float32Array, rate: number) => live!.push(pcm, rate) : undefined;
 
   try {
     if (plugin) {
@@ -885,14 +895,14 @@ export async function generateSpeech(): Promise<void> {
         els.ttsProgressDetail.textContent = `${Math.round(percent)}%`;
         speechProgress(percent);
       }, runtime.ttsAbort.signal);
-      if (plugin.streams) live = new LivePlayer();
       const audio = await plugin.speak({
         text,
         voice: els.ttsVoice.value,
         speed: Number(els.ttsSpeed.value),
         language: runtime.ttsLanguage || plugin.defaultLanguage,
         signal: runtime.ttsAbort.signal,
-        onChunk: live ? (pcm, rate) => live!.push(pcm, rate) : undefined,
+        ...(seed === undefined ? {} : { seed }),
+        onChunk: streamChunk,
         onProgress: (fraction, label) => {
           els.ttsProgressLabel.textContent = label + (live ? ' · playing as it speaks' : '');
           els.ttsProgressDetail.textContent = fraction === null ? '' : `${Math.round(fraction * 100)}%`;
@@ -925,6 +935,7 @@ export async function generateSpeech(): Promise<void> {
         },
         () => runtime.ttsCancelled,
         runtime.ttsAbort.signal,
+        streamChunk,
       );
     } else if (runtime.ttsModelId === 'woof') {
       const woofEngine = currentWoofEngine();
@@ -956,6 +967,7 @@ export async function generateSpeech(): Promise<void> {
           speechProgress(percent);
         },
         runtime.ttsAbort.signal,
+        streamChunk,
       );
     } else if (runtime.ttsModelId === 'reverb') {
       if (!runtime.reverbClip) {
@@ -985,7 +997,7 @@ export async function generateSpeech(): Promise<void> {
       const audio = await runtime.reverbEngine.speak(
         text,
         voice,
-        { steps: REVERB_STEPS, seed: 0 },
+        { steps: REVERB_STEPS, seed: 0, onChunk: streamChunk },
         (done, total) => {
           const percent = total > 0 ? 92 + (done / total) * 8 : 92;
           els.ttsProgressLabel.textContent = `Cloning the reference voice · ${Math.min(
@@ -1028,6 +1040,7 @@ export async function generateSpeech(): Promise<void> {
           speechProgress(percent);
         },
         () => runtime.ttsCancelled,
+        streamChunk,
       );
     }
 

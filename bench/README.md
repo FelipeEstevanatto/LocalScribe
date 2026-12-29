@@ -576,18 +576,50 @@ For a broader quality check, `bun bench/tts-suite.mjs run`, `score`, and
 Brazilian Portuguese conversation prompts shared with the model map, plus 25
 English prompts for number words, punctuation, names, multi-sentence
 paragraphs, and short assistant commands. `run` accepts engine names, `--runs
-N`, `--limit N`, and `--profile <dir>`; `score` uses Parakeet Ultra W4A8 and
-UTMOS22 Strong; `report` writes `bench/results/tts-extended.json` with micro
-and macro word error rate, a bootstrap 95% confidence interval, numeric recall,
-punctuation F1, UTMOS, first-audio latency, median and p90 synthesis time,
-real-time factor, and per-category summaries.
+N`, `--limit N`, `--profile <dir>`, `--seed N` for deterministic Supertonic
+noise, and `--shuffle [seed]` for randomized clip order; `score` uses Parakeet
+Ultra W4A8 and UTMOS22 Strong and caches both by WAV hash in
+`temp/tts-suite/score-cache.json` (use `score --force` to rescore everything);
+`report` writes `bench/results/tts-extended.json` with micro and macro word
+error rate, a bootstrap 95% confidence interval, numeric recall, punctuation
+F1, UTMOS, first-audio latency, median and p90 synthesis time, real-time
+factor, and per-category summaries.
 
 For direct per-stage timing without the UI, `bun bench/profile-tts.mjs`
 reports load time, synthesis and WAV encoding time, first-chunk latency, output
-seconds, RMS/peak level, real-time factor, and median/p90 statistics. It also
-records Supertonic's duration, encoder, vector-estimator, and vocoder graph
-times. `bun bench/tts-regression.mjs capture` and `check` compare speed, output
-level, and duration against `bench/results/tts-regression-baseline.json`; see
+seconds, RMS/peak level, output hash, browser/GPU metadata, heap and WebGPU
+buffer counts, time histograms, real-time factor, and median/p90 statistics,
+with `--seed N` and `--trace <file>` options. It also records Supertonic's
+duration, encoder, vector-estimator, and vocoder graph times.
+`bun bench/tts-regression.mjs capture` and `check` compare speed, output level,
+and duration against `bench/results/tts-regression-baseline.json`; see
 [TTS benchmark and profiling](../docs/tts-profiling.md) for results and
 commands. Both tools default to `http://127.0.0.1:5174`; set `BENCH_URL` and
 `BENCH_CHANNEL=msedge` on Windows.
+
+### OCR, vision, speech repair and separation profilers
+
+Direct profilers for the remaining model families use the same stage-timing,
+heap, histogram, environment, and regression patterns:
+
+```sh
+# OCR: model stages, CER, exact lines, numeric recall; real documents by default
+bun bench/profile-ocr.mjs --model small --runs 3 --trace temp/ocr-trace.json
+bun bench/ocr-regression.mjs capture
+bun bench/ocr-regression.mjs check
+
+# Vision Studio: background removal, detection, OCR with output fingerprints
+bun bench/profile-vision.mjs --tasks background-removal,object-detection,ocr
+bun bench/vision-regression.mjs capture
+bun bench/vision-regression.mjs check
+
+# Speech repair: declip, resample, denoise, worker and model timings
+bun bench/profile-repair.mjs --denoiser deepfilter,dpdf,isolator --runs 2
+
+# Stem separation: pass/load times and transform/infer/overlap stages
+bun bench/profile-separation.mjs --variant scnet --device webgpu --runs 2
+bun bench/profile-separation.mjs --variant scnet --device wasm --cpu-transforms
+```
+
+See [Model profiling: OCR, vision, repair and separation](../docs/model-profiling.md)
+for measured results, output checks, and interpretation.

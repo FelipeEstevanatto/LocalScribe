@@ -7,9 +7,12 @@
  *   bun bench/tts-suite.mjs score
  *   bun bench/tts-suite.mjs report
  *
- * Optional run flags: --runs N, --limit N, --profile <dir>.
- * Generated audio and raw results stay under temp/tts-suite/ (ignored by git).
- * The compact summary is written to bench/results/tts-extended.json.
+ * Optional run flags: --runs N, --limit N, --profile <dir>, --seed N for
+ * deterministic Supertonic noise, and --shuffle [seed] for clip order.
+ * `score` caches ASR transcripts and UTMOS ratings by WAV hash; add --force
+ * to ignore the cache. Generated audio and raw results stay under
+ * temp/tts-suite/ (ignored by git). The compact summary is written to
+ * bench/results/tts-extended.json.
  */
 import { chromium } from 'playwright';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -90,7 +93,14 @@ function parseRunArgs(args) {
   let runs = 1;
   let limit = 0;
   let profile = resolve('temp/tts-suite/profile');
+  let seed = null;
+  let shuffleSeed = null;
   const targets = [];
+  const number = (value, label) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) throw new Error(`${label} must be a number.`);
+    return parsed;
+  };
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '--runs') {
       runs = Math.max(1, Math.round(Number(args[++index]) || 1));
@@ -98,11 +108,29 @@ function parseRunArgs(args) {
       limit = Math.max(0, Math.round(Number(args[++index]) || 0));
     } else if (args[index] === '--profile') {
       profile = resolve(args[++index] ?? 'temp/tts-suite/profile');
+    } else if (args[index] === '--seed') {
+      seed = number(args[++index], 'Seed');
+    } else if (args[index] === '--shuffle') {
+      shuffleSeed = nextArgIsNumber(args, index) ? Math.trunc(number(args[++index], 'Shuffle seed')) : 1;
     } else if (!args[index].startsWith('--')) {
       targets.push(args[index]);
     }
   }
-  return { runs, limit, profile, targets };
+  return { runs, limit, profile, seed, shuffleSeed, targets };
+}
+
+function nextArgIsNumber(args, index) {
+  return index + 1 < args.length && /^-?\d+(?:\.\d+)?$/.test(args[index + 1]);
+}
+
+function shuffled(values, seed) {
+  const random = mulberry32(seed);
+  const out = values.slice();
+  for (let index = out.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    [out[index], out[swap]] = [out[swap], out[index]];
+  }
+  return out;
 }
 
 function references() {
@@ -180,7 +208,7 @@ async function speak(page, text, outputPath, saveData) {
   return sample;
 }
 
-async function generateEngine(engine, clips, runs, limit, profile) {
+async function generateEngine(engine, clips, runs, limit, profile, seed, canonicalOrder) {
   const config = CONFIG[engine];
   const engineFile = join(RUNS, `${engine}.json`);
   const previous = existsSync(engineFile) ? JSON.parse(readFileSync(engineFile, 'utf8')) : null;
@@ -193,6 +221,8 @@ async function generateEngine(engine, clips, runs, limit, profile) {
     warmupMs: {},
     clips: [],
   };
+  if (seed === null) delete data.seed;
+  else data.seed = seed;
   const selected = clips.filter((clip) => config.locales.includes(clip.locale));
   const limited = limit > 0 ? selected.slice(0, limit) : selected;
   const byId = new Map(data.clips.map((entry) => [entry.id, entry]));
@@ -215,7 +245,9 @@ async function generateEngine(engine, clips, runs, limit, profile) {
       page.on('pageerror', (error) => console.error('PAGEERROR', error.message.slice(0, 300)));
       page.on('dialog', (dialog) => dialog.accept());
       try {
-        await page.goto(`${BASE}/text-to-speech/?ui=en`, { waitUntil: 'load' });
+        const query = new URLSearchParams({ ui: 'en' });
+        if (seed !== null) query.set('tts-seed', String(seed));
+        await page.goto(`${BASE}/text-to-speech/?${query}`, { waitUntil: 'load' });
         await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
         await page.selectOption('#tts-model', engine, { force: true });
         await page.selectOption('#tts-format', 'wav');
@@ -279,10 +311,8 @@ async function generateEngine(engine, clips, runs, limit, profile) {
             console.error(`${engine}/${locale} ${clip.id} ERROR ${entry.error}`);
           }
           byId.set(clip.id, entry);
-          data.clips = [...byId.values()].sort((left, right) => {
-            const order = new Map(clips.map((clip, position) => [clip.id, position]));
-            return (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0);
-          });
+          data.clips = [...byId.values()].sort((left, right) =>
+            (canonicalOrder.get(left.id) ?? 0) - (canonicalOrder.get(right.id) ?? 0));
           mkdirSync(dirname(engineFile), { recursive: true });
           writeFileSync(engineFile, JSON.stringify(data, null, 2) + '\n');
           if ((index + 1) % 8 === 0) console.error(`${engine}/${locale} ${index + 1}/${localeClips.length}`);
@@ -299,83 +329,151 @@ async function generateEngine(engine, clips, runs, limit, profile) {
 async function run(args) {
   mkdirSync(FILES, { recursive: true });
   mkdirSync(RUNS, { recursive: true });
-  const { runs, limit, profile, targets: parsed } = parseRunArgs(args);
+  const { runs, limit, profile, seed, shuffleSeed, targets: parsed } = parseRunArgs(args);
   mkdirSync(profile, { recursive: true });
   const targets = parsed.length && parsed[0] !== 'all' ? parsed : ENGINES;
+  const allClips = corpus();
+  const canonicalOrder = new Map(allClips.map((clip, position) => [clip.id, position]));
+  const clips = shuffleSeed === null ? allClips : shuffled(allClips, shuffleSeed);
+  if (shuffleSeed !== null) console.error(`Shuffled clip order with seed ${shuffleSeed}`);
   for (const engine of targets) {
     if (!CONFIG[engine]) throw new Error(`Unknown TTS engine: ${engine}`);
     console.error(`\n=== ${engine} ===`);
-    await generateEngine(engine, corpus(), runs, limit, profile);
+    await generateEngine(engine, clips, runs, limit, profile, seed, canonicalOrder);
   }
 }
 
-async function score() {
+const CACHE_PATH = join(ROOT, 'score-cache.json');
+const CACHE_VERSION = 1;
+
+function loadScoreCache() {
+  if (!existsSync(CACHE_PATH)) return { version: CACHE_VERSION, asr: {}, utmos: {} };
+  try {
+    const data = JSON.parse(readFileSync(CACHE_PATH, 'utf8'));
+    if (data.version === CACHE_VERSION) {
+      data.asr ??= {};
+      data.utmos ??= {};
+      return data;
+    }
+  } catch {
+    // A corrupt cache is rebuilt on this run.
+  }
+  return { version: CACHE_VERSION, asr: {}, utmos: {} };
+}
+
+function saveScoreCache(cache) {
+  writeFileSync(CACHE_PATH, JSON.stringify(cache, null, 2) + '\n');
+}
+
+async function score(force = false) {
   const files = readdirSync(RUNS).filter((name) => name.endsWith('.json')).sort();
   if (!files.length) throw new Error('No generated runs found. Run `bun bench/tts-suite.mjs run all` first.');
-  const clips = [];
   const lookup = [];
   for (const name of files) {
     const data = JSON.parse(readFileSync(join(RUNS, name), 'utf8'));
     for (const clip of data.clips ?? []) {
       if (clip.error || !clip.wav || !existsSync(join(ROOT, clip.wav))) continue;
-      clips.push({ file: clip.wav, reference: clip.reference, metric: 'wer' });
-      lookup.push({ engine: data.engine, id: clip.id, file: clip.wav });
+      const bytes = await Bun.file(join(ROOT, clip.wav)).arrayBuffer();
+      lookup.push({
+        engine: data.engine,
+        id: clip.id,
+        file: clip.wav,
+        reference: clip.reference,
+        hash: Bun.hash(bytes).toString(),
+      });
     }
   }
-  if (!clips.length) throw new Error('No generated WAV files to score.');
-  const corpusPath = join(ROOT, 'asr-corpus.json');
-  writeFileSync(corpusPath, JSON.stringify(clips, null, 2) + '\n');
+  if (!lookup.length) throw new Error('No generated WAV files to score.');
+
   const asrModel = process.env.TTS_ASR_MODEL ?? 'parakeet-ultra';
   const asrVariant = process.env.TTS_ASR_VARIANT ?? 'w4a8';
   const asrDevice = process.env.TTS_ASR_DEVICE ?? 'webgpu';
-  const scoresPath = join(ROOT, 'asr-scores.json');
-  console.error(`Scoring ${clips.length} clips with ${asrModel}/${asrVariant}`);
-  const child = Bun.spawn([
-    'bun', 'bench/models-stt.mjs',
-    '--model', asrModel, '--variant', asrVariant, '--device', asrDevice,
-    '--corpus', corpusPath, '--runs', '1', '--output', scoresPath,
-  ], { stdout: 'ignore', stderr: 'inherit' });
-  if (await child.exited) throw new Error('The ASR scorer failed.');
-  const asr = JSON.parse(readFileSync(scoresPath, 'utf8')).results?.[0];
-  if (!asr || asr.cases?.length !== clips.length) throw new Error('Invalid ASR scores.');
+  const asrKey = `${asrModel}/${asrVariant}/${asrDevice}`;
+  const cache = force ? { version: CACHE_VERSION, asr: {}, utmos: {} } : loadScoreCache();
+  const asrCache = cache.asr[asrKey] ??= {};
+
   const recognized = {};
-  lookup.forEach((entry, index) => {
-    const sample = asr.cases[index];
-    if (sample.error) throw new Error(`ASR failed on ${entry.engine}/${entry.id}: ${sample.error}`);
-    recognized[`${entry.engine}:${entry.id}`] = sample.text ?? '';
-  });
+  const pendingAsr = [];
+  for (const entry of lookup) {
+    const key = `${entry.engine}:${entry.id}`;
+    if (Object.hasOwn(asrCache, entry.hash)) recognized[key] = asrCache[entry.hash];
+    else pendingAsr.push(entry);
+  }
+  const uniquePendingAsr = [...new Map(pendingAsr.map((entry) => [entry.hash, entry])).values()];
+  if (uniquePendingAsr.length) {
+    const corpusPath = join(ROOT, 'asr-corpus.json');
+    writeFileSync(corpusPath, JSON.stringify(uniquePendingAsr.map((entry) => ({
+      file: entry.file,
+      reference: entry.reference,
+      metric: 'wer',
+    })), null, 2) + '\n');
+    const scoresPath = join(ROOT, 'asr-scores.json');
+    console.error(`Scoring ${uniquePendingAsr.length} new or changed clips with ${asrModel}/${asrVariant} (${lookup.length - pendingAsr.length} cache hits)`);
+    const child = Bun.spawn([
+      'bun', 'bench/models-stt.mjs',
+      '--model', asrModel, '--variant', asrVariant, '--device', asrDevice,
+      '--corpus', corpusPath, '--runs', '1', '--output', scoresPath,
+    ], { stdout: 'ignore', stderr: 'inherit' });
+    if (await child.exited) throw new Error('The ASR scorer failed.');
+    const asr = JSON.parse(readFileSync(scoresPath, 'utf8')).results?.[0];
+    if (!asr || asr.cases?.length !== uniquePendingAsr.length) throw new Error('Invalid ASR scores.');
+    uniquePendingAsr.forEach((entry, index) => {
+      const sample = asr.cases[index];
+      if (sample.error) throw new Error(`ASR failed on ${entry.engine}/${entry.id}: ${sample.error}`);
+      asrCache[entry.hash] = sample.text ?? '';
+    });
+    saveScoreCache(cache);
+  } else {
+    console.error(`ASR cache hit for all ${lookup.length} clips`);
+  }
+  for (const entry of lookup) {
+    const key = `${entry.engine}:${entry.id}`;
+    recognized[key] = Object.hasOwn(asrCache, entry.hash) ? asrCache[entry.hash] : '';
+  }
   writeFileSync(join(ROOT, 'asr-text.json'), JSON.stringify(recognized, null, 2) + '\n');
 
-  const modelPath = join(ROOT, 'utmos22_strong.onnx');
-  if (!existsSync(modelPath)) {
-    const response = await fetch(UTMOS_URL);
-    if (!response.ok) throw new Error(`UTMOS download: ${response.status}`);
-    await Bun.write(modelPath, response);
-  }
-  const { InferenceSession, Tensor } = await import('onnxruntime-node');
-  const session = await InferenceSession.create(modelPath, { intraOpNumThreads: 4 });
   const ratings = {};
-  const browser = await chromium.launch({ channel: CHANNEL });
-  try {
-    const page = await browser.newPage();
-    for (const entry of lookup) {
-      const wav = await Bun.file(join(ROOT, entry.file)).arrayBuffer();
-      const encoded = await page.evaluate(async (base64) => {
-        const context = new OfflineAudioContext(1, 1, 16000);
-        const audio = await context.decodeAudioData(Uint8Array.fromBase64(base64).buffer);
-        return new Uint8Array(audio.getChannelData(0).buffer).toBase64();
-      }, Buffer.from(wav).toString('base64'));
-      const buffer = Buffer.from(encoded, 'base64');
-      const samples = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
-      const { mos } = await session.run({ wave: new Tensor('float32', samples, [1, samples.length]) });
-      ratings[entry.file] = { score: +mos.data[0].toFixed(5), hash: Bun.hash(wav).toString() };
-      console.error(`UTMOS ${entry.engine}/${entry.id} ${ratings[entry.file].score.toFixed(4)}`);
+  const pendingUtmos = lookup.filter((entry) => !Object.hasOwn(cache.utmos, entry.hash));
+  const uniquePendingUtmos = [...new Map(pendingUtmos.map((entry) => [entry.hash, entry])).values()];
+  if (uniquePendingUtmos.length) {
+    const modelPath = join(ROOT, 'utmos22_strong.onnx');
+    if (!existsSync(modelPath)) {
+      const response = await fetch(UTMOS_URL);
+      if (!response.ok) throw new Error(`UTMOS download: ${response.status}`);
+      await Bun.write(modelPath, response);
     }
-    writeFileSync(join(ROOT, 'mos.json'), JSON.stringify(ratings, null, 2) + '\n');
-  } finally {
-    await browser.close();
-    await session.release();
+    const { InferenceSession, Tensor } = await import('onnxruntime-node');
+    const session = await InferenceSession.create(modelPath, { intraOpNumThreads: 4 });
+    const browser = await chromium.launch({ channel: CHANNEL });
+    try {
+      const page = await browser.newPage();
+      console.error(`Scoring ${uniquePendingUtmos.length} new or changed clips with UTMOS (${lookup.length - pendingUtmos.length} cache hits)`);
+      for (const entry of uniquePendingUtmos) {
+        const wav = await Bun.file(join(ROOT, entry.file)).arrayBuffer();
+        const encoded = await page.evaluate(async (base64) => {
+          const context = new OfflineAudioContext(1, 1, 16000);
+          const audio = await context.decodeAudioData(Uint8Array.fromBase64(base64).buffer);
+          return new Uint8Array(audio.getChannelData(0).buffer).toBase64();
+        }, Buffer.from(wav).toString('base64'));
+        const buffer = Buffer.from(encoded, 'base64');
+        const samples = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
+        const { mos } = await session.run({ wave: new Tensor('float32', samples, [1, samples.length]) });
+        const rating = +mos.data[0].toFixed(5);
+        cache.utmos[entry.hash] = rating;
+        console.error(`UTMOS ${entry.engine}/${entry.id} ${rating.toFixed(4)}`);
+      }
+      saveScoreCache(cache);
+    } finally {
+      await browser.close();
+      await session.release();
+    }
+  } else {
+    console.error(`UTMOS cache hit for all ${lookup.length} clips`);
   }
+  for (const entry of lookup) {
+    ratings[entry.file] = { score: cache.utmos[entry.hash], hash: entry.hash };
+  }
+  writeFileSync(join(ROOT, 'mos.json'), JSON.stringify(ratings, null, 2) + '\n');
 }
 
 function round(value, places = 2) {
@@ -648,6 +746,6 @@ async function report() {
 const args = process.argv.slice(2);
 const command = args[0] ?? 'report';
 if (command === 'run') await run(args.slice(1));
-else if (command === 'score') await score();
+else if (command === 'score') await score(process.argv.slice(3).includes('--force'));
 else if (command === 'report') await report();
 else throw new Error('Use run, score, or report.');

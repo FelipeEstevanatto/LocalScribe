@@ -99,10 +99,7 @@ try {
         outputSdr: Number(score(clean, output).toFixed(2)),
       };
     }
-    const results = [await run('deepfilter'), await run('dpdf'), await run('isolator')];
-    const cached = await run('isolator', true);
-
-    // Abort a running job and confirm its worker was terminated.
+    // Track every worker so the shared isolator worker and repair pools are covered.
     const workers = [];
     const NativeWorker = window.Worker;
     window.Worker = class extends NativeWorker {
@@ -116,6 +113,10 @@ try {
         return super.terminate();
       }
     };
+    const results = [await run('deepfilter'), await run('dpdf'), await run('isolator')];
+    const cached = await run('isolator', true);
+
+    // Abort a running job and confirm its worker was terminated.
     const controller = new AbortController();
     const { noisy } = noisyClip(2);
     setTimeout(() => controller.abort(), 30);
@@ -133,6 +134,11 @@ try {
     } catch {
       aborted = true;
     }
+    const abortSummary = {
+      rejected: aborted,
+      workers: workers.length,
+      terminated: workers.every((worker) => worker.wasTerminated),
+    };
     window.Worker = NativeWorker;
 
     // Two overlapping speakers: `both` keeps the quieter voice that
@@ -169,7 +175,7 @@ try {
     return {
       results,
       cached,
-      abort: { rejected: aborted, workers: workers.length, terminated: workers.every((worker) => worker.wasTerminated) },
+      abort: abortSummary,
       twoSpeakers: twoSpeaker,
     };
   });

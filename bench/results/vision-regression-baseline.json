@@ -1,0 +1,129 @@
+{
+  "benchmark": "vision-regression",
+  "capturedAt": "2026-12-29T02:37:30.154Z",
+  "image": {
+    "width": 1440,
+    "height": 900,
+    "channels": 3
+  },
+  "env": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "crossOriginIsolated": true,
+    "hardwareConcurrency": 16,
+    "deviceMemoryGB": 32,
+    "gpuAdapter": {
+      "vendor": "nvidia",
+      "architecture": "ampere",
+      "description": ""
+    }
+  },
+  "runs": 2,
+  "tasks": [
+    {
+      "task": "background-removal",
+      "model": "studioludens/birefnet-lite-512",
+      "precision": "fp16",
+      "device": "webgpu",
+      "loadMs": 6009.4,
+      "wallMs": {
+        "n": 2,
+        "median": 1328.5,
+        "p90": 1405.4,
+        "mean": 1328.5,
+        "min": 1251.6,
+        "max": 1405.4
+      },
+      "stages": {
+        "totalMs": 1328.5,
+        "loadMs": 0,
+        "inferMs": 1328.4,
+        "detail.preprocessMs": 34.3,
+        "detail.backgroundInferMs": 1270,
+        "detail.postprocessMs": 24.1
+      },
+      "quality": {
+        "kind": "image",
+        "label": "Transparent PNG",
+        "image": {
+          "width": 1440,
+          "height": 900,
+          "channels": 4,
+          "mean": 20.7694,
+          "min": 0,
+          "max": 255,
+          "digest": "5216b99af0737367",
+          "alphaMean": 0,
+          "opaqueFraction": 0
+        }
+      }
+    },
+    {
+      "task": "object-detection",
+      "model": "onnx-community/dfine-nano-coco-ONNX",
+      "precision": "q8",
+      "device": "webgpu",
+      "loadMs": 2974.7,
+      "wallMs": {
+        "n": 2,
+        "median": 1281.6,
+        "p90": 1285.5,
+        "mean": 1281.6,
+        "min": 1277.7,
+        "max": 1285.5
+      },
+      "stages": {
+        "totalMs": 1281.6,
+        "loadMs": 0,
+        "inferMs": 1281.6
+      },
+      "quality": {
+        "kind": "boxes",
+        "count": 1,
+        "items": [
+          {
+            "label": "keyboard",
+            "score": 0.717,
+            "xmin": 0.151,
+            "ymin": 0.008,
+            "xmax": 0.9824,
+            "ymax": 0.9868
+          }
+        ],
+        "digest": "8f8cfe8dab282722"
+      }
+    },
+    {
+      "task": "ocr",
+      "model": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "precision": "fp32",
+      "device": "webgpu",
+      "loadMs": 355.1,
+      "wallMs": {
+        "n": 2,
+        "median": 1575.8,
+        "p90": 1576.6,
+        "mean": 1575.8,
+        "min": 1575,
+        "max": 1576.6
+      },
+      "stages": {
+        "totalMs": 1575.8,
+        "loadMs": 0,
+        "inferMs": 1575.8,
+        "ocr.preprocessMs": 24.1,
+        "ocr.detectMs": 248.6,
+        "ocr.postprocessMs": 23.1,
+        "ocr.cropMs": 38.2,
+        "ocr.recognizeMs": 1188.1,
+        "ocr.ctcMs": 52.4,
+        "ocr.totalMs": 1575.8
+      },
+      "quality": {
+        "kind": "ocr",
+        "lines": 84,
+        "text": "LocalScribe All tools Q Search tols... 品 All tools All Audio Video Images Documents Library ☆Favorites WORKSPACE File converter Essentials Audio to text Audio to text Text to speech File converter ☆ ) ☆ ☆ Text to speech Transcribe speech Generate or clone a voice Convert media and documents locally 4 Audio studio 1 Video editor Video editor Screen recorder ☆ ☆ 四 Remove background Edit clips on a timeline Capture screen or camera Cut out an image subject Screen recorder 吕 Quick tools Audio Vision studio 4中中 Stem Splitter Pitch & tempo ★ X Audio cutter ☆ Documents & privacy LIBRARY Audio effects ☆ 00 Audio joiner ★ Key & BPM ☆ Models & storage History Record & karaoke Lyrics ☆ B Batch processing ☆ Settings Video Video converter ★ 林 Video compressor ★ Video trimmer ☆ 田 English Extract audio ☆ Rotate and flip Change video speed ☆",
+        "digest": "c561a223c8d9c79f"
+      }
+    }
+  ]
+}

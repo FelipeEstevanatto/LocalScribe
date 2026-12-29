@@ -51,12 +51,27 @@ export interface RepairOptions {
   resample: (pcm: PcmAudio, rate: number) => Promise<PcmAudio>;
 }
 
+export interface RepairProfile {
+  totalMs: number;
+  downloadMs: number;
+  declipMs: number;
+  resampleMs: number;
+  denoiseMs: number;
+  demuffleMs: number;
+  workerMs: number;
+  modelMs: number;
+  requests: number;
+  workers: number;
+  channels: number;
+}
+
 export interface RepairResult {
   pcm: PcmAudio;
   /** Share of samples that were clipped, 0 when declipping was off. */
   clipped: number;
   /** De-muffle: largest boost (dB) and the rebuilt band's lower edge (Hz, 0 when none). */
   demuffled?: { boost: number; cutoff: number };
+  profile: RepairProfile;
 }
 
 async function loadModel(dpdf: boolean, signal: AbortSignal, onProgress: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
@@ -76,6 +91,7 @@ async function loadModel(dpdf: boolean, signal: AbortSignal, onProgress: (loaded
 
 interface Pool {
   size: number;
+  stats: { workerMs: number; modelMs: number; requests: number; workers: number };
   run(request: RepairWorkerRequest, transfer: Transferable[], onProgress?: (done: number, total: number) => void): Promise<Float32Array | undefined>;
   /** Like run, with the worker's extra result details. */
   runWithInfo(request: RepairWorkerRequest, transfer: Transferable[]): Promise<{ samples?: Float32Array; info?: { cutoff: number; boost: number } }>;
@@ -87,6 +103,7 @@ function createPool(size: number, signal: AbortSignal, model: Promise<ArrayBuffe
   const idle: Worker[] = [];
   const waiting: { resolve: (worker: Worker) => void; reject: (error: Error) => void }[] = [];
   const denoisers = new WeakSet<Worker>();
+  const stats = { workerMs: 0, modelMs: 0, requests: 0, workers: 0 };
   const pending = new Map<number, { resolve: (samples?: Float32Array, info?: { cutoff: number; boost: number }) => void; reject: (error: Error) => void; progress?: (done: number, total: number) => void }>();
   let nextId = 0;
   let failure: Error | null = null;
@@ -99,6 +116,7 @@ function createPool(size: number, signal: AbortSignal, model: Promise<ArrayBuffe
   const startWorker = () => {
     const worker = new Worker(new URL('./speech-repair-worker.ts', import.meta.url), { type: 'module', name: 'speech-repair' });
     workers.push(worker);
+    stats.workers = workers.length;
     worker.onmessage = ({ data }: MessageEvent<RepairWorkerResponse>) => {
       const request = pending.get(data.id);
       if (!request) return;
@@ -108,7 +126,14 @@ function createPool(size: number, signal: AbortSignal, model: Promise<ArrayBuffe
       }
       pending.delete(data.id);
       if (data.type === 'error') request.reject(new Error(data.message));
-      else request.resolve(data.samples, data.info);
+      else {
+        if (data.workerMs != null) {
+          stats.workerMs += data.workerMs;
+          stats.modelMs += data.modelMs ?? 0;
+          stats.requests += 1;
+        }
+        request.resolve(data.samples, data.info);
+      }
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -145,6 +170,7 @@ function createPool(size: number, signal: AbortSignal, model: Promise<ArrayBuffe
 
   return {
     size,
+    stats,
     async run(request, transfer, progress) {
       const worker = await acquire();
       try {
@@ -248,10 +274,20 @@ async function denoiseChannels(dpdf: boolean, pool: Pool, channels: Float32Array
 
 export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal: AbortSignal, onProgress: (progress: RepairProgress) => void): Promise<RepairResult> {
   signal.throwIfAborted();
+  const totalStarted = performance.now();
   const dpdf = options.denoiser === 'dpdf';
   const isolator = options.denoiser === 'isolator';
+  const profile: RepairProfile = {
+    totalMs: 0, downloadMs: 0, declipMs: 0, resampleMs: 0, denoiseMs: 0,
+    demuffleMs: 0, workerMs: 0, modelMs: 0, requests: 0, workers: 0, channels: pcm.channels.length,
+  };
+  const modelStarted = performance.now();
   const model = options.denoise && !isolator
     ? loadModel(dpdf, signal, (loaded, total) => onProgress({ stage: 'download', loaded, total: total || (dpdf ? DPDF_MODEL : DENOISE_MODEL).bytes }))
+      .then((bytes) => {
+        profile.downloadMs = performance.now() - modelStarted;
+        return bytes;
+      })
     : null;
   model?.catch(() => undefined);
   const local = new AbortController();
@@ -263,21 +299,34 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
     let clipped = 0;
     if (options.declip) {
       onProgress({ stage: 'declip', fraction: 0 });
+      const started = performance.now();
       const result = await declipChannels(pool, current, (fraction) => onProgress({ stage: 'declip', fraction }));
+      profile.declipMs += performance.now() - started;
       current = { ...current, channels: result.channels };
       clipped = result.clipped;
     }
     if (model) {
       await model;
       onProgress({ stage: 'denoise', fraction: 0 });
-      if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
+      if (current.sampleRate !== DENOISE_RATE) {
+        const started = performance.now();
+        current = await options.resample(current, DENOISE_RATE);
+        profile.resampleMs += performance.now() - started;
+      }
       signal.throwIfAborted();
+      const started = performance.now();
       const channels = await denoiseChannels(dpdf, pool, current.channels, options.attenuation, (fraction) => onProgress({ stage: 'denoise', fraction }));
+      profile.denoiseMs += performance.now() - started;
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     } else if (options.denoise && isolator) {
       onProgress({ stage: 'denoise', fraction: 0 });
-      if (current.sampleRate !== DENOISE_RATE) current = await options.resample(current, DENOISE_RATE);
+      if (current.sampleRate !== DENOISE_RATE) {
+        const started = performance.now();
+        current = await options.resample(current, DENOISE_RATE);
+        profile.resampleMs += performance.now() - started;
+      }
       signal.throwIfAborted();
+      const started = performance.now();
       const channels = await isolateNoise(
         current.channels,
         options.attenuation,
@@ -287,13 +336,20 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
           if (update.stage === 'download') onProgress({ stage: 'download', loaded: update.loaded, total: update.total });
           else onProgress({ stage: 'denoise', fraction: update.fraction });
         },
+        (timing) => {
+          profile.workerMs += timing.workerMs;
+          profile.modelMs += timing.modelMs;
+          profile.requests += 1;
+        },
       );
+      profile.denoiseMs += performance.now() - started;
       current = { ...current, channels, frames: channels[0]?.length ?? 0 };
     }
     let demuffled: RepairResult['demuffled'];
     if (options.demuffle) {
       // After noise removal, so the EQ does not brighten the noise. One worker per channel.
       onProgress({ stage: 'demuffle', fraction: 0 });
+      const started = performance.now();
       let done = 0;
       const results = await Promise.all(current.channels.map(async (samples) => {
         const input = samples.slice();
@@ -302,13 +358,19 @@ export async function repairSpeech(pcm: PcmAudio, options: RepairOptions, signal
         onProgress({ stage: 'demuffle', fraction: done / current.channels.length });
         return result;
       }));
+      profile.demuffleMs += performance.now() - started;
       current = { ...current, channels: results.map((result, i) => result.samples ?? current.channels[i]) };
       demuffled = {
         boost: Math.max(0, ...results.map((result) => result.info?.boost ?? 0)),
         cutoff: Math.max(0, ...results.map((result) => result.info?.cutoff ?? 0)),
       };
     }
-    return { pcm: current, clipped, demuffled };
+    profile.workerMs += pool.stats.workerMs;
+    profile.modelMs += pool.stats.modelMs;
+    profile.requests += pool.stats.requests;
+    profile.workers = pool.stats.workers;
+    profile.totalMs = performance.now() - totalStarted;
+    return { pcm: current, clipped, demuffled, profile };
   } finally {
     signal.removeEventListener('abort', stop);
     pool.close();

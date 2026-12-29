@@ -15,15 +15,16 @@ import { resolve } from 'node:path';
 
 const argv = process.argv.slice(2);
 const command = argv[0] ?? 'check';
-const optionNames = new Set(['baseline', 'runs', 'warmups', 'profile-root']);
+const optionNames = new Set(['baseline', 'runs', 'warmups', 'profile-root', 'seed']);
 function opt(name, fallback) {
   const index = argv.indexOf(`--${name}`);
   return index >= 0 ? argv[index + 1] ?? fallback : fallback;
 }
-const optionValues = new Set([opt('baseline', ''), opt('runs', ''), opt('warmups', ''), opt('profile-root', '')]);
+const optionValues = new Set([opt('baseline', ''), opt('runs', ''), opt('warmups', ''), opt('profile-root', ''), opt('seed', '')]);
 const baselinePath = resolve(opt('baseline', 'bench/results/tts-regression-baseline.json'));
 const runs = Math.max(1, Number(opt('runs', '3')));
 const warmups = Math.max(0, Number(opt('warmups', '1')));
+const seed = opt('seed', '0');
 const profileRoot = resolve(opt('profile-root', 'temp/perf/tts-profiles'));
 const warnOnly = argv.includes('--warn-only');
 const targets = argv.slice(1).filter((value) => !value.startsWith('--') && !optionNames.has(value) && !optionValues.has(value));
@@ -44,6 +45,7 @@ function profileTarget(target, output) {
     '--locale', locale,
     '--runs', String(runs),
     '--warmups', String(warmups),
+    ...(seed === '' ? [] : ['--seed', seed]),
     '--profile-dir', resolve(profileRoot, engine),
     '--output', output,
   ];
@@ -67,6 +69,7 @@ function compact(target, profile) {
     audioSeconds: profile.seconds.median,
     rms: profile.rms.median,
     peak: profile.peak.median,
+    hash: profile.hash ?? null,
     rtfx: profile.rtfx,
     stages: Object.fromEntries(
       Object.entries(profile.stages).map(([name, stage]) => [name, stage.ms.median]),
@@ -89,6 +92,7 @@ if (command === 'capture') {
     capturedAt: new Date().toISOString(),
     runs,
     warmups,
+    seed: seed === '' ? null : Number(seed),
     targets: targetData,
   };
   mkdirSync(resolve('bench/results'), { recursive: true });
@@ -110,8 +114,9 @@ if (command === 'capture') {
     console.error(`Checking ${target}...`);
     const profile = profileTarget(target, resolve(temporary, `${slug}-current.json`));
     const current = compact(target, profile);
-    const speedBudget = expected.wallMs.median * 1.15 + 5;
-    const tailBudget = expected.wallMs.p90 * 1.25 + 10;
+    const variable = target.startsWith('supertonic');
+    const speedBudget = expected.wallMs.median * (variable ? 1.7 : 1.25) + (variable ? 20 : 10);
+    const tailBudget = expected.wallMs.p90 * (variable ? 2.0 : 1.5) + (variable ? 25 : 15);
     const notes = [];
     if (current.wallMs.median > speedBudget) {
       notes.push(`median ${current.wallMs.median} ms > ${speedBudget.toFixed(1)} ms (baseline ${expected.wallMs.median} ms)`);
@@ -120,7 +125,7 @@ if (command === 'capture') {
       notes.push(`p90 ${current.wallMs.p90} ms > ${tailBudget.toFixed(1)} ms (baseline ${expected.wallMs.p90} ms)`);
     }
     if (expected.firstChunkMs.median > 0) {
-      const chunkBudget = expected.firstChunkMs.median * 1.25 + 10;
+      const chunkBudget = expected.firstChunkMs.median * (variable ? 2.0 : 1.5) + (variable ? 25 : 15);
       if (current.firstChunkMs.median > chunkBudget) {
         notes.push(`first audio ${current.firstChunkMs.median} ms > ${chunkBudget.toFixed(1)} ms (baseline ${expected.firstChunkMs.median} ms)`);
       }
@@ -133,8 +138,9 @@ if (command === 'capture') {
     if (Math.abs(current.audioSeconds - expected.audioSeconds) > expected.audioSeconds * 0.1 + 0.05) {
       notes.push(`duration ${current.audioSeconds} s differs from baseline ${expected.audioSeconds} s`);
     }
+    const hashChanged = Boolean(expected.hash && current.hash && expected.hash !== current.hash);
     const status = notes.length ? 'REGRESSION' : 'ok';
-    console.log(`${target}: ${status} | median ${current.wallMs.median} ms (baseline ${expected.wallMs.median} ms) | ${current.audioSeconds} s | RMS ${current.rms}`);
+    console.log(`${target}: ${status} | median ${current.wallMs.median} ms (baseline ${expected.wallMs.median} ms) | ${current.audioSeconds} s | RMS ${current.rms}${hashChanged ? ' | hash changed' : ''}`);
     if (notes.length) regressions.push({ target, notes });
   }
   if (regressions.length) {

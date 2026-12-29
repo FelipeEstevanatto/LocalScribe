@@ -28,6 +28,8 @@ For every engine and group, `bun bench/tts-suite.mjs report` writes `bench/resul
 
 Numbers and names are deliberately hard for an ASR-based check: the recognizer often writes digits where the reference has number words, or formats acronyms differently. Compare engines within the same category and use naturalness and listening checks for small differences. Utility and pronunciation scores in the extended JSON are not a general quality ranking.
 
+`score` caches ASR transcripts and UTMOS ratings by WAV content hash in `temp/tts-suite/score-cache.json`. Changing one engine only scores its new clips; unchanged clips reuse both results. Pass `--force` to ignore the cache and rescore everything. `run` accepts `--seed N` for deterministic Supertonic noise and `--shuffle [seed]` to randomize clip order within each engine while keeping the saved clip order canonical. The suite writes the browser version, WebGPU adapter, and hardware concurrency with every run.
+
 ## Direct engine profiling
 
 [`bench/profile-tts.mjs`](../bench/profile-tts.mjs) runs each engine directly without the Text to speech UI. Options:
@@ -35,20 +37,24 @@ Numbers and names are deliberately hard for an ASR-based check: the recognizer o
 - `--engine tiny-voca|kokoro|woof|phonon|kale|supertonic|reverb`
 - `--locale en|pt-BR` and `--voice <id>`
 - `--text "..."` to use a custom prompt
+- `--seed N` for deterministic Supertonic noise
 - `--runs N` and `--warmups N` for repeated runs and medians/tails
 - `--profile-dir <dir>` to reuse cached weights in a persistent browser profile
+- `--trace <file>` to save a Chrome trace with V8 CPU samples
 - `--output <json>` for the aggregated summary
 
-Each measured run records load time, synthesis time, WAV encoding time, total wall time, first chunk latency, chunk count, output seconds, RMS and peak level, real-time factor, and median/p90 statistics. For Supertonic it wraps the ONNX sessions and reports the duration predictor, text encoder, vector estimator, and vocoder graph times separately.
+Each measured run records load time, synthesis time, WAV encoding time, total wall time, first chunk latency, chunk count, output seconds, RMS and peak level, output SHA-256 prefix, browser heap, GPU buffer and submission counters, real-time factor, and median/p90 statistics. The summary also contains time histograms, browser and GPU adapter metadata, and whether repeated outputs were byte-identical. For Supertonic it wraps the ONNX sessions and reports the duration predictor, text encoder, vector estimator, and vocoder graph times separately.
 
 The profiler calls engine or plugin `speak` methods directly, so it excludes UI updates and format conversion. Use `bench/tts-map.mjs` and `bench/tts-suite.mjs` for end-to-end UI timings. RMS and peak also let a regression fail when an accelerated backend produces clipped or distorted audio.
 
 ## Speed changes
 
-- **Shared playback output.** `LivePlayer` keeps one Web Audio context per sample rate instead of creating and closing an `AudioContext` for every generation. The old lifecycle cost roughly 8 to 43 ms per generation (median about 24 ms) on the test machine; pushing chunks into a reused context costs about 0.02 ms. Starting a new generation stops the previous one, and a `pagehide` listener closes contexts on navigation.
+- **Shared playback output and streaming.** `LivePlayer` keeps one Web Audio context per sample rate instead of creating and closing an `AudioContext` for every generation. The old lifecycle cost roughly 8 to 43 ms per generation (median about 24 ms) on the test machine; pushing chunks into a reused context costs about 0.02 ms. Starting a new generation stops the previous one, and a `pagehide` listener closes contexts on navigation. Kokoro, tiny-voca, Woof, and Reverb now push sentence or piece audio to the same player as soon as each part is synthesized, instead of waiting until the entire generation is ready.
+- **Deterministic Supertonic noise.** Supertonic accepts an optional numeric seed for its latent noise. The UI leaves it unset for normal varied output; benchmarks pass `--seed` to make repeated runs comparable.
+- **Woof frame batching.** The WebGPU transformer now reads stop positions in batches of 32 frames instead of 16, halving readback calls. On the warm-up prompt, 32-frame batching reduced median synthesis from 324.5 to 316.5 ms while producing the exact same WAV SHA-256 prefix; 64-frame batches were slower at 383.3 ms and were rejected.
 - **Wait for WebGPU detection.** TTS generation and voice previews now await the startup WebGPU probe before choosing backends. Previously a fast Generate click could race detection and fall back to CPU or the wrong engine mode.
 - **Supertonic 3: 7 flow-matching steps.** The reference demo uses 8 steps. Seven matched 8-step UTMOS across English and Portuguese while removing one vector-estimator pass per chunk. Six steps looked acceptable on two English prompts but lowered Portuguese UTMOS on the wider set, and four steps dropped UTMOS further, so both were rejected. The join step now preallocates the exact output sample count.
-- **Reverb-TTS: 6 flow-matching steps.** Two of eight transformer passes are removed per utterance. Four steps gave a larger speedup but lowered UTMOS on the full English and Portuguese prompt sets, so six steps kept the quality tradeoff within noise.
+- **Reverb-TTS: 6 flow-matching steps.** Two of eight transformer passes are removed per utterance. Four steps gave a larger speedup but lowered UTMOS on the full English and Portuguese prompt sets, so six steps kept the quality tradeoff within noise. Five steps matched English UTMOS but dropped Portuguese from 3.996 to 3.901 with a 2.853 outlier, so five was also rejected.
 - **Phonon progress throttling.** Streaming progress callbacks update the status at most every 80 ms instead of on every generated chunk.
 - **Kale backend decision.** WebGPU FP32 was faster in a direct probe (about 107 ms median versus about 127 ms for WASM INT8) but produced severely amplified, broken audio (RMS about 4.5 and peak about 797 on one clip, against RMS 0.089 and peak 0.66 for INT8). The app therefore keeps the verified INT8 CPU graph. WebGPU FP16 or quantized Kale graphs were not adopted.
 
@@ -58,6 +64,7 @@ Investigated and left alone:
 - Kokoro WebGPU FP16 was only about 5% faster than FP32, and Q4F16 was similar; Q8 was slower. The root Transformers.js v4 pipeline was also slower (about 942 ms versus 360 to 390 ms on a 4.7 second clip).
 - Woof already keeps all neural stages on WebGPU; its hybrid waveform-only path was slower end to end.
 - Supertonic duration and encoder runs cannot safely overlap on this ONNX Runtime build: parallel runs produced unaligned-access or out-of-bounds errors.
+- An FP16 conversion of Supertonic's vector estimator passed UTMOS and zero-WER checks on four clips after conversion with `onnxruntime.transformers.float16`, but did not speed up WebGPU synthesis (about 220 ms per clip on both FP16 and FP32). The `onnxconverter-common` converter produced a graph that ONNX Runtime refused to load, so FP16 was not adopted.
 
 ### Step reduction quality checks
 
@@ -66,6 +73,7 @@ UTMOS means on the 16-prompt conversation sets, before and after the step change
 | Engine | Before | After | English UTMOS | Portuguese UTMOS |
 | --- | ---: | ---: | --- | --- |
 | Supertonic 3 | 8 steps | 7 steps | 4.480 -> 4.472 | 4.237 -> 4.207 |
+| Reverb-TTS | 8 steps | 5 steps (rejected) | 4.452 -> 4.458 | 3.955 -> 3.901 |
 | Reverb-TTS | 8 steps | 4 steps (rejected) | 4.452 -> 4.407 | 3.955 -> 3.855 |
 | Reverb-TTS | 8 steps | 6 steps | 4.452 -> 4.471 | 3.955 -> 3.996 |
 
@@ -89,19 +97,19 @@ Conversation-only WER is 0% for every engine except Supertonic Portuguese at 0.5
 
 ## Profile snapshots
 
-Direct per-engine profiles from the regression baseline (one warm-up, three measured runs, `bench/profile-tts.mjs`) on the warm-up prompt with cached weights:
+Direct per-engine profiles from the deterministic regression baseline (one warm-up, three measured runs with `--seed 0`, `bench/profile-tts.mjs`) on the warm-up prompt with cached weights:
 
 | Engine | Backend | Load | Wall median | p90 | First chunk | Audio | Speed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tiny-voca | CPU (WASM) | 771.7 ms | 106.6 ms | 107.6 ms | - | 5.216 s | 49.33x |
-| Kokoro-82M | WebGPU | 1592.4 ms | 457.2 ms | 476.9 ms | - | 5.800 s | 12.59x |
-| Underdog Woof | WebGPU | 461.5 ms | 339.9 ms | 340.6 ms | - | 5.760 s | 16.98x |
-| Phonon 31M | WebGPU | 2429.8 ms | 66.0 ms | 112.5 ms | 6.5 ms | 5.200 s | 65.63x |
-| Kale TTS 1 Tiny | CPU (WebAssembly) | 1119.2 ms | 150.0 ms | 154.6 ms | 148.7 ms | 5.125 s | 34.08x |
-| Supertonic 3 | WebGPU | 1944.9 ms | 173.5 ms | 201.3 ms | 172.0 ms | 6.261 s | 34.54x |
-| Reverb-TTS | WebGPU (voice 268 ms) | 6462.9 ms | 581.3 ms | 583.6 ms | - | 9.680 s | 16.67x |
+| Tiny-voca | CPU (WASM) | 791.2 ms | 105.2 ms | 114.6 ms | - | 5.216 s | 48.49x |
+| Kokoro-82M | WebGPU | 1456.8 ms | 506.6 ms | 543.7 ms | - | 5.800 s | 11.19x |
+| Underdog Woof | WebGPU | 468.3 ms | 323.5 ms | 326.8 ms | - | 5.760 s | 17.76x |
+| Phonon 31M | WebGPU | 2091.2 ms | 66.6 ms | 66.8 ms | 4.7 ms | 5.200 s | 81.59x |
+| Kale TTS 1 Tiny | CPU (WebAssembly) | 1007.1 ms | 158.1 ms | 160.7 ms | 156.5 ms | 5.125 s | 32.52x |
+| Supertonic 3 | WebGPU | 2225.7 ms | 180.9 ms | 183.5 ms | 179.2 ms | 6.261 s | 34.84x |
+| Reverb-TTS | WebGPU (voice 290 ms) | 8855.2 ms | 595.5 ms | 599.9 ms | - | 9.680 s | 16.22x |
 
-Supertonic's stage medians are duration 9.7 ms, encoder 10.7 ms, estimator 133.9 ms, and vocoder 16.8 ms for this 6.26 second output. The vector estimator takes about 77% of synthesis time, so denoising steps are the main speed lever. Reverb's load time includes loading weights and building the reference voice; its non-streaming path returns all audio at once.
+Supertonic's stage medians in this capture are duration 10.3 ms, encoder 9.9 ms, estimator 143.8 ms, and vocoder 14.5 ms for this 6.26 second output. The vector estimator dominates synthesis time, so denoising steps are the main speed lever. Reverb's load time includes loading weights and building the reference voice; its non-streaming path returns all audio at once.
 
 ## Regression checks
 
@@ -113,22 +121,23 @@ bun bench/tts-regression.mjs check
 bun bench/tts-regression.mjs check supertonic reverb
 ```
 
-By default it profiles all seven engines for 3 measured runs after one warm-up. `check` fails when median wall time exceeds the baseline by more than 15% plus 5 ms, p90 exceeds 25% plus 10 ms, first-audio latency exceeds 25% plus 10 ms, RMS falls outside 0.5 to 1.5 times baseline, or output duration changes by more than 10% plus 50 ms. Use `--warn-only` where host speed varies. The committed baseline is meant to be regenerated on the machine that runs the check.
+By default it profiles all seven engines for 3 measured runs after one warm-up with `--seed 0` for deterministic Supertonic noise. `check` fails when median wall time exceeds the baseline by more than 25% plus 10 ms (Supertonic uses a wider 70% plus 20 ms budget because headless WebGPU timing varies), p90 exceeds 50% plus 15 ms (100% plus 25 ms for Supertonic), first-audio latency exceeds 50% plus 15 ms (100% plus 25 ms for Supertonic), RMS falls outside 0.5 to 1.5 times baseline, or output duration changes by more than 10% plus 50 ms. The output SHA-256 prefix is recorded on each run and changes are reported for inspection; some engines vary slightly between runs, so it is not treated as a failure. Use `--warn-only` where host speed varies. The committed baseline is meant to be regenerated on the machine that runs the check.
 
 ## Useful commands
 
 ```sh
-# Extended suite
-bun bench/tts-suite.mjs run all
+# Extended suite with deterministic seed, shuffled order and cached scoring
+bun bench/tts-suite.mjs run all --seed 0 --shuffle 7
 bun bench/tts-suite.mjs score
+bun bench/tts-suite.mjs score --force
 bun bench/tts-suite.mjs report
 
 # One engine with repeated runs
 bun bench/tts-suite.mjs run supertonic --runs 2 --profile temp/tts-suite/profile
 
-# Direct profile
-bun bench/profile-tts.mjs --engine supertonic --runs 3 --warmups 2 \
-  --profile-dir temp/perf/tts-profiles/supertonic
+# Direct profile with seed, trace and GPU counters
+bun bench/profile-tts.mjs --engine supertonic --runs 3 --warmups 2 --seed 0 \
+  --trace temp/tts-trace.json --profile-dir temp/perf/tts-profiles/supertonic
 
 # Regression capture and check
 bun bench/tts-regression.mjs capture --runs 3

@@ -33,6 +33,7 @@ export type WoofWorkerResponse =
       type: 'progress';
     } & WoofProgress)
   | { id: number; type: 'loaded' }
+  | { id: number; type: 'chunk'; samples: Float32Array; sampleRate: number }
   | { id: number; type: 'result'; samples: Float32Array; sampleRate: number; webgpu: boolean; ar?: boolean }
   | { id: number; type: 'error'; message: string };
 
@@ -67,7 +68,7 @@ export class WoofTtsEngine {
       const pending = this.pending.get(message.id);
       if (!pending) return;
 
-      if (message.type === 'progress') {
+      if (message.type === 'progress' || message.type === 'chunk') {
         pending.onMessage?.(message);
         return;
       }
@@ -161,13 +162,15 @@ export class WoofTtsEngine {
     voice: string,
     onProgress?: (progress: WoofProgress) => void,
     signal?: AbortSignal,
+    onChunk?: (samples: Float32Array, sampleRate: number) => void,
   ): Promise<TtsResult> {
     const message = await this.request(
       { type: 'synthesize', text, voice, seed: 0 },
       {
         signal,
-        onMessage: (progress) => {
-          if (progress.type === 'progress') onProgress?.(progress);
+        onMessage: (update) => {
+          if (update.type === 'progress') onProgress?.(update);
+          else if (update.type === 'chunk') onChunk?.(update.samples, update.sampleRate);
         },
       },
     );

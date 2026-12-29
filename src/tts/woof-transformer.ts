@@ -181,7 +181,8 @@ function prepare(device: GPUDevice, engine: WoofEngine) {
   }
   const blocks = commands.splice(0);
   // Read one stop index per batch. A partial batch rolls back unused random draws.
-  const batch = 16;
+  // 32 frames halves the readback count while keeping output identical to 16.
+  const batch = 32;
   const noise = buffer(batch * 32),
     latent = buffer(rows * 32),
     z = buffer(32);

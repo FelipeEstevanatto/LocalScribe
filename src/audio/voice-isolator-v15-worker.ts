@@ -34,7 +34,7 @@ export type VoiceIsolatorWorkerRequest = {
 export type VoiceIsolatorWorkerResponse =
   | { type: 'progress'; id: number; stage: 'download'; loaded: number; total: number }
   | { type: 'progress'; id: number; stage: 'denoise'; fraction: number }
-  | { type: 'result'; id: number; samples: Float32Array }
+  | { type: 'result'; id: number; samples: Float32Array; timing?: { workerMs: number; modelMs: number } }
   | { type: 'error'; id: number; message: string };
 
 const manifest = manifestJson as unknown as Vi15Manifest;
@@ -218,6 +218,7 @@ let enginePromise: Promise<Vi15Engine> | null = null;
 scope.onmessage = (event) => {
   const request = event.data;
   void (async () => {
+    const started = performance.now();
     try {
       if (request.type !== 'isolate') return;
       const policy: Vi15Policy = request.policy === 'both' ? 'both' : 'foreground';
@@ -227,13 +228,22 @@ scope.onmessage = (event) => {
         void enginePromise.catch(() => { enginePromise = null; });
       }
       const engine = await enginePromise;
+      let modelMs = 0;
       const voice = await isolateVoice(
         request.input,
-        (spec, frames) => engine.run(spec, frames, { policy }),
+        async (spec, frames) => {
+          const inferStart = performance.now();
+          const output = await engine.run(spec, frames, { policy });
+          modelMs += performance.now() - inferStart;
+          return output;
+        },
         (fraction) => progress({ type: 'progress', id: request.id, stage: 'denoise', fraction }),
       );
       const samples = applyIsolatorStrength(request.input, voice, request.attenuation);
-      scope.postMessage({ type: 'result', id: request.id, samples }, [samples.buffer]);
+      scope.postMessage(
+        { type: 'result', id: request.id, samples, timing: { workerMs: performance.now() - started, modelMs } },
+        [samples.buffer],
+      );
     } catch (error) {
       progress({
         type: 'error',

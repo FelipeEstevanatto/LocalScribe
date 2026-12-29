@@ -31,6 +31,8 @@ export interface PluginSpeakOptions {
   voice: string;
   speed: number;
   language?: string;
+  /** Deterministic noise seed for reproducible benchmark runs. */
+  seed?: number;
   signal?: AbortSignal;
   /** Fraction done, when the engine can tell. */
   onProgress?: (fraction: number | null, text: string) => void;
@@ -385,7 +387,7 @@ export class SupertonicPlugin implements TtsPlugin {
     return style;
   }
 
-  private async infer(text: string, language: string, style: SupertonicStyle, speed: number, onStep: (step: number) => void): Promise<Float32Array> {
+  private async infer(text: string, language: string, style: SupertonicStyle, speed: number, random: () => number, onStep: (step: number) => void): Promise<Float32Array> {
     const ort = this.ort!;
     const sessions = this.sessions!;
     const tagged = supertonicText(text, language);
@@ -406,8 +408,8 @@ export class SupertonicPlugin implements TtsPlugin {
     const latentDim = SUPERTONIC_LATENT * SUPERTONIC_COMPRESS;
     const latent = new Float32Array(latentDim * latentLength);
     for (let i = 0; i < latent.length; i += 1) {
-      const u1 = Math.max(1e-10, Math.random());
-      latent[i] = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * Math.random());
+      const u1 = Math.max(1e-10, random());
+      latent[i] = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * random());
     }
     const latentMask = new ort.Tensor('float32', new Float32Array(latentLength).fill(1), [1, 1, latentLength]);
     const totalStep = new ort.Tensor('float32', Float32Array.of(SUPERTONIC_STEPS), [1]);
@@ -445,10 +447,18 @@ export class SupertonicPlugin implements TtsPlugin {
     }
   }
 
-  async speak({ text, voice, speed, language, signal, onProgress, onChunk }: PluginSpeakOptions): Promise<{ samples: Float32Array; sampleRate: number }> {
+  async speak({ text, voice, speed, language, seed, signal, onProgress, onChunk }: PluginSpeakOptions): Promise<{ samples: Float32Array; sampleRate: number }> {
     if (!this.sessions || !this.ort) throw new Error('Supertonic 3 is not loaded.');
     const lang = language && SUPERTONIC_LANGUAGES.includes(language) ? language : 'en';
     const style = await this.style(voice, signal);
+    let random = Math.random;
+    if (typeof seed === 'number' && Number.isFinite(seed)) {
+      let state = (Math.trunc(seed) >>> 0) || 1;
+      random = () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+    }
     const chunks = supertonicChunks(text, lang);
     const silence = new Float32Array(Math.floor(0.3 * SUPERTONIC_RATE));
     const parts: Float32Array[] = [];
@@ -457,7 +467,7 @@ export class SupertonicPlugin implements TtsPlugin {
     const pace = Math.max(0.5, Math.min(2, speed * 1.05));
     for (let index = 0; index < chunks.length; index += 1) {
       signal?.throwIfAborted();
-      const pcm = await this.infer(chunks[index], lang, style, pace, (step) => {
+      const pcm = await this.infer(chunks[index], lang, style, pace, random, (step) => {
         onProgress?.((index + step / SUPERTONIC_STEPS) / chunks.length, `Sentence ${index + 1} of ${chunks.length} · step ${step} of ${SUPERTONIC_STEPS}`);
       });
       if (index > 0) {

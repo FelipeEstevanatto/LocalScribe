@@ -55,7 +55,7 @@ try {
           const timer = setTimeout(() => reject(Error(type + ' timeout')), 60000);
           w.onerror = (e) => reject(Error(e.message));
           w.onmessage = ({ data }) => {
-            if (data.type === 'progress') return;
+            if (data.type === 'progress' || data.type === 'chunk') return;
             clearTimeout(timer);
             if (data.type === 'error') reject(Error(data.message));
             else resolve(data);
