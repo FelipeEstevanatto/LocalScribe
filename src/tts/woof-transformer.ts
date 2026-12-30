@@ -9,11 +9,11 @@ import {
   MIN_SECONDS_PER_CHAR,
 } from './woof.ts';
 
-export async function transformer(device: GPUDevice, engine: WoofEngine) {
+export async function transformer(device: GPUDevice, engine: WoofEngine, batch = 40) {
   device.pushErrorScope('out-of-memory');
   device.pushErrorScope('validation');
   try {
-    return prepare(device, engine);
+    return prepare(device, engine, batch);
   } finally {
     const validation = await device.popErrorScope();
     const memory = await device.popErrorScope();
@@ -21,7 +21,7 @@ export async function transformer(device: GPUDevice, engine: WoofEngine) {
   }
 }
 
-function prepare(device: GPUDevice, engine: WoofEngine) {
+function prepare(device: GPUDevice, engine: WoofEngine, batch = 40) {
   const speech = engine.speech;
   const { d, L, H, ff } = speech.cfg;
   if (d !== 448 || L !== 8 || H !== 7 || ff !== 1216 || speech.maxLen !== 1100)
@@ -181,8 +181,6 @@ function prepare(device: GPUDevice, engine: WoofEngine) {
   }
   const blocks = commands.splice(0);
   // Read one stop index per batch. A partial batch rolls back unused random draws.
-  // 32 frames halves the readback count while keeping output identical to 16.
-  const batch = 32;
   const noise = buffer(batch * 32),
     latent = buffer(rows * 32),
     z = buffer(32);

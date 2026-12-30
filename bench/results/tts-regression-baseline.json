@@ -1,6 +1,6 @@
 {
   "benchmark": "tts-regression",
-  "capturedAt": "2026-12-29T02:30:40.344Z",
+  "capturedAt": "2026-12-30T03:19:27.153Z",
   "runs": 3,
   "warmups": 1,
   "seed": 0,
@@ -10,15 +10,15 @@
       "engine": "tiny-voca",
       "locale": "en",
       "backend": "CPU (WASM)",
-      "loadMs": 791.2,
+      "loadMs": 938.7,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 105.2,
-        "p90": 114.6,
-        "mean": 107.6,
-        "min": 102.9,
-        "max": 114.6
+        "median": 105,
+        "p90": 110,
+        "mean": 105.4,
+        "min": 101.3,
+        "max": 110
       },
       "firstChunkMs": {
         "n": 0,
@@ -30,9 +30,9 @@
       },
       "audioSeconds": 5.216,
       "rms": 0.1315,
-      "peak": 0.8375,
-      "hash": "e0f5544356e5c7cc",
-      "rtfx": 48.49,
+      "peak": 0.8509,
+      "hash": "2b3cfb34006d1d93",
+      "rtfx": 49.47,
       "stages": {}
     },
     {
@@ -40,15 +40,15 @@
       "engine": "kokoro",
       "locale": "en",
       "backend": "webgpu",
-      "loadMs": 1456.8,
+      "loadMs": 2358.3,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 506.6,
-        "p90": 543.7,
-        "mean": 518.2,
-        "min": 504.2,
-        "max": 543.7
+        "median": 465.4,
+        "p90": 478.6,
+        "mean": 468.3,
+        "min": 460.8,
+        "max": 478.6
       },
       "firstChunkMs": {
         "n": 0,
@@ -62,7 +62,7 @@
       "rms": 0.0696,
       "peak": 0.6638,
       "hash": "28ccb27fdd0438e2",
-      "rtfx": 11.19,
+      "rtfx": 12.39,
       "stages": {}
     },
     {
@@ -70,15 +70,15 @@
       "engine": "woof",
       "locale": "en",
       "backend": "WebGPU",
-      "loadMs": 468.3,
+      "loadMs": 839.8,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 323.5,
-        "p90": 326.8,
-        "mean": 324.3,
-        "min": 322.7,
-        "max": 326.8
+        "median": 355.2,
+        "p90": 357.6,
+        "mean": 353.4,
+        "min": 347.5,
+        "max": 357.6
       },
       "firstChunkMs": {
         "n": 0,
@@ -92,7 +92,7 @@
       "rms": 0.0445,
       "peak": 0.5389,
       "hash": "5a9933ab1ef480b0",
-      "rtfx": 17.76,
+      "rtfx": 16.3,
       "stages": {}
     },
     {
@@ -100,29 +100,29 @@
       "engine": "phonon",
       "locale": "en",
       "backend": "WebGPU",
-      "loadMs": 2091.2,
+      "loadMs": 3247.6,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 66.6,
-        "p90": 66.8,
-        "mean": 63.7,
-        "min": 57.8,
-        "max": 66.8
+        "median": 57.5,
+        "p90": 125.6,
+        "mean": 80.2,
+        "min": 57.5,
+        "max": 125.6
       },
       "firstChunkMs": {
         "n": 3,
-        "median": 4.7,
-        "p90": 6.3,
-        "mean": 5.2,
-        "min": 4.6,
-        "max": 6.3
+        "median": 5.7,
+        "p90": 11.7,
+        "mean": 7.4,
+        "min": 4.8,
+        "max": 11.7
       },
       "audioSeconds": 5.2,
       "rms": 0.0673,
       "peak": 0.4775,
       "hash": "a6374cce6b2d249a",
-      "rtfx": 81.59,
+      "rtfx": 64.84,
       "stages": {}
     },
     {
@@ -130,29 +130,29 @@
       "engine": "kale",
       "locale": "en",
       "backend": "CPU (WebAssembly)",
-      "loadMs": 1007.1,
+      "loadMs": 1718.2,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 158.1,
-        "p90": 160.7,
-        "mean": 157.6,
-        "min": 154,
-        "max": 160.7
+        "median": 167.7,
+        "p90": 180.6,
+        "mean": 171.2,
+        "min": 165.3,
+        "max": 180.6
       },
       "firstChunkMs": {
         "n": 3,
-        "median": 156.5,
-        "p90": 159.3,
-        "mean": 156,
-        "min": 152.1,
-        "max": 159.3
+        "median": 165.8,
+        "p90": 178.5,
+        "mean": 169.4,
+        "min": 163.8,
+        "max": 178.5
       },
       "audioSeconds": 5.125,
       "rms": 0.0849,
-      "peak": 0.7064,
-      "hash": "a4b59d8aedb105ba",
-      "rtfx": 32.52,
+      "peak": 0.7049,
+      "hash": "02173948432ea3fe",
+      "rtfx": 29.94,
       "stages": {}
     },
     {
@@ -160,50 +160,50 @@
       "engine": "supertonic",
       "locale": "en",
       "backend": "WebGPU",
-      "loadMs": 2225.7,
+      "loadMs": 3581.6,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 180.9,
-        "p90": 183.5,
-        "mean": 179.7,
-        "min": 174.7,
-        "max": 183.5
+        "median": 260.9,
+        "p90": 295.9,
+        "mean": 271.4,
+        "min": 257.4,
+        "max": 295.9
       },
       "firstChunkMs": {
         "n": 3,
-        "median": 179.2,
-        "p90": 181.9,
-        "mean": 178.1,
-        "min": 173.1,
-        "max": 181.9
+        "median": 258.9,
+        "p90": 293.3,
+        "mean": 268.6,
+        "min": 253.5,
+        "max": 293.3
       },
       "audioSeconds": 6.261,
       "rms": 0.0463,
       "peak": 0.3261,
       "hash": "58be208230bcc1c2",
-      "rtfx": 34.84,
+      "rtfx": 23.07,
       "stages": {
-        "duration": 10.3,
-        "encoder": 9.9,
-        "estimator": 143.8,
-        "vocoder": 14.5
+        "duration": 13.2,
+        "encoder": 17.4,
+        "estimator": 214.3,
+        "vocoder": 13.6
       }
     },
     {
       "target": "reverb",
       "engine": "reverb",
       "locale": "en",
-      "backend": "WebGPU (voice 290 ms)",
-      "loadMs": 8855.2,
+      "backend": "WebGPU (voice 265 ms)",
+      "loadMs": 8179.1,
       "runs": 3,
       "wallMs": {
         "n": 3,
-        "median": 595.5,
-        "p90": 599.9,
-        "mean": 596.7,
-        "min": 594.7,
-        "max": 599.9
+        "median": 584.1,
+        "p90": 584.5,
+        "mean": 583.2,
+        "min": 581.1,
+        "max": 584.5
       },
       "firstChunkMs": {
         "n": 0,
@@ -217,7 +217,7 @@
       "rms": 0.1424,
       "peak": 0.8486,
       "hash": "ccb8ac3511a606f2",
-      "rtfx": 16.22,
+      "rtfx": 16.6,
       "stages": {}
     }
   ]

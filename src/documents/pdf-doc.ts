@@ -65,6 +65,7 @@ export async function renderPdfPages(
     firstPageOnly?: boolean;
     /** Called with the document's real page count, which may exceed maxPages. */
     onPageCount?: (count: number) => void;
+    onPageTime?: (page: number, ms: number) => void;
   } = {},
 ): Promise<PdfPageImage[]> {
   const maxPages = Math.max(1, Math.min(60, options.maxPages ?? 30));
@@ -78,6 +79,7 @@ export async function renderPdfPages(
     const renderCount = options.firstPageOnly ? 1 : count;
     for (let number = 1; number <= renderCount; number += 1) {
       options.signal?.throwIfAborted();
+      const pageStarted = performance.now();
       const page = await pdfDocument.getPage(number);
       const base = page.getViewport({ scale: 1 });
       const scale = Math.min(2.4, maxSide / Math.max(base.width, base.height));
@@ -90,6 +92,7 @@ export async function renderPdfPages(
       await page.render({ canvas, canvasContext: context, viewport }).promise;
       pages.push({ blob: await canvasBlob(canvas), width: canvas.width, height: canvas.height });
       page.cleanup();
+      options.onPageTime?.(number, performance.now() - pageStarted);
     }
     // Placeholders keep the page count stable; document-studio renders them
     // on demand when the user navigates to or exports those pages.

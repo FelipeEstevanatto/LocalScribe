@@ -413,6 +413,7 @@ async function score(force = false) {
       'bun', 'bench/models-stt.mjs',
       '--model', asrModel, '--variant', asrVariant, '--device', asrDevice,
       '--corpus', corpusPath, '--runs', '1', '--output', scoresPath,
+      '--profile-dir', join(ROOT, 'asr-profile'),
     ], { stdout: 'ignore', stderr: 'inherit' });
     if (await child.exited) throw new Error('The ASR scorer failed.');
     const asr = JSON.parse(readFileSync(scoresPath, 'utf8')).results?.[0];

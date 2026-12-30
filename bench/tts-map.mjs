@@ -26,6 +26,8 @@ async function speak(page, text, file) {
     if (button.disabled) throw Error(status.textContent || 'Generation disabled');
     status.textContent = '';
     const start = performance.now();
+    window.__ttsStart = start;
+    window.__ttsFirst = null;
     button.click();
     while (button.disabled || !status.textContent) {
       if (performance.now() - start > 360000) throw Error('Timed out: ' + status.textContent);
@@ -43,11 +45,16 @@ async function speak(page, text, file) {
       reader.onload = () => done(reader.result.split(',')[1]);
       reader.readAsDataURL(blob);
     });
-    return { ms: Math.round(ms * 10) / 10, seconds, data };
+    return {
+      ms: Math.round(ms * 10) / 10,
+      firstAudioMs: window.__ttsFirst == null ? null : Math.round(window.__ttsFirst * 10) / 10,
+      seconds,
+      data,
+    };
   });
   await Bun.write(root + '/' + file, Buffer.from(result.data, 'base64'));
   console.log(file, result.ms, result.seconds.toFixed(2));
-  return { file, reference: text, ms: result.ms, seconds: result.seconds };
+  return { file, reference: text, ms: result.ms, firstAudioMs: result.firstAudioMs, seconds: result.seconds };
 }
 
 async function generate(browser, id, locale) {
@@ -76,7 +83,19 @@ async function generate(browser, id, locale) {
   page.on('dialog', d => d.accept());
   page.on('console', m => { if (/fallback|using WebAssembly|Woof WebGPU|shader module/i.test(m.text())) console.warn(m.text()); });
   try {
-    await page.goto((process.env.BENCH_URL ?? 'http://localhost:5174') + '/text-to-speech/?ui=en');
+    await page.addInitScript(() => {
+    window.__ttsStart = 0;
+    window.__ttsFirst = null;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (window.__ttsStart && window.__ttsFirst == null) {
+        const delay = Math.max(0, (args[0] ?? this.context.currentTime) - this.context.currentTime) * 1000;
+        window.__ttsFirst = performance.now() - window.__ttsStart + delay;
+      }
+      return start.apply(this, args);
+    };
+  });
+  await page.goto((process.env.BENCH_URL ?? 'http://localhost:5174') + '/text-to-speech/?ui=en');
     await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
     await page.selectOption('#tts-model', id, { force: true });
     await page.selectOption('#tts-format', 'wav');
@@ -115,7 +134,7 @@ async function generate(browser, id, locale) {
     } else if (id !== 'kokoro') {
       settings.backend = await page.getAttribute('#tts-meta', 'data-backend');
     }
-    const run = JSON.stringify({ id, locale, settings, browser: browser.version(), clips });
+    const run = JSON.stringify({ id, locale, settings, browser: browserVersion, clips });
     await Bun.write(root + '/' + key + '.json', run);
     if (experimental || kokoro) await Bun.write(root + '/corpus.json', JSON.stringify(clips));
     if (id === 'woof' && settings.backend === 'CPU') await Bun.write(root + '/woof-cpu.json', run);
@@ -218,6 +237,7 @@ async function score(report) {
     });
     return { id, locale, voice: settings.voice, backend: settings.backend,
       cpuMs: paired ? cpu.clips.map(c => c.ms) : undefined, errors, mos: clips.map(c => ratings[c.file].score), ms: clips.map(c => c.ms),
+      firstMs: clips.some(c => c.firstAudioMs != null) ? clips.map(c => c.firstAudioMs ?? null) : undefined,
       seconds: clips.map(c => +c.seconds.toFixed(4)) };
   });
   for (const run of runs) await preview(run.clips[0].file);
@@ -236,8 +256,18 @@ if (['manifest', 'report'].includes(process.argv[2])) {
   process.exit(0);
 }
 
-const browser = await chromium.launch({ channel: process.env.BENCH_CHANNEL ?? 'msedge',
-  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'] });
+const mapProfile = process.env.TTS_MAP_PROFILE ? resolve(process.env.TTS_MAP_PROFILE) : '';
+const browser = mapProfile
+  ? await chromium.launchPersistentContext(mapProfile, {
+    channel: process.env.BENCH_CHANNEL ?? 'msedge',
+    headless: true,
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'],
+  })
+  : await chromium.launch({ channel: process.env.BENCH_CHANNEL ?? 'msedge',
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11'] });
+const browserVersion = typeof browser.version === 'function'
+  ? browser.version()
+  : browser.browser()?.version() ?? '';
 try {
   for (const id of models) for (const locale of locales(id)) {
     if (process.argv.length > 2 && !process.argv.slice(2).includes(id)) continue;

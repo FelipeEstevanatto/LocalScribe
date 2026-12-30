@@ -22,9 +22,12 @@ offers an accent selector here.
 
 One unscored warm-up covers model loading and reference preparation. Measure
 one pass through 16 identical prompts per language, from Generate to WAV
-ready, including UI work. Speed divides total generated audio seconds by
-total elapsed seconds. It varies with the device and voice's speaking rate.
-The snapshot was recorded on a Ryzen 7 5700X with an RTX 3060 Ti.
+ready, including UI work. The map also records first scheduled audio time
+(`firstMs`) for every clip through the shared streaming player. Speed divides
+total generated audio seconds by total elapsed seconds. It varies with the
+device and voice's speaking rate. Set `TTS_MAP_PROFILE=temp/tts-suite/profile`
+to reuse cached weights while regenerating the snapshot. The snapshot was
+recorded on a Ryzen 7 5700X with an RTX 3060 Ti.
 
 The naturalness step downloads the pinned [UTMOS22 strong ONNX export](https://huggingface.co/OpenVoiceOS-Model-Exports/utmos-onnx)
 to the temporary benchmark folder. Decode each WAV to mono 16 kHz in Edge
@@ -619,7 +622,29 @@ bun bench/profile-repair.mjs --denoiser deepfilter,dpdf,isolator --runs 2
 # Stem separation: pass/load times and transform/infer/overlap stages
 bun bench/profile-separation.mjs --variant scnet --device webgpu --runs 2
 bun bench/profile-separation.mjs --variant scnet --device wasm --cpu-transforms
+
+bun bench/separation-regression.mjs capture
+bun bench/separation-regression.mjs check
+bun bench/repair-regression.mjs capture
+bun bench/repair-regression.mjs check
+bun bench/repair-regression.mjs capture --wer
+
+# Documents/PDF and pure DSP effects
+bun bench/profile-documents.mjs --pdf temp/perf/fixtures/docs/text-30p.pdf --pages 30 --ocr
+bun bench/profile-audio-effects.mjs --seconds 10 --runs 3
+
+# Vision precision sweep and Woof stage/batch sweep
+bun bench/vision-sweep.mjs --tasks object-detection,depth-estimation
+bun bench/profile-woof.mjs --sweep 24,32,40 --runs 2
+
+# Interleaved A/B comparison with paired confidence intervals
+bun bench/ab.mjs --a "bun bench/profile-tts.mjs --engine supertonic --runs 1" --b "bun bench/profile-tts.mjs --engine supertonic --runs 1 --profile-dir temp/alt" --rounds 6
+
+# Reuse a persistent browser profile with the ASR scorer
+bun bench/models-stt.mjs --model parakeet-ultra --device webgpu --corpus temp/tts-suite/asr-corpus.json --profile-dir temp/tts-suite/asr-profile
 ```
+
+`--profile-dir` keeps cached weights between scorer runs; omit it for true cold-download measurements. Profilers emit `schema: 1`, host metadata, bootstrap wall-time confidence intervals, histograms, and raw samples. Use `bench/ab.mjs` for interleaved A/B command comparisons.
 
 See [Model profiling: OCR, vision, repair and separation](../docs/model-profiling.md)
 for measured results, output checks, and interpretation.

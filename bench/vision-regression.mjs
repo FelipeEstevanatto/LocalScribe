@@ -54,6 +54,9 @@ function compact(profile) {
       model: task.model,
       precision: task.precision,
       device: task.device,
+      requestedDevice: task.requestedDevice,
+      pipeline: task.pipeline,
+      fallback: task.fallback,
       loadMs: task.loadMs,
       wallMs: task.wallMs,
       stages: Object.fromEntries(Object.entries(task.stages).map(([name, stage]) => [name, stage.median])),
@@ -155,6 +158,16 @@ if (command === 'capture') {
       continue;
     }
     const notes = [];
+    if (actual.fallback) notes.push('unexpected CPU fallback');
+    if (expected.requestedDevice === 'webgpu' && actual.device !== expected.device) {
+      notes.push(`actual device ${actual.device} != baseline ${expected.device}`);
+    }
+    if (expected.pipeline && actual.pipeline !== expected.pipeline) {
+      notes.push(`pipeline ${actual.pipeline} != baseline ${expected.pipeline}`);
+    }
+    if (expected.precision && actual.precision !== expected.precision) {
+      notes.push(`precision ${actual.precision} != baseline ${expected.precision}`);
+    }
     const speedBudget = expected.wallMs.median * 1.15 + 5;
     const tailBudget = expected.wallMs.p90 * 1.25 + 10;
     if (actual.wallMs.median > speedBudget) {

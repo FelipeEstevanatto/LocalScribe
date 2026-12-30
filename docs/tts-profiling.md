@@ -28,7 +28,7 @@ For every engine and group, `bun bench/tts-suite.mjs report` writes `bench/resul
 
 Numbers and names are deliberately hard for an ASR-based check: the recognizer often writes digits where the reference has number words, or formats acronyms differently. Compare engines within the same category and use naturalness and listening checks for small differences. Utility and pronunciation scores in the extended JSON are not a general quality ranking.
 
-`score` caches ASR transcripts and UTMOS ratings by WAV content hash in `temp/tts-suite/score-cache.json`. Changing one engine only scores its new clips; unchanged clips reuse both results. Pass `--force` to ignore the cache and rescore everything. `run` accepts `--seed N` for deterministic Supertonic noise and `--shuffle [seed]` to randomize clip order within each engine while keeping the saved clip order canonical. The suite writes the browser version, WebGPU adapter, and hardware concurrency with every run.
+`score` caches ASR transcripts and UTMOS ratings by WAV content hash in `temp/tts-suite/score-cache.json` and keeps the ASR browser profile under `temp/tts-suite/asr-profile` for faster incremental scoring. Changing one engine only scores its new clips; unchanged clips reuse both results. Pass `--force` to ignore the cache and rescore everything. `run` accepts `--seed N` for deterministic Supertonic noise and `--shuffle [seed]` to randomize clip order within each engine while keeping the saved clip order canonical. The suite writes the browser version, WebGPU adapter, and hardware concurrency with every run. `bench/tts-map.mjs` also instruments first scheduled audio time for streaming engines and stores it as `firstMs`; set `TTS_MAP_PROFILE=temp/tts-suite/profile` to reuse cached weights during a map rerun.
 
 ## Direct engine profiling
 
@@ -51,7 +51,8 @@ The profiler calls engine or plugin `speak` methods directly, so it excludes UI 
 
 - **Shared playback output and streaming.** `LivePlayer` keeps one Web Audio context per sample rate instead of creating and closing an `AudioContext` for every generation. The old lifecycle cost roughly 8 to 43 ms per generation (median about 24 ms) on the test machine; pushing chunks into a reused context costs about 0.02 ms. Starting a new generation stops the previous one, and a `pagehide` listener closes contexts on navigation. Kokoro, tiny-voca, Woof, and Reverb now push sentence or piece audio to the same player as soon as each part is synthesized, instead of waiting until the entire generation is ready.
 - **Deterministic Supertonic noise.** Supertonic accepts an optional numeric seed for its latent noise. The UI leaves it unset for normal varied output; benchmarks pass `--seed` to make repeated runs comparable.
-- **Woof frame batching.** The WebGPU transformer now reads stop positions in batches of 32 frames instead of 16, halving readback calls. On the warm-up prompt, 32-frame batching reduced median synthesis from 324.5 to 316.5 ms while producing the exact same WAV SHA-256 prefix; 64-frame batches were slower at 383.3 ms and were rejected.
+- **Woof frame batching.** The WebGPU transformer now reads stop positions in batches of 40 frames. The standalone Woof profiler (`bench/profile-woof.mjs`) separates transformer and waveform-decoder stages and compares batches with identical WAV hashes. In a 4-run sweep, 40-frame batches were about 6% faster than 32 frames (268.9 ms versus 286.3 ms); 48 and 64 frames were slower and rejected. A 16-frame reference WAV hash matched all batches exactly.
+- **Reverb voice cache.** Built Reverb reference voices are cached by reference samples, sample rate, transcript, and language hash in `localscribe-reverb-voices-v1`, so reloading a page and rebuilding the same reference skips the roughly 250 to 300 ms voice encoder pass. Aborting or changing the reference bypasses or replaces the cached entry.
 - **Wait for WebGPU detection.** TTS generation and voice previews now await the startup WebGPU probe before choosing backends. Previously a fast Generate click could race detection and fall back to CPU or the wrong engine mode.
 - **Supertonic 3: 7 flow-matching steps.** The reference demo uses 8 steps. Seven matched 8-step UTMOS across English and Portuguese while removing one vector-estimator pass per chunk. Six steps looked acceptable on two English prompts but lowered Portuguese UTMOS on the wider set, and four steps dropped UTMOS further, so both were rejected. The join step now preallocates the exact output sample count.
 - **Reverb-TTS: 6 flow-matching steps.** Two of eight transformer passes are removed per utterance. Four steps gave a larger speedup but lowered UTMOS on the full English and Portuguese prompt sets, so six steps kept the quality tradeoff within noise. Five steps matched English UTMOS but dropped Portuguese from 3.996 to 3.901 with a 2.853 outlier, so five was also rejected.
@@ -65,6 +66,7 @@ Investigated and left alone:
 - Woof already keeps all neural stages on WebGPU; its hybrid waveform-only path was slower end to end.
 - Supertonic duration and encoder runs cannot safely overlap on this ONNX Runtime build: parallel runs produced unaligned-access or out-of-bounds errors.
 - An FP16 conversion of Supertonic's vector estimator passed UTMOS and zero-WER checks on four clips after conversion with `onnxruntime.transformers.float16`, but did not speed up WebGPU synthesis (about 220 ms per clip on both FP16 and FP32). The `onnxconverter-common` converter produced a graph that ONNX Runtime refused to load, so FP16 was not adopted.
+- Supertonic already keeps encoder and estimator outputs in WebGPU buffers and reuses the estimator step tensor. Requesting `wav_tts` as a GPU buffer makes ONNX Runtime throw when reading the tensor data, and graph-capture options are not exposed by this runtime build, so the existing CPU readback for the vocoder stays.
 
 ### Step reduction quality checks
 
@@ -101,15 +103,15 @@ Direct per-engine profiles from the deterministic regression baseline (one warm-
 
 | Engine | Backend | Load | Wall median | p90 | First chunk | Audio | Speed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tiny-voca | CPU (WASM) | 791.2 ms | 105.2 ms | 114.6 ms | - | 5.216 s | 48.49x |
-| Kokoro-82M | WebGPU | 1456.8 ms | 506.6 ms | 543.7 ms | - | 5.800 s | 11.19x |
-| Underdog Woof | WebGPU | 468.3 ms | 323.5 ms | 326.8 ms | - | 5.760 s | 17.76x |
-| Phonon 31M | WebGPU | 2091.2 ms | 66.6 ms | 66.8 ms | 4.7 ms | 5.200 s | 81.59x |
-| Kale TTS 1 Tiny | CPU (WebAssembly) | 1007.1 ms | 158.1 ms | 160.7 ms | 156.5 ms | 5.125 s | 32.52x |
-| Supertonic 3 | WebGPU | 2225.7 ms | 180.9 ms | 183.5 ms | 179.2 ms | 6.261 s | 34.84x |
-| Reverb-TTS | WebGPU (voice 290 ms) | 8855.2 ms | 595.5 ms | 599.9 ms | - | 9.680 s | 16.22x |
+| Tiny-voca | CPU (WASM) | 938.7 ms | 105.0 ms | 110.0 ms | - | 5.216 s | 49.47x |
+| Kokoro-82M | WebGPU | 2358.3 ms | 465.4 ms | 478.6 ms | - | 5.800 s | 12.39x |
+| Underdog Woof | WebGPU | 839.8 ms | 355.2 ms | 357.6 ms | - | 5.760 s | 16.30x |
+| Phonon 31M | WebGPU | 3247.6 ms | 57.5 ms | 125.6 ms | 5.7 ms | 5.200 s | 64.84x |
+| Kale TTS 1 Tiny | CPU (WebAssembly) | 1718.2 ms | 167.7 ms | 180.6 ms | 165.8 ms | 5.125 s | 29.94x |
+| Supertonic 3 | WebGPU | 3581.6 ms | 260.9 ms | 295.9 ms | 258.9 ms | 6.261 s | 23.07x |
+| Reverb-TTS | WebGPU (voice 265 ms) | 8179.1 ms | 584.1 ms | 584.5 ms | - | 9.680 s | 16.60x |
 
-Supertonic's stage medians in this capture are duration 10.3 ms, encoder 9.9 ms, estimator 143.8 ms, and vocoder 14.5 ms for this 6.26 second output. The vector estimator dominates synthesis time, so denoising steps are the main speed lever. Reverb's load time includes loading weights and building the reference voice; its non-streaming path returns all audio at once.
+Supertonic's stage medians in this capture are duration 13.2 ms, encoder 17.4 ms, estimator 214.3 ms, and vocoder 13.6 ms for this 6.26 second output. The vector estimator dominates synthesis time, so denoising steps are the main speed lever. Reverb's load time includes loading weights and building the reference voice; its non-streaming path returns all audio at once.
 
 ## Regression checks
 

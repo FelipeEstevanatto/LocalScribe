@@ -16,6 +16,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { SAMPLE_TRANSCRIPT } from '../src/app/benchmark.ts';
 import { warmup } from './tts-prompts.mjs';
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -359,10 +360,13 @@ try {
   }]));
   const heap = measured.map((entry) => entry.heapMB).filter((value) => value != null);
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-tts',
     ...report,
     seed,
     wallMs: stats(wall),
+    wallCi95Ms: bootstrapMedianCi(wall).map((value) => +value.toFixed(1)),
     seconds: stats(measured.map((entry) => entry.seconds), 3),
     rms: stats(measured.map((entry) => entry.rms ?? 0), 4),
     peak: stats(measured.map((entry) => entry.peak ?? 0), 4),

@@ -7,9 +7,11 @@
  *   bun bench/models-stt.mjs --model moonshine-tiny --variant q8 --device webgpu,cpu --runs 3
  *
  * One temporary profile per model and device (deleted at the end), so the
- * first run is a true cold download. Phases come from the UI: download panel
- * visible, inference panel visible, and the run-stats line the app prints
- * (decode time, real-time factor, backend, model load time).
+ * first run is a true cold download. Pass --profile-dir <dir> to keep a
+ * persistent profile per device for repeated incremental scoring. Phases come
+ * from the UI: download panel visible, inference panel visible, and the
+ * run-stats line the app prints (decode time, real-time factor, backend,
+ * model load time).
  */
 const { chromium } = await import(process.env.BENCH_PLAYWRIGHT ?? 'playwright');
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -33,6 +35,7 @@ const GPU_ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-ang
 const fixture = (length) => resolve(`temp/perf/fixtures/speech-${length}.wav`);
 const warmup = argv.includes('--warmup');
 const portuguese = argv.includes('--pt-br');
+const persistentProfile = opt('profile-dir', '') ? resolve(opt('profile-dir', '')) : '';
 const corpusPath = opt('corpus', '');
 const metrics = {
   wer: wordErrorRate,
@@ -138,7 +141,8 @@ function parseStats(stats) {
 
 const results = [];
 for (const device of devices) {
-  const profile = mkdtempSync(join(tmpdir(), 'ls-stt-'));
+  const profile = persistentProfile ? join(persistentProfile, device) : mkdtempSync(join(tmpdir(), 'ls-stt-'));
+  if (persistentProfile) mkdirSync(profile, { recursive: true });
   const context = await chromium.launchPersistentContext(profile, { channel: process.env.BENCH_CHANNEL, headless: true, args: GPU_ARGS, viewport: { width: 1440, height: 1000 } });
   try {
     if (warmup) await context.routeWebSocket('**/*', () => {}); // Ignore dev server reloads during the suite.
@@ -219,7 +223,9 @@ for (const device of devices) {
     results.push(row);
   } finally {
     await context.close();
-    try { rmSync(profile, { recursive: true, force: true }); } catch { await new Promise((r) => setTimeout(r, 2000)); try { rmSync(profile, { recursive: true, force: true }); } catch { console.error('could not delete', profile); } }
+    if (!persistentProfile) {
+      try { rmSync(profile, { recursive: true, force: true }); } catch { await new Promise((r) => setTimeout(r, 2000)); try { rmSync(profile, { recursive: true, force: true }); } catch { console.error('could not delete', profile); } }
+    }
   }
 }
 

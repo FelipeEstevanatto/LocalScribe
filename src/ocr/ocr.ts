@@ -340,59 +340,6 @@ export async function loadOcr(
   models.set(model, { spec, det: detSession, rec: recSession, ort, dictionary });
 }
 
-/** Sample the source image into a canvas-free BGR CHW tensor. */
-function bgrTensor(
-  sample: (x: number, y: number, out: number[]) => void,
-  width: number,
-  height: number,
-  normalize: (channel: number, value: number) => number,
-): Float32Array {
-  const out = new Float32Array(3 * width * height);
-  const rgb = [0, 0, 0];
-  const plane = width * height;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      sample(x, y, rgb);
-      const index = y * width + x;
-      // PaddleOCR feeds BGR images.
-      out[index] = normalize(0, rgb[2]);
-      out[plane + index] = normalize(1, rgb[1]);
-      out[2 * plane + index] = normalize(2, rgb[0]);
-    }
-  }
-  return out;
-}
-
-/** Bilinear sample of the source at (x, y) in source pixels. */
-function sampler(image: OcrImage) {
-  const { data, width, height, channels } = image;
-  // Clamp coordinates once per sample instead of 8 times (once per channel
-  // lookup). Sampling values are unchanged, so OCR accuracy is preserved.
-  const channelIndex = [0, 1, 2].map((value) => Math.min(value, channels - 1));
-  return (fx: number, fy: number, out: number[]) => {
-    const rawX = Math.floor(fx);
-    const rawY = Math.floor(fy);
-    const ax = fx - rawX;
-    const ay = fy - rawY;
-    const x0 = Math.min(width - 1, Math.max(0, rawX));
-    const y0 = Math.min(height - 1, Math.max(0, rawY));
-    const x1 = Math.min(width - 1, x0 + 1);
-    const y1 = Math.min(height - 1, y0 + 1);
-    const topLeft = (y0 * width + x0) * channels;
-    const topRight = (y0 * width + x1) * channels;
-    const bottomLeft = (y1 * width + x0) * channels;
-    const bottomRight = (y1 * width + x1) * channels;
-    const topWeight = 1 - ax;
-    const leftWeight = 1 - ay;
-    for (let c = 0; c < 3; c += 1) {
-      const channel = channelIndex[c];
-      const top = data[topLeft + channel] * topWeight + data[topRight + channel] * ax;
-      const bottom = data[bottomLeft + channel] * topWeight + data[bottomRight + channel] * ax;
-      out[c] = top * leftWeight + bottom * ay;
-    }
-  };
-}
-
 const DET_MEAN = [0.485, 0.456, 0.406];
 const DET_STD = [0.229, 0.224, 0.225];
 
@@ -472,6 +419,59 @@ export interface OcrProfile {
   lines: number;
 }
 
+/** Bilinear rotated crop tensor with the original reference-frame math. */
+function cropTensor(image: OcrImage, box: { cx: number; cy: number; width: number; height: number; angle: number }, width: number): Float32Array {
+  const { data, width: sourceWidth, height: sourceHeight, channels } = image;
+  const out = new Float32Array(3 * REC_HEIGHT * width);
+  const plane = REC_HEIGHT * width;
+  const chR = 0;
+  const chG = Math.min(1, channels - 1);
+  const chB = Math.min(2, channels - 1);
+  const cos = Math.cos(box.angle);
+  const sin = Math.sin(box.angle);
+  const baseX = new Float64Array(width);
+  const baseY = new Float64Array(width);
+  for (let x = 0; x < width; x += 1) {
+    const u = ((x + 0.5) / width - 0.5) * box.width;
+    baseX[x] = box.cx + u * cos - 0.5;
+    baseY[x] = box.cy + u * sin - 0.5;
+  }
+  for (let y = 0; y < REC_HEIGHT; y += 1) {
+    const v = ((y + 0.5) / REC_HEIGHT - 0.5) * box.height;
+    const dx = -v * sin;
+    const dy = v * cos;
+    for (let x = 0; x < width; x += 1) {
+      const fx = baseX[x] + dx;
+      const fy = baseY[x] + dy;
+      const rawX = Math.floor(fx);
+      const rawY = Math.floor(fy);
+      const ax = fx - rawX;
+      const ay = fy - rawY;
+      const x0 = Math.min(sourceWidth - 1, Math.max(0, rawX));
+      const y0 = Math.min(sourceHeight - 1, Math.max(0, rawY));
+      const x1 = Math.min(sourceWidth - 1, x0 + 1);
+      const y1 = Math.min(sourceHeight - 1, y0 + 1);
+      const tl = (y0 * sourceWidth + x0) * channels;
+      const tr = (y0 * sourceWidth + x1) * channels;
+      const bl = (y1 * sourceWidth + x0) * channels;
+      const br = (y1 * sourceWidth + x1) * channels;
+      const wx0 = 1 - ax;
+      const wy0 = 1 - ay;
+      const bTop = data[tl + chB] * wx0 + data[tr + chB] * ax;
+      const bBottom = data[bl + chB] * wx0 + data[br + chB] * ax;
+      const gTop = data[tl + chG] * wx0 + data[tr + chG] * ax;
+      const gBottom = data[bl + chG] * wx0 + data[br + chG] * ax;
+      const rTop = data[tl + chR] * wx0 + data[tr + chR] * ax;
+      const rBottom = data[bl + chR] * wx0 + data[br + chR] * ax;
+      const index = y * width + x;
+      out[index] = ((bTop * wy0 + bBottom * ay) / 255 - 0.5) / 0.5;
+      out[plane + index] = ((gTop * wy0 + gBottom * ay) / 255 - 0.5) / 0.5;
+      out[2 * plane + index] = ((rTop * wy0 + rBottom * ay) / 255 - 0.5) / 0.5;
+    }
+  }
+  return out;
+}
+
 export interface RunOcrOptions {
   model?: OcrModelId;
   maxSide?: number;
@@ -487,7 +487,6 @@ export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Prom
   const loaded = models.get(model);
   if (!loaded) throw new Error('Load the OCR model first.');
   const { det, rec, ort, dictionary, spec } = loaded;
-  const sample = sampler(image);
   if (options.profile) {
     Object.assign(options.profile, {
       totalMs: 0, preprocessMs: 0, detectMs: 0, postprocessMs: 0,
@@ -541,19 +540,7 @@ export async function runOcr(image: OcrImage, options: RunOcrOptions = {}): Prom
     options.onProgress?.(0.1 + 0.9 * (i / Math.max(1, boxes.length)), `Reading line ${i + 1} of ${boxes.length}`);
     const cropStart = performance.now();
     const width = Math.min(REC_MAX_WIDTH, Math.max(8, Math.round((REC_HEIGHT * box.width) / Math.max(1, box.height))));
-    const cos = Math.cos(box.angle);
-    const sin = Math.sin(box.angle);
-    const recInput = bgrTensor(
-      (x, y, out) => {
-        // Map strip pixel → rectangle coordinates → source pixel.
-        const u = ((x + 0.5) / width - 0.5) * box.width;
-        const v = ((y + 0.5) / REC_HEIGHT - 0.5) * box.height;
-        sample(box.cx + u * cos - v * sin - 0.5, box.cy + u * sin + v * cos - 0.5, out);
-      },
-      width,
-      REC_HEIGHT,
-      (_, value) => (value / 255 - 0.5) / 0.5,
-    );
+    const recInput = cropTensor(image, box, width);
     cropMs += performance.now() - cropStart;
     const recognizeStart = performance.now();
     const recOut = await rec.run({ x: new ort.Tensor('float32', recInput, [1, 3, REC_HEIGHT, width]) });

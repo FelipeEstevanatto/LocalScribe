@@ -39,6 +39,7 @@ interface PipelineCacheEntry {
   lastUsed: number;
 }
 const pipelineCache = new Map<string, PipelineCacheEntry>();
+const pipelineBackends = new Map<string, { device: VisionDevice; precision: VisionPrecision; fallback: boolean }>();
 const MAX_VISION_PIPELINES = 2;
 
 function visionModelKey({ task, model, device, precision = 'fp32' }: VisionSelection): string {
@@ -268,7 +269,9 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
     };
 
     try {
-      return await tryLoad(device, precision);
+      const loaded = await tryLoad(device, precision);
+      pipelineBackends.set(key, { device, precision, fallback: false });
+      return loaded;
     } catch (error) {
       if (device === 'webgpu' && task !== 'ocr-vl') {
         onProgress?.({
@@ -276,7 +279,10 @@ async function loadPipeline(selection: VisionSelection): Promise<LoadedPipeline>
           text: 'WebGPU failed; retrying on the CPU/WASM backend…',
         });
         // FP16 is a WebGPU build; the CPU backend gets the FP32 weights.
-        return tryLoad('wasm', precision === 'fp16' ? 'fp32' : precision);
+        const nextPrecision = precision === 'fp16' ? 'fp32' : precision;
+        const loaded = await tryLoad('wasm', nextPrecision);
+        pipelineBackends.set(key, { device: 'wasm', precision: nextPrecision, fallback: true });
+        return loaded;
       }
       throw error;
     }
@@ -308,6 +314,11 @@ export interface VisionProfile {
   inferMs: number;
   detail: Record<string, number>;
   ocr?: OcrProfile;
+  requestedDevice?: VisionDevice;
+  device?: VisionDevice;
+  precision?: VisionPrecision;
+  pipeline?: string;
+  fallback?: boolean;
 }
 
 export interface RunVisionOptions extends VisionSelection {
@@ -318,6 +329,8 @@ export interface RunVisionOptions extends VisionSelection {
   points?: SelectPoint[];
   /** Optional mutable timing record filled during this run. */
   profile?: VisionProfile;
+  /** Internal marker for a runtime WebGPU failure retry. */
+  fallback?: boolean;
 }
 
 /** Drop a loaded pipeline (after it failed at run time). */
@@ -342,7 +355,12 @@ export async function runVision(options: RunVisionOptions): Promise<VisionResult
     console.warn('WebGPU vision run failed; retrying on WASM.', error);
     options.onProgress?.({ phase: 'loading', text: 'WebGPU failed; retrying on the CPU/WASM backend…' });
     await evictPipeline(options);
-    return runOnce({ ...options, device: 'wasm', precision: options.precision === 'fp16' ? 'fp32' : options.precision });
+    return runOnce({
+      ...options,
+      device: 'wasm',
+      precision: options.precision === 'fp16' ? 'fp32' : options.precision,
+      fallback: true,
+    });
   }
 }
 
@@ -356,12 +374,25 @@ export async function runOnce(options: RunVisionOptions): Promise<VisionResult> 
     profile.detail ??= {};
     for (const key of Object.keys(profile.detail)) delete profile.detail[key];
     if (task === 'ocr' && !profile.ocr) profile.ocr = {} as OcrProfile;
+    profile.requestedDevice ??= options.device;
+    profile.device = options.device;
+    profile.precision = options.precision ?? 'fp32';
+    profile.pipeline = task;
+    profile.fallback = Boolean(options.fallback);
   }
   const totalStart = performance.now();
   onProgress?.({ phase: 'loading', text: 'Preparing the vision model...' });
   const loadStart = performance.now();
   const pipe = await loadPipeline(options);
-  if (profile) profile.loadMs = performance.now() - loadStart;
+  if (profile) {
+    profile.loadMs = performance.now() - loadStart;
+    const backend = pipelineBackends.get(visionModelKey(options));
+    if (backend) {
+      profile.device = backend.device;
+      profile.precision = backend.precision;
+      profile.fallback = Boolean(profile.fallback || backend.fallback);
+    }
+  }
   const runPipe = async (input: RawImage, pipeOptions?: unknown) => {
     const start = performance.now();
     const output = await pipe(input, pipeOptions as Record<string, unknown> | undefined);

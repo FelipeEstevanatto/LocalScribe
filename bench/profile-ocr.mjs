@@ -15,6 +15,7 @@ import sharp from 'sharp';
 import { realDocuments } from './paddle-real.mjs';
 import { metrics } from './paddle-metrics.mjs';
 
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
   const index = argv.indexOf(`--${name}`);
@@ -230,6 +231,8 @@ try {
   }
   const wall = stats(rows.map((row) => row.wallMs));
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-ocr',
     model,
     source,
@@ -240,6 +243,7 @@ try {
     warmups,
     randomized: randomizeSeed,
     wallMs: wall,
+    wallCi95Ms: bootstrapMedianCi(rows.map((row) => row.wallMs)).map((value) => +value.toFixed(2)),
     imageDecodeMs: stats(rows.map((row) => row.imageDecodeMs)),
     stages,
     quality: {

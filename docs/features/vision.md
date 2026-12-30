@@ -8,6 +8,8 @@ Vision studio uses BiRefNet-lite 512 (MIT, FP16 by default on WebGPU) for backgr
 
 In **Settings → Benchmark this device**, compare the selected speech model against a written reference for the bundled JFK clip. The report shows word error rate, model load time including any required downloads, and median inference time over three warm runs. The optional WebGPU.Studio WASM preset runs its Whisper Tiny English model and FP32 encoder/Q8 decoder locally on the same audio. This is a one-clip comparison and does not measure hardware WebGPU, live dictation, or general accuracy.
 
+SegFormer B0 clothes segmentation defaults to FP16 on WebGPU: its mask output matches FP32 while using half the download and running about 9% faster in the precision sweep. Other tasks keep their verified default precision where a change altered output fingerprints. Direct per-stage timings and quality regression checks live under `bench/profile-vision.mjs` and `bench/vision-regression.mjs`.
+
 The **Models > Model map > Vision models** tab shows per-task small multiples for background removal, object detection, OCR accuracy, and depth, using published task-specific metrics where available and leaving incomparable rows unbarred.
 
 Every model is lazy-loaded and cached by the browser after the first run. Images are decoded in the tab and never sent anywhere.

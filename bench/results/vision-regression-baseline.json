@@ -1,6 +1,6 @@
 {
   "benchmark": "vision-regression",
-  "capturedAt": "2026-12-29T02:37:30.154Z",
+  "capturedAt": "2026-12-30T03:13:46.144Z",
   "image": {
     "width": 1440,
     "height": 900,
@@ -24,22 +24,25 @@
       "model": "studioludens/birefnet-lite-512",
       "precision": "fp16",
       "device": "webgpu",
-      "loadMs": 6009.4,
+      "requestedDevice": "webgpu",
+      "pipeline": "background-removal",
+      "fallback": false,
+      "loadMs": 7074.6,
       "wallMs": {
         "n": 2,
-        "median": 1328.5,
-        "p90": 1405.4,
-        "mean": 1328.5,
-        "min": 1251.6,
-        "max": 1405.4
+        "median": 1334.5,
+        "p90": 1471.7,
+        "mean": 1334.5,
+        "min": 1197.2,
+        "max": 1471.7
       },
       "stages": {
-        "totalMs": 1328.5,
+        "totalMs": 1334.5,
         "loadMs": 0,
-        "inferMs": 1328.4,
-        "detail.preprocessMs": 34.3,
-        "detail.backgroundInferMs": 1270,
-        "detail.postprocessMs": 24.1
+        "inferMs": 1334.3,
+        "detail.preprocessMs": 36.4,
+        "detail.backgroundInferMs": 1273.8,
+        "detail.postprocessMs": 24.2
       },
       "quality": {
         "kind": "image",
@@ -62,19 +65,22 @@
       "model": "onnx-community/dfine-nano-coco-ONNX",
       "precision": "q8",
       "device": "webgpu",
-      "loadMs": 2974.7,
+      "requestedDevice": "webgpu",
+      "pipeline": "object-detection",
+      "fallback": false,
+      "loadMs": 4336.8,
       "wallMs": {
         "n": 2,
-        "median": 1281.6,
-        "p90": 1285.5,
-        "mean": 1281.6,
-        "min": 1277.7,
-        "max": 1285.5
+        "median": 1281.3,
+        "p90": 1300.8,
+        "mean": 1281.3,
+        "min": 1261.7,
+        "max": 1300.8
       },
       "stages": {
-        "totalMs": 1281.6,
+        "totalMs": 1281.3,
         "loadMs": 0,
-        "inferMs": 1281.6
+        "inferMs": 1281.2
       },
       "quality": {
         "kind": "boxes",
@@ -97,26 +103,29 @@
       "model": "PaddlePaddle/PP-OCRv6_small_det_onnx",
       "precision": "fp32",
       "device": "webgpu",
-      "loadMs": 355.1,
+      "requestedDevice": "webgpu",
+      "pipeline": "ocr",
+      "fallback": false,
+      "loadMs": 407.8,
       "wallMs": {
         "n": 2,
-        "median": 1575.8,
-        "p90": 1576.6,
-        "mean": 1575.8,
-        "min": 1575,
-        "max": 1576.6
+        "median": 2172,
+        "p90": 2450.6,
+        "mean": 2172,
+        "min": 1893.4,
+        "max": 2450.6
       },
       "stages": {
-        "totalMs": 1575.8,
+        "totalMs": 2171.8,
         "loadMs": 0,
-        "inferMs": 1575.8,
-        "ocr.preprocessMs": 24.1,
-        "ocr.detectMs": 248.6,
-        "ocr.postprocessMs": 23.1,
-        "ocr.cropMs": 38.2,
-        "ocr.recognizeMs": 1188.1,
-        "ocr.ctcMs": 52.4,
-        "ocr.totalMs": 1575.8
+        "inferMs": 2171.8,
+        "ocr.preprocessMs": 29,
+        "ocr.detectMs": 357.8,
+        "ocr.postprocessMs": 28.2,
+        "ocr.cropMs": 28.1,
+        "ocr.recognizeMs": 1668,
+        "ocr.ctcMs": 59.5,
+        "ocr.totalMs": 2171.8
       },
       "quality": {
         "kind": "ocr",

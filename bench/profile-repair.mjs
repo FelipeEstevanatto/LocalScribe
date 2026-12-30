@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
   const index = argv.indexOf(`--${name}`);
@@ -27,6 +28,7 @@ const snrDb = Number(opt('snr', '0'));
 const attenuation = Number(opt('attenuation', '100'));
 const seed = Number(opt('seed', '915663'));
 const declip = argv.includes('--declip');
+const saveDir = opt('save-wav', '') ? resolve(opt('save-wav', '')) : '';
 const base = process.env.BENCH_URL ?? 'http://127.0.0.1:5174';
 const channel = process.env.BENCH_CHANNEL ?? 'msedge';
 const profileDir = resolve(opt('profile-dir', 'temp/perf/audio-repair-profile'));
@@ -58,7 +60,7 @@ try {
   }
   await page.goto(`${base}/?ui=en`, { waitUntil: 'load' });
   const report = await page.evaluate(async ({
-    denoisers, runs, warmups, seconds, snrDb, attenuation, seed, declip,
+    denoisers, runs, warmups, seconds, snrDb, attenuation, seed, declip, saveWav,
   }) => {
     const { repairSpeech } = await import('/src/audio/speech-repair-client.ts');
     const cores = navigator.hardwareConcurrency;
@@ -98,6 +100,23 @@ try {
     };
     const inputSiSdr = score(clean, noisy);
     const pcm = { channels: [noisy], frames: noisy.length, sampleRate, channelMask: 0 };
+    const encodeWav = (samples, rate) => {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const write = (offset, text) => { for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i)); };
+      write(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); write(8, 'WAVE'); write(12, 'fmt ');
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      write(36, 'data'); view.setUint32(40, samples.length * 2, true);
+      for (let i = 0; i < samples.length; i += 1) {
+        const value = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(44 + i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+      }
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(binary);
+    };
     const cases = {};
     for (const denoiser of denoisers) {
       const rows = [];
@@ -112,12 +131,21 @@ try {
           attenuation,
           resample: async () => { throw new Error('Benchmark input is already 48 kHz.'); },
         }, AbortSignal.timeout(300_000), ({ stage }) => { if (stage === 'download') downloaded = true; });
+        const output = result.pcm.channels[0];
+        let sum = 0;
+        for (let i = 0; i < output.length; i += 1) sum += output[i] * output[i];
+        const digest = await crypto.subtle.digest('SHA-256', output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength));
+        const outputHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 16);
+        const measured = index >= warmups;
         rows.push({
-          kind: index < warmups ? 'warmup' : 'measured',
+          kind: measured ? 'measured' : 'warmup',
           run: index + 1,
           wallMs: +(performance.now() - started).toFixed(1),
           downloaded,
-          outputSiSdr: score(clean, result.pcm.channels[0]),
+          outputSiSdr: score(clean, output),
+          outputRms: +(Math.sqrt(sum / Math.max(1, output.length))).toFixed(5),
+          outputHash,
+          ...(measured && saveWav ? { wavBase64: encodeWav(output, sampleRate) } : {}),
           frames: result.pcm.frames,
           heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
           profile: result.profile,
@@ -126,7 +154,7 @@ try {
       cases[denoiser] = rows;
     }
     return { env, sampleRate, seconds, snrDb, attenuation, seed, declip, inputSiSdr, cases };
-  }, { denoisers, runs, warmups, seconds, snrDb, attenuation, seed, declip });
+  }, { denoisers, runs, warmups, seconds, snrDb, attenuation, seed, declip, saveWav: Boolean(saveDir) });
   if (tracePath) {
     await cdp.send('Tracing.end');
     const events = await traceDone;
@@ -160,6 +188,20 @@ try {
   };
   const models = Object.entries(report.cases).map(([denoiser, rows]) => {
     const measured = rows.filter((row) => row.kind === 'measured');
+    if (saveDir) {
+      mkdirSync(saveDir, { recursive: true });
+      let first = true;
+      for (const row of measured) {
+        if (!row.wavBase64) continue;
+        const bytes = Buffer.from(row.wavBase64, 'base64');
+        writeFileSync(resolve(saveDir, `${denoiser}-${row.run}.wav`), bytes);
+        if (first) {
+          writeFileSync(resolve(saveDir, `${denoiser}.wav`), bytes);
+          first = false;
+        }
+      }
+    }
+    for (const row of measured) delete row.wavBase64;
     const wall = measured.map((row) => row.wallMs);
     const stageNames = ['downloadMs', 'declipMs', 'resampleMs', 'denoiseMs', 'demuffleMs', 'workerMs', 'modelMs', 'requests', 'workers', 'channels'];
     const stages = Object.fromEntries(stageNames.map((name) => [
@@ -170,9 +212,13 @@ try {
     const totalMs = wall.reduce((sum, value) => sum + value, 0);
     return {
       denoiser,
+      backend: denoiser === 'isolator' ? 'WebGPU' : 'CPU (WASM)',
       wallMs: stats(wall),
+      wallCi95Ms: bootstrapMedianCi(wall).map((value) => +value.toFixed(1)),
       rtfx: totalMs ? +((frames / report.sampleRate) * measured.length / (totalMs / 1000)).toFixed(2) : 0,
       outputSiSdr: stats(measured.map((row) => row.outputSiSdr), 2),
+      outputRms: stats(measured.map((row) => row.outputRms), 5),
+      outputHash: measured[0]?.outputHash ?? null,
       heapMB: stats(measured.map((row) => row.heapMB).filter((value) => value != null), 1),
       stages,
       histograms: { wallMs: histogram(wall) },
@@ -180,6 +226,8 @@ try {
     };
   });
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-repair',
     env: report.env,
     seconds: report.seconds,

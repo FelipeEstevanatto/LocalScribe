@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
   const index = argv.indexOf(`--${name}`);
@@ -160,7 +161,11 @@ try {
       if (result.kind === 'mask') {
         const items = [];
         for (const item of result.items.slice(0, 8)) {
-          items.push({ label: item.label, score: +item.score.toFixed(4), mask: await summarizeImage(item.mask) });
+          items.push({
+            label: item.label,
+            score: item.score == null ? null : +item.score.toFixed(4),
+            mask: await summarizeImage(item.mask),
+          });
         }
         return { kind: result.kind, count: result.items.length, items };
       }
@@ -231,6 +236,11 @@ try {
             totalMs: +profile.totalMs.toFixed(1),
             loadMs: +profile.loadMs.toFixed(1),
             inferMs: +profile.inferMs.toFixed(1),
+            requestedDevice: profile.requestedDevice,
+            device: profile.device,
+            precision: profile.precision,
+            pipeline: profile.pipeline,
+            fallback: Boolean(profile.fallback),
             detail: Object.fromEntries(Object.entries(profile.detail).map(([key, value]) => [key, +value.toFixed(1)])),
             ocr: profile.ocr ? {
               preprocessMs: +profile.ocr.preprocessMs.toFixed(1),
@@ -311,10 +321,14 @@ try {
     return {
       task: entry.task,
       model: entry.model,
-      precision: entry.precision,
-      device: entry.device,
+      precision: runsData[0]?.profile?.precision ?? entry.precision,
+      device: runsData[0]?.profile?.device ?? entry.device,
+      requestedDevice: runsData[0]?.profile?.requestedDevice ?? entry.device,
+      pipeline: runsData[0]?.profile?.pipeline ?? entry.task,
+      fallback: Boolean(runsData[0]?.profile?.fallback),
       loadMs: entry.loadMs,
       wallMs: stats(runsData.map((run) => run.wallMs), 1),
+      wallCi95Ms: bootstrapMedianCi(runsData.map((run) => run.wallMs)).map((value) => +value.toFixed(1)),
       heapMB: stats(runsData.map((run) => run.heapMB).filter((value) => value != null), 1),
       gpu: {
         submissions: stats(runsData.map((run) => run.gpu.submissions), 1),
@@ -330,6 +344,8 @@ try {
     };
   });
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-vision',
     env: report.env,
     imagePath: imagePath,
@@ -349,6 +365,9 @@ try {
       task: task.task,
       model: task.model,
       precision: task.precision,
+      device: task.device,
+      pipeline: task.pipeline,
+      fallback: task.fallback,
       loadMs: task.loadMs,
       wallMs: task.wallMs,
       stages: task.stages,

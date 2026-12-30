@@ -1,6 +1,6 @@
 {
   "benchmark": "ocr-regression",
-  "capturedAt": "2026-12-29T02:26:04.861Z",
+  "capturedAt": "2026-12-30T03:06:54.972Z",
   "runs": 3,
   "source": "real",
   "randomize": 1,
@@ -20,27 +20,27 @@
       "runs": 3,
       "wallMs": {
         "n": 66,
-        "median": 52,
-        "p90": 81.6,
-        "mean": 58.92,
-        "min": 34.6,
-        "max": 146.2
+        "median": 50.2,
+        "p90": 93.9,
+        "mean": 58.58,
+        "min": 33.2,
+        "max": 135.8
       },
       "imageDecodeMs": {
         "n": 66,
-        "median": 3.4,
-        "p90": 7.5,
-        "mean": 4.14,
+        "median": 3,
+        "p90": 5.1,
+        "mean": 3.44,
         "min": 1.8,
-        "max": 10.8
+        "max": 9.1
       },
       "stages": {
-        "preprocessMs": 4.48,
-        "detectMs": 19.09,
-        "postprocessMs": 3.19,
-        "cropMs": 3.01,
-        "recognizeMs": 20.38,
-        "ctcMs": 1.75
+        "preprocessMs": 3.88,
+        "detectMs": 19.4,
+        "postprocessMs": 2.76,
+        "cropMs": 1.62,
+        "recognizeMs": 20.6,
+        "ctcMs": 1.64
       },
       "quality": {
         "cer": 4.238,
@@ -66,27 +66,27 @@
       "runs": 3,
       "wallMs": {
         "n": 66,
-        "median": 143.5,
-        "p90": 255.2,
-        "mean": 175.8,
-        "min": 85.2,
-        "max": 426.7
+        "median": 157.4,
+        "p90": 255.5,
+        "mean": 180,
+        "min": 87.8,
+        "max": 447.3
       },
       "imageDecodeMs": {
         "n": 66,
-        "median": 3.15,
-        "p90": 5.5,
-        "mean": 3.65,
-        "min": 1.9,
-        "max": 8.6
+        "median": 3.3,
+        "p90": 6,
+        "mean": 3.89,
+        "min": 2.1,
+        "max": 8.8
       },
       "stages": {
-        "preprocessMs": 4.54,
-        "detectMs": 44.44,
-        "postprocessMs": 2.72,
-        "cropMs": 3.08,
-        "recognizeMs": 84.78,
-        "ctcMs": 4.58
+        "preprocessMs": 4.46,
+        "detectMs": 46.08,
+        "postprocessMs": 2.68,
+        "cropMs": 1.9,
+        "recognizeMs": 96.23,
+        "ctcMs": 4.55
       },
       "quality": {
         "cer": 3.501,

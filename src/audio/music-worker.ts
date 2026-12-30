@@ -18,6 +18,10 @@ export interface SeparationProfile {
   loadMs: number;
   passMs: number[];
   stages: Record<string, number>;
+  backend: 'webgpu' | 'wasm';
+  pipeline: string;
+  gpuTransform: boolean;
+  fallback: boolean;
 }
 
 export type MusicResponse =
@@ -189,7 +193,10 @@ async function getSession(variant: MusicModelVariant, backend: 'webgpu' | 'wasm'
 async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, variant: MusicModelVariant, passes: number, webgpu: boolean): Promise<void> {
   if (audio.channels !== 2 || audio.sampleRate !== SAMPLE_RATE) throw new Error('The separator needs stereo audio at 44.1 kHz.');
   const started = performance.now();
-  const profile: SeparationProfile = { totalMs: 0, loadMs: 0, passMs: [], stages: {} };
+  const profile: SeparationProfile = {
+    totalMs: 0, loadMs: 0, passMs: [], stages: {},
+    backend: webgpu ? 'webgpu' : 'wasm', pipeline: '', gpuTransform: false, fallback: false,
+  };
   const backend = webgpu ? 'webgpu' : 'wasm';
   const sub=isSubRoformer(variant);
   if(sub && !webgpu) throw Error('SubRoFormer requires WebGPU.');
@@ -216,6 +223,11 @@ async function separate(blob: Blob, audio: EditorAudio, vocalsOnly: boolean, var
       subCache={variant,full:!vocalsOnly,session:await createSubRoformer(weights,variant==='subperc',picks)};
     }
     profile.loadMs = performance.now() - loadStart;
+    profile.gpuTransform = Boolean(session?.runPcm);
+    if (sub) profile.pipeline = `subroformer-${backend}`;
+    else if (session?.runPcm) profile.pipeline = variant === 'scnet' ? 'scnet-gpu' : `${variant}-spectral-gpu`;
+    else profile.pipeline = `ort-${backend}${variant in formats ? '-cpu-transforms' : ''}`;
+    profile.fallback = backend === 'webgpu' && variant in formats && !profile.gpuTransform;
     const run = variant in formats ? spectralPass(variant as keyof typeof formats, !!session?.runPcm) : separatePass;
     for (let pass = 0; pass < count; pass += 1) {
       // Spread the shifts over half a second; the first pass is unshifted.

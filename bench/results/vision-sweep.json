@@ -1,0 +1,424 @@
+{
+  "schema": 1,
+  "benchmark": "vision-precision-sweep",
+  "host": {
+    "capturedAt": "2026-12-30T03:13:04.487Z",
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpuModel": "AMD Ryzen 7 5700X 8-Core Processor             ",
+    "cpuCount": 16,
+    "totalMemoryGB": 31.9
+  },
+  "image": "public/home-directory.jpg",
+  "runs": 1,
+  "results": [
+    {
+      "task": "object-detection",
+      "model": "onnx-community/dfine-nano-coco-ONNX",
+      "requestedPrecision": "q8",
+      "actualPrecision": "q8",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "object-detection",
+      "wallMedianMs": 1707.1,
+      "wallP90Ms": 1707.1,
+      "stages": {
+        "totalMs": 1707.1,
+        "loadMs": 0,
+        "inferMs": 1707
+      },
+      "quality": {
+        "kind": "boxes",
+        "count": 1,
+        "items": [
+          {
+            "label": "keyboard",
+            "score": 0.717,
+            "xmin": 0.151,
+            "ymin": 0.008,
+            "xmax": 0.9824,
+            "ymax": 0.9868
+          }
+        ],
+        "digest": "8f8cfe8dab282722"
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": true
+    },
+    {
+      "task": "object-detection",
+      "model": "onnx-community/dfine-nano-coco-ONNX",
+      "requestedPrecision": "fp32",
+      "actualPrecision": "fp32",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "object-detection",
+      "wallMedianMs": 152.6,
+      "wallP90Ms": 152.6,
+      "stages": {
+        "totalMs": 152.6,
+        "loadMs": 0,
+        "inferMs": 152.5
+      },
+      "quality": {
+        "kind": "boxes",
+        "count": 1,
+        "items": [
+          {
+            "label": "keyboard",
+            "score": 0.9051,
+            "xmin": 0.1626,
+            "ymin": 0.22,
+            "xmax": 0.9762,
+            "ymax": 0.9899
+          }
+        ],
+        "digest": "b347c91a77c9e051"
+      },
+      "runs": 1,
+      "sameQualityAsDefault": false,
+      "sameStages": false
+    },
+    {
+      "task": "depth-estimation",
+      "model": "onnx-community/depth-anything-v2-small",
+      "requestedPrecision": "fp32",
+      "actualPrecision": "fp32",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "depth-estimation",
+      "wallMedianMs": 219.4,
+      "wallP90Ms": 219.4,
+      "stages": {
+        "totalMs": 219.4,
+        "loadMs": 0,
+        "inferMs": 219.3
+      },
+      "quality": {
+        "kind": "depth",
+        "image": {
+          "width": 1440,
+          "height": 900,
+          "channels": 1,
+          "mean": 111.5113,
+          "min": 0,
+          "max": 255,
+          "digest": "206d5953a53f7db2"
+        }
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": true
+    },
+    {
+      "task": "depth-estimation",
+      "model": "onnx-community/depth-anything-v2-small",
+      "requestedPrecision": "fp16",
+      "actualPrecision": "fp16",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "depth-estimation",
+      "wallMedianMs": 225.6,
+      "wallP90Ms": 225.6,
+      "stages": {
+        "totalMs": 225.6,
+        "loadMs": 0,
+        "inferMs": 225.5
+      },
+      "quality": {
+        "kind": "depth",
+        "image": {
+          "width": 1440,
+          "height": 900,
+          "channels": 1,
+          "mean": 116.8956,
+          "min": 0,
+          "max": 255,
+          "digest": "7a3e7a14fb73e2d7"
+        }
+      },
+      "runs": 1,
+      "sameQualityAsDefault": false,
+      "sameStages": false
+    },
+    {
+      "task": "depth-estimation",
+      "model": "onnx-community/depth-anything-v2-small",
+      "requestedPrecision": "q8",
+      "actualPrecision": "q8",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "depth-estimation",
+      "wallMedianMs": 2185.5,
+      "wallP90Ms": 2185.5,
+      "stages": {
+        "totalMs": 2185.5,
+        "loadMs": 0,
+        "inferMs": 2185.5
+      },
+      "quality": {
+        "kind": "depth",
+        "image": {
+          "width": 1440,
+          "height": 900,
+          "channels": 1,
+          "mean": 119.4661,
+          "min": 0,
+          "max": 255,
+          "digest": "033f51c65caacfa2"
+        }
+      },
+      "runs": 1,
+      "sameQualityAsDefault": false,
+      "sameStages": false
+    },
+    {
+      "task": "image-classification",
+      "model": "onnx-community/mobilenetv4_conv_small.e2400_r224_in1k",
+      "requestedPrecision": "fp32",
+      "actualPrecision": "fp32",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-classification",
+      "wallMedianMs": 29.6,
+      "wallP90Ms": 29.6,
+      "stages": {
+        "totalMs": 29.6,
+        "loadMs": 0,
+        "inferMs": 29.6
+      },
+      "quality": {
+        "kind": "labels",
+        "items": [
+          {
+            "label": "web site, website, internet site, site",
+            "score": 0.6294
+          },
+          {
+            "label": "radio, wireless",
+            "score": 0.0584
+          },
+          {
+            "label": "cellular telephone, cellular phone, cellphone, cell, mobile phone",
+            "score": 0.0437
+          },
+          {
+            "label": "hand-held computer, hand-held microcomputer",
+            "score": 0.0271
+          },
+          {
+            "label": "notebook, notebook computer",
+            "score": 0.0154
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": true
+    },
+    {
+      "task": "image-classification",
+      "model": "onnx-community/mobilenetv4_conv_small.e2400_r224_in1k",
+      "requestedPrecision": "fp16",
+      "actualPrecision": "fp16",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-classification",
+      "wallMedianMs": 34,
+      "wallP90Ms": 34,
+      "stages": {
+        "totalMs": 34,
+        "loadMs": 0,
+        "inferMs": 34
+      },
+      "quality": {
+        "kind": "labels",
+        "items": [
+          {
+            "label": "web site, website, internet site, site",
+            "score": 0.6109
+          },
+          {
+            "label": "radio, wireless",
+            "score": 0.0595
+          },
+          {
+            "label": "cellular telephone, cellular phone, cellphone, cell, mobile phone",
+            "score": 0.0471
+          },
+          {
+            "label": "hand-held computer, hand-held microcomputer",
+            "score": 0.0304
+          },
+          {
+            "label": "notebook, notebook computer",
+            "score": 0.0163
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": false,
+      "sameStages": false
+    },
+    {
+      "task": "image-classification",
+      "model": "onnx-community/mobilenetv4_conv_small.e2400_r224_in1k",
+      "requestedPrecision": "q8",
+      "actualPrecision": "q8",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-classification",
+      "wallMedianMs": 261,
+      "wallP90Ms": 261,
+      "stages": {
+        "totalMs": 260.9,
+        "loadMs": 0,
+        "inferMs": 260.9
+      },
+      "quality": {
+        "kind": "labels",
+        "items": [
+          {
+            "label": "violin, fiddle",
+            "score": 0.9541
+          },
+          {
+            "label": "knee pad",
+            "score": 0.016
+          },
+          {
+            "label": "Komodo dragon, Komodo lizard, dragon lizard, giant lizard, Varanus komodoensis",
+            "score": 0.0136
+          },
+          {
+            "label": "cello, violoncello",
+            "score": 0.0062
+          },
+          {
+            "label": "cowboy hat, ten-gallon hat",
+            "score": 0.0053
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": false,
+      "sameStages": false
+    },
+    {
+      "task": "image-segmentation",
+      "model": "Xenova/segformer_b0_clothes",
+      "requestedPrecision": "fp16",
+      "actualPrecision": "fp16",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-segmentation",
+      "wallMedianMs": 588.1,
+      "wallP90Ms": 588.1,
+      "stages": {
+        "totalMs": 588,
+        "loadMs": 0,
+        "inferMs": 588
+      },
+      "quality": {
+        "kind": "mask",
+        "count": 1,
+        "items": [
+          {
+            "label": "Background",
+            "score": null,
+            "mask": {
+              "width": 1440,
+              "height": 900,
+              "channels": 1,
+              "mean": 255,
+              "min": 255,
+              "max": 255,
+              "digest": "c6e69da16c648ba0"
+            }
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": true
+    },
+    {
+      "task": "image-segmentation",
+      "model": "Xenova/segformer_b0_clothes",
+      "requestedPrecision": "q8",
+      "actualPrecision": "q8",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-segmentation",
+      "wallMedianMs": 1242.1,
+      "wallP90Ms": 1242.1,
+      "stages": {
+        "totalMs": 1242.1,
+        "loadMs": 0,
+        "inferMs": 1242
+      },
+      "quality": {
+        "kind": "mask",
+        "count": 1,
+        "items": [
+          {
+            "label": "Background",
+            "score": null,
+            "mask": {
+              "width": 1440,
+              "height": 900,
+              "channels": 1,
+              "mean": 255,
+              "min": 255,
+              "max": 255,
+              "digest": "c6e69da16c648ba0"
+            }
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": false
+    },
+    {
+      "task": "image-segmentation",
+      "model": "Xenova/segformer_b0_clothes",
+      "requestedPrecision": "fp32",
+      "actualPrecision": "fp32",
+      "device": "webgpu",
+      "fallback": false,
+      "pipe": "image-segmentation",
+      "wallMedianMs": 647.5,
+      "wallP90Ms": 647.5,
+      "stages": {
+        "totalMs": 647.4,
+        "loadMs": 0,
+        "inferMs": 647.4
+      },
+      "quality": {
+        "kind": "mask",
+        "count": 1,
+        "items": [
+          {
+            "label": "Background",
+            "score": null,
+            "mask": {
+              "width": 1440,
+              "height": 900,
+              "channels": 1,
+              "mean": 255,
+              "min": 255,
+              "max": 255,
+              "digest": "c6e69da16c648ba0"
+            }
+          }
+        ]
+      },
+      "runs": 1,
+      "sameQualityAsDefault": true,
+      "sameStages": false
+    }
+  ]
+}

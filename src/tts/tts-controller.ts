@@ -350,6 +350,72 @@ export async function loadReverbClip(file = els.ttsReverbClip.files?.[0]): Promi
   return Boolean(runtime.reverbClip);
 }
 
+const REVERB_VOICE_CACHE = 'localscribe-reverb-voices-v1';
+
+async function reverbVoiceCacheKey(samples: Float32Array, sampleRate: number, transcript: string, language: string): Promise<string | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+  const text = new TextEncoder().encode(`${sampleRate}\n${language}\n${transcript}\n`);
+  const sampleBytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  const combined = new Uint8Array(text.length + sampleBytes.length);
+  combined.set(text, 0);
+  combined.set(sampleBytes, text.length);
+  const digest = await crypto.subtle.digest('SHA-256', combined);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function loadCachedReverbVoice(
+  samples: Float32Array,
+  sampleRate: number,
+  transcript: string,
+  language: ReverbVoice['language'],
+): Promise<ReverbVoice | null> {
+  if (typeof caches === 'undefined') return null;
+  const key = await reverbVoiceCacheKey(samples, sampleRate, transcript, language);
+  if (!key) return null;
+  try {
+    const cache = await caches.open(REVERB_VOICE_CACHE);
+    const hit = await cache.match(`${location.origin}/__cache/reverb-voice/${key}`);
+    if (!hit) return null;
+    const meta = JSON.parse(decodeURIComponent(hit.headers.get('x-voice-meta') ?? 'null')) as {
+      frames: number; transcript: string; language: ReverbVoice['language']; speechFrames?: number;
+    } | null;
+    if (!meta || typeof meta.frames !== 'number') return null;
+    const codes = new Int32Array(await hit.arrayBuffer());
+    if (!codes.length) return null;
+    return { codes, frames: meta.frames, transcript: meta.transcript, language: meta.language, speechFrames: meta.speechFrames };
+  } catch {
+    return null;
+  }
+}
+
+async function storeCachedReverbVoice(
+  samples: Float32Array,
+  sampleRate: number,
+  transcript: string,
+  language: ReverbVoice['language'],
+  voice: ReverbVoice,
+): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  const key = await reverbVoiceCacheKey(samples, sampleRate, transcript, language);
+  if (!key || !voice.codes?.length) return;
+  try {
+    const cache = await caches.open(REVERB_VOICE_CACHE);
+    const meta = encodeURIComponent(JSON.stringify({
+      frames: voice.frames,
+      transcript: voice.transcript,
+      language: voice.language,
+      speechFrames: voice.speechFrames,
+    }));
+    const codes = voice.codes.slice();
+    await cache.put(
+      `${location.origin}/__cache/reverb-voice/${key}`,
+      new Response(codes.buffer, { headers: { 'x-voice-meta': meta } }),
+    );
+  } catch {
+    // Best-effort cache; voice creation still succeeds without it.
+  }
+}
+
 export async function buildReverbVoice(
   signal?: AbortSignal,
   onProgress?: (progress: ReverbProgress) => void,
@@ -411,13 +477,28 @@ export async function buildReverbVoice(
     signal.throwIfAborted();
     if (token !== runtime.reverbBuildToken) return null;
 
-    els.ttsReverbVoiceStatus.textContent = 'Encoding the reference voice…';
-    const voice = await runtime.reverbEngine.createVoice(
+    const cachedVoice = await loadCachedReverbVoice(
       runtime.reverbClip.samples,
       runtime.reverbClip.sampleRate,
       transcript,
       runtime.reverbLanguage,
     );
+    els.ttsReverbVoiceStatus.textContent = cachedVoice ? 'Loading the cached reference voice.' : 'Encoding the reference voice.';
+    const voice = cachedVoice ?? await runtime.reverbEngine.createVoice(
+      runtime.reverbClip.samples,
+      runtime.reverbClip.sampleRate,
+      transcript,
+      runtime.reverbLanguage,
+    );
+    if (!cachedVoice) {
+      void storeCachedReverbVoice(
+        runtime.reverbClip.samples,
+        runtime.reverbClip.sampleRate,
+        transcript,
+        runtime.reverbLanguage,
+        voice,
+      );
+    }
 
     signal.throwIfAborted();
     if (token !== runtime.reverbBuildToken) return null;

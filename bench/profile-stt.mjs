@@ -25,6 +25,7 @@ import {
   SAMPLE_TRANSCRIPT, wordErrorDetails, wordErrorRate,
 } from '../src/app/benchmark.ts';
 import { getModel, getVariant } from '../src/asr/catalog.ts';
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -360,6 +361,8 @@ try {
   });
 
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-stt',
     model: modelId,
     variant: variantId,
@@ -377,6 +380,7 @@ try {
     runs,
     warmups,
     wallMs: wall,
+    wallCi95Ms: bootstrapMedianCi(results.map((row) => row.wallMs)).map((value) => +value.toFixed(3)),
     profileTotalMs: profileTotal,
     stages,
     counters,

@@ -177,6 +177,7 @@ export const VISION_TASKS: VisionTaskDefinition[] = [
         approxBytes: 15_199_746,
         halfBytes: 7_871_842,
         compactBytes: 4_384_537,
+        defaultPrecision: 'fp16',
       },
       {
         id: 'onnx-community/segformer-b3-finetuned-ade-512-512-ONNX',

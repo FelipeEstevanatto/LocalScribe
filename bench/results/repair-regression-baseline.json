@@ -1,0 +1,128 @@
+{
+  "benchmark": "repair-regression",
+  "capturedAt": "2026-12-30T03:16:46.848Z",
+  "runs": 1,
+  "seconds": 11,
+  "snrDb": 0,
+  "werChecked": true,
+  "inputSiSdr": -0.03,
+  "models": [
+    {
+      "denoiser": "deepfilter",
+      "backend": "CPU (WASM)",
+      "wallMs": {
+        "n": 1,
+        "median": 2348.9,
+        "p90": 2348.9,
+        "mean": 2348.9,
+        "min": 2348.9,
+        "max": 2348.9
+      },
+      "outputSiSdr": {
+        "n": 1,
+        "median": 13.27,
+        "p90": 13.27,
+        "mean": 13.27,
+        "min": 13.27,
+        "max": 13.27
+      },
+      "outputRms": {
+        "n": 1,
+        "median": 0.12266,
+        "p90": 0.12266,
+        "mean": 0.12266,
+        "min": 0.12266,
+        "max": 0.12266
+      },
+      "outputHash": "779dd5d4d502f690",
+      "rtfx": 4.68,
+      "stages": {
+        "declipMs": 0,
+        "resampleMs": 0,
+        "denoiseMs": 2327.1,
+        "demuffleMs": 0,
+        "workerMs": 3584.5,
+        "modelMs": 3563.3
+      },
+      "wer": 0
+    },
+    {
+      "denoiser": "dpdf",
+      "backend": "CPU (WASM)",
+      "wallMs": {
+        "n": 1,
+        "median": 3201.6,
+        "p90": 3201.6,
+        "mean": 3201.6,
+        "min": 3201.6,
+        "max": 3201.6
+      },
+      "outputSiSdr": {
+        "n": 1,
+        "median": 14.7,
+        "p90": 14.7,
+        "mean": 14.7,
+        "min": 14.7,
+        "max": 14.7
+      },
+      "outputRms": {
+        "n": 1,
+        "median": 0.13815,
+        "p90": 0.13815,
+        "mean": 0.13815,
+        "min": 0.13815,
+        "max": 0.13815
+      },
+      "outputHash": "9c39e41111436d85",
+      "rtfx": 3.44,
+      "stages": {
+        "declipMs": 0,
+        "resampleMs": 0,
+        "denoiseMs": 3186.9,
+        "demuffleMs": 0,
+        "workerMs": 5209.9,
+        "modelMs": 5209.4
+      },
+      "wer": 0
+    },
+    {
+      "denoiser": "isolator",
+      "backend": "WebGPU",
+      "wallMs": {
+        "n": 1,
+        "median": 1746.1,
+        "p90": 1746.1,
+        "mean": 1746.1,
+        "min": 1746.1,
+        "max": 1746.1
+      },
+      "outputSiSdr": {
+        "n": 1,
+        "median": 15.28,
+        "p90": 15.28,
+        "mean": 15.28,
+        "min": 15.28,
+        "max": 15.28
+      },
+      "outputRms": {
+        "n": 1,
+        "median": 0.13996,
+        "p90": 0.13996,
+        "mean": 0.13996,
+        "min": 0.13996,
+        "max": 0.13996
+      },
+      "outputHash": "89dad3061b49474e",
+      "rtfx": 6.3,
+      "stages": {
+        "declipMs": 0,
+        "resampleMs": 0,
+        "denoiseMs": 1743.7,
+        "demuffleMs": 0,
+        "workerMs": 1743,
+        "modelMs": 1357
+      },
+      "wer": 0
+    }
+  ]
+}

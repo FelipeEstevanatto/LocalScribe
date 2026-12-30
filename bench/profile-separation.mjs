@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { MUSIC_MODEL_VARIANTS } from '../src/audio/music-model.ts';
 
+import { BENCH_SCHEMA, bootstrapMedianCi, hostInfo } from './lib/bench.mjs';
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => {
   const index = argv.indexOf(`--${name}`);
@@ -139,11 +140,13 @@ try {
         }
         if (data.type !== 'stems') { reject(new Error('Unexpected worker response')); return; }
         const stems = [];
+        const arrays = [];
+        let finite = true;
         for (const stem of data.stems) {
           const bytes = await stem.blob.arrayBuffer();
           const view = new Float32Array(bytes, 44);
+          arrays.push(view);
           let sum = 0;
-          let finite = true;
           for (let index = 0; index < view.length; index += 1) {
             sum += view[index] * view[index];
             if (!Number.isFinite(view[index])) finite = false;
@@ -156,7 +159,26 @@ try {
             finite,
           });
         }
-        resolve({ stems, profile: data.profile });
+        let mixMaxError = 0;
+        let mixErrorSum = 0;
+        let mixFrames = 0;
+        if (arrays.length && arrays[0].length === pcm.length) {
+          for (let index = 0; index < pcm.length; index += 1) {
+            let sum = 0;
+            for (const array of arrays) sum += array[index] ?? 0;
+            const error = Math.abs(sum - pcm[index]);
+            if (error > mixMaxError) mixMaxError = error;
+            mixErrorSum += error * error;
+          }
+          mixFrames = pcm.length;
+        }
+        const quality = {
+          finite,
+          channels: arrays[0]?.length / 2 ?? 0,
+          mixMaxError: +mixMaxError.toFixed(6),
+          mixRmsError: +(Math.sqrt(mixErrorSum / Math.max(1, mixFrames))).toFixed(6),
+        };
+        resolve({ stems, quality, profile: data.profile });
       };
       worker.postMessage({ task: fullStems ? 'stems' : 'vocals', variant, webgpu, blob, audio, passes, id });
     });
@@ -214,6 +236,8 @@ try {
     stats(measured.map((row) => row.profile?.stages[name] ?? 0)),
   ]));
   const summary = {
+    schema: BENCH_SCHEMA,
+    host: hostInfo(),
     benchmark: 'profile-separation',
     env: report.env,
     variant,
@@ -225,7 +249,12 @@ try {
     passes,
     runs,
     warmups,
+    backend: measured[0]?.profile?.backend ?? '',
+    pipeline: measured[0]?.profile?.pipeline ?? '',
+    gpuTransform: measured[0]?.profile?.gpuTransform ?? false,
+    fallback: measured[0]?.profile?.fallback ?? false,
     wallMs: stats(wall),
+    wallCi95Ms: bootstrapMedianCi(wall).map((value) => +value.toFixed(1)),
     loadMs: stats(measured.map((row) => row.profile?.loadMs ?? 0)),
     passMs: stats(measured.flatMap((row) => row.profile?.passMs ?? [])),
     rtfx: wall.length ? +((report.seconds * report.passes * measured.length) / (wall.reduce((sum, value) => sum + value, 0) / 1000)).toFixed(2) : 0,
@@ -233,6 +262,7 @@ try {
     stages,
     histograms: { wallMs: histogram(wall) },
     stems: measured[0]?.stems ?? [],
+    quality: measured[0]?.quality ?? null,
     rows: measured,
   };
   mkdirSync(dirname(output), { recursive: true });
@@ -240,6 +270,10 @@ try {
   console.log(JSON.stringify({
     variant,
     device: requestedDevice,
+    backend: summary.backend,
+    pipeline: summary.pipeline,
+    gpuTransform: summary.gpuTransform,
+    fallback: summary.fallback,
     cpuTransforms,
     wallMs: summary.wallMs,
     loadMs: summary.loadMs,
@@ -247,6 +281,7 @@ try {
     stages: summary.stages,
     rtfx: summary.rtfx,
     stems: summary.stems,
+    quality: summary.quality,
   }, null, 2));
   if (tracePath) console.error(`Trace written to ${tracePath}`);
   console.error(`Wrote ${output}`);

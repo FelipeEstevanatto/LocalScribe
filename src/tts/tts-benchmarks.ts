@@ -17,15 +17,17 @@ const points = MODEL_CHART_DATASETS.find(d => d.id === 'tts')!.points;
 export function voiceBenchmark(locale: BenchmarkLanguage, order: Measure | 'mos', descending: boolean) {
   const set = snapshot.sets[locale];
   const words = sum(set.words);
-  const models = snapshot.rows.filter(row => row.locale === locale).map((row: typeof snapshot.rows[number] & { backend?: string; cpuMs?: number[] }) => {
+  const models = snapshot.rows.filter(row => row.locale === locale).map((row: typeof snapshot.rows[number] & { backend?: string; cpuMs?: number[]; firstMs?: Array<number | null> }) => {
     const point = points.find(p => voiceIds[p.id] === row.id)!;
     const errors = sum(row.errors);
     const seconds = sum(row.ms) / 1000;
     const duration = sum(row.seconds);
+    const first = row.firstMs?.filter((value): value is number => typeof value === 'number' && Number.isFinite(value)) ?? [];
     return {
       id: row.id, point, name: point.name.replace(' (F2)', ''),
       voice: [labels[row.id], row.backend === 'Hybrid' ? 'WebGPU + CPU' : row.backend].filter(Boolean).join(' · '),
       cpuSeconds: row.cpuMs ? sum(row.cpuMs) / 1000 : undefined,
+      firstAudioMs: first.length ? sum(first) / first.length : undefined,
       mos: sum(row.mos) / row.mos.length,
       errors, error: 100 * errors / words, seconds, duration, speed: duration / seconds,
       size: (row.id === 'kokoro' ? 325 : point.downloadMB!) * 1e6,
