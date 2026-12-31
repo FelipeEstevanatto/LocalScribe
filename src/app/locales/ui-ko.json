@@ -1298,5 +1298,10 @@
   "수정 적용",
   "OCR 모델",
   "PP-OCRv6 small · 31 MB",
-  "PP-OCRv6 tiny · 6.2 MB"
+  "PP-OCRv6 tiny · 6.2 MB",
+  "일괄 디코딩(실험적 기능)",
+  "WebGPU로 한 번에 처리할 구간 수입니다. 구간이 많을수록 GPU 메모리를 더 많이 사용합니다.",
+  "15개 언어 · 30개 음성",
+  "143 MB",
+  "Pokka Mini Web"
 ]

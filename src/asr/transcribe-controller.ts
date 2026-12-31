@@ -3,7 +3,9 @@ import { summarizeWave, openWaveSource, streamWaveChunks, addWavePeaks } from '.
 import type { DecodedAudio } from './audio.ts';
 import { isSupportedFile, formatBytes, decodeAudioFile, formatDuration, computePeaks, splitAtSilence, TARGET_SAMPLE_RATE } from './audio.ts';
 import { AppError, isAbortError } from '../app/errors.ts';
-import { getModelCacheStatus } from './model.ts';
+import { decodeGroup } from './batch-policy.ts';
+import { segmentBatches } from './segment-batches.ts';
+import { getModelCacheStatus, type TranscribeOptions, type TranscriptionResult } from './model.ts';
 import type { RecoveryRun } from './transcription-recovery.ts';
 import { recoveryFile, pendingRecoveryFile, sameRecoveryFile, resumeSegments, isRecoveryEnabled, saveRecoverySegments, clearRecoverySegments } from './transcription-recovery.ts';
 import { polishTranscript } from './postprocess.ts';
@@ -14,7 +16,7 @@ import { realignSpeakerSegments, realignSegments, buildExport } from '../app/exp
 import { clearError, escapeHtml, setBusy, setStatus, showError, showToast, startJob, updateCounts } from '../app/ui.ts';
 import { byId } from '../app/dom.ts';
 import { navigate } from '../app/router.ts';
-import { currentClean, currentModel, currentVariant, dropEngine, ensureEngine, modelRunsOnCpu, refreshCacheStatus, refreshStorageStatus, resetProgressBars, setBar } from '../app/model-picker.ts';
+import { currentClean, currentBatchSize, reduceBatchSize, currentModel, currentVariant, dropEngine, ensureEngine, modelRunsOnCpu, refreshCacheStatus, refreshStorageStatus, resetProgressBars, setBar } from '../app/model-picker.ts';
 import { detectSpeakers, flushHistoryEdit, renderSpeakerLines, scheduleHistoryEditSave, speakerExportSegments } from './speakers.ts';
 import { beginReceiptRun, endReceiptRun } from '../app/receipt.ts';
 import { currentExportMeta, persistTranscript, saveBlob, showRunStats, warnRecoveryStorage } from './queue-controller.ts';
@@ -268,8 +270,10 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
   const source = state.file ? recoveryFile(state.file) : null;
   const previous = recoveryRun === 'batch' ? pendingRecoveryFile('batch') : null;
   const canCheckpoint = source && (!previous || sameRecoveryFile(previous, source));
+  const automatic = els.batchDecoding.value === 'auto';
   const settings = JSON.stringify([
     state.modelId, state.variantId, state.language, els.cleanMode.checked, modelRunsOnCpu(),
+    ...(!automatic && currentBatchSize() > 1 ? [currentBatchSize()] : []),
   ]);
 
   clearError();
@@ -305,7 +309,7 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
 
   try {
     const loadStart = performance.now();
-    const engine = await ensureEngine(signal);
+    let engine = await ensureEngine(signal);
     const loadMs = performance.now() - loadStart;
     modelReady = true;
     const runStart = performance.now();
@@ -349,7 +353,9 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
     const joinText = (head: string, tail: string): string => (head && tail ? `${head} ${tail}` : head || tail);
     let segmentIndex = 0;
     const peaks = wave ? state.sourcePeaks ?? new Float32Array(900) : null;
-    for await (const chunk of chunks) {
+    const groupSize = () => engine.batchDecoding && engine.backend === 'webgpu' ? currentBatchSize() : 1;
+    let pending: TranscriptionResult[] = [];
+    for await (const { chunk, batch } of segmentBatches(chunks, groupSize, restored.length)) {
       signal.throwIfAborted();
       const index = segmentIndex++;
       if (plan && index < restored.length) continue;
@@ -382,7 +388,7 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
       }
       report(0);
 
-      const result = await engine.transcribe(samples, {
+      const callbacks: TranscribeOptions = {
         signal,
         onPartial: (text) => {
           const segment = state.segments[index];
@@ -401,7 +407,18 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
         onProgress: (progress) => {
           report(progress.framesTotal > 0 ? progress.framesDone / progress.framesTotal : 0);
         },
-      });
+      };
+      if (batch) {
+        pending = await decodeGroup(batch, groupSize(), signal, async (part, first) => {
+          const options = first ? callbacks : { signal };
+          if (part.length === 1) return [await engine.transcribe(part[0].samples, options)];
+          return engine.transcribeBatch(part.map(c => c.samples), options);
+        }, automatic ? async (limit) => {
+          reduceBatchSize(limit);
+          engine = await ensureEngine(signal);
+        } : undefined);
+      }
+      const result = pending.shift() ?? await engine.transcribe(samples, callbacks);
 
       const segment = state.segments[index];
       if (segment) {

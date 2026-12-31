@@ -72,3 +72,29 @@ test('worker inference preserves the source buffer and the loaded engine across 
   await client.dispose();
   expect(worker.terminated).toBe(true);
 });
+
+test('batched worker requests preserve audio views and ignore cancelled batches', async () => {
+  globalThis.Worker = TestWorker as unknown as typeof Worker;
+  const client = new AsrClient({
+    modelId: 'cohere-transcribe-2-nano', variantId: 'q4', clean: false, useWebGPU: true, batchDecoding: true,
+  });
+  const loaded = client.load();
+  const worker = TestWorker.latest;
+  worker.reply({ type: 'loaded', backend: 'webgpu' });
+  await loaded;
+  const source = Float32Array.of(1, 2, 3);
+  const clips = [source.subarray(0, 1), source.subarray(1)];
+  const abort = new AbortController();
+  const first = client.transcribeBatch(clips, { signal: abort.signal });
+  expect(worker.request).toEqual({ type: 'batch', id: 1, clips });
+  expect([...source]).toEqual([1, 2, 3]);
+  abort.abort();
+  await expect(first).rejects.toHaveProperty('name', 'AbortError');
+  expect(worker.request).toEqual({ type: 'cancel', id: 1 });
+  const retry = client.transcribeBatch(clips, {});
+  worker.reply({ type: 'batchResult', id: 1, results: [] });
+  const results = ['first', 'second'].map(text => ({ text, tokenCount: 1, frames: 1 }));
+  worker.reply({ type: 'batchResult', id: 2, results });
+  await expect(retry).resolves.toEqual(results);
+  await client.dispose();
+});

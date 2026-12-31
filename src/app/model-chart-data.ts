@@ -21,6 +21,8 @@ export interface ModelChartPoint {
   paramsB: number;
   /** Percentage on the source group's metric. Lower is better. */
   score: number;
+  /** Show the publisher's test set next to the score before the row opens. */
+  evaluation?: string;
   source: ModelChartSource;
   status: ModelChartStatus;
   catalogModelId?: string;
@@ -42,6 +44,12 @@ export interface ModelChartDataset {
   points: ModelChartPoint[];
 }
 
+const zonosSmall = {
+  id: 'zonos3-small', name: 'ZONOS3-Small', short: 'ZONOS3-S',
+  paramsB: 61, source: 'publisher', status: 'other', license: 'Apache 2.0',
+  url: 'https://huggingface.co/Zyphra/ZONOS3-Small',
+} as const;
+
 export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
   {
     id: 'asr',
@@ -49,6 +57,17 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
     sourceLabel: 'Open ASR Leaderboard',
     sourceUrl: 'https://huggingface.co/spaces/hf-audio/open_asr_leaderboard',
     points: [
+    {
+      id: 'kirinki-global', name: 'Kirinki Global', short: 'Kirinki', paramsB: 0.4425,
+      score: 6.27, evaluation: 'Open ASR v1.18 · 7 public English sets',
+      source: 'publisher', status: 'other', downloadMB: 135, languages: 12, license: 'Apache 2.0',
+      note: 'Feanor Labs reports 4.96% WER on a different seven-set mix with LibriSpeech. Clean mode removed 93% of fillers on DisfluencySpeech. The 135 MB download is for Core ML. The Android bundle is 133 MB. Neither runs directly in this browser.',
+      url: 'https://huggingface.co/FeanorLabs/Kirinki-Global',
+    },
+    {
+      ...zonosSmall, score: 10.27, evaluation: 'Open ASR · Long-form English',
+      note: 'Zyphra reports long-form WER and a separate 4.07% mean error rate across eight languages. Supports over 100 speech languages. Only 3.9B parameters are active per token, but even the NVFP4 runtime needs about 40 GiB of GPU memory.',
+    },
     { id: "cohere-full", name: "Cohere Transcribe 2.0", short: "Cohere 2", catalogModelId: "cohere-transcribe-2", paramsB: 2, score: 4.97, rtfx: 8717.57, source: "leaderboard", status: "shipping", languages: 14, license: "Apache 2.0", note: "Nine English sets. The browser uses Q4F16 on WebGPU. See the separate seven-set comparison for the publisher score.", url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0" },
     { id: "cohere-nano", name: "Cohere Transcribe 2.0 Nano", short: "Nano", catalogModelId: "cohere-transcribe-2-nano", paramsB: 0.45, score: 5.77, rtfx: 20471.62, source: "leaderboard", status: "shipping", languages: 14, license: "Apache 2.0", note: "Nine English sets. The browser uses Q4 on CPU or WebGPU.", url: "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano" },
     { id: "whistle", catalogModelId: "whistle", name: "Whistle", short: "Whistle", paramsB: 0.055, score: 9.84, source: "browser", status: "shipping", languages: 7, license: "Apache 2.0", note: "CQ4. Before waveform normalization, JFK and two FLEURS clips scored 0%, 20% and 9.52% WER.", url: "https://huggingface.co/Cactus-Compute/whistle" },
@@ -109,6 +128,38 @@ export const MODEL_CHART_DATASETS: ModelChartDataset[] = [
     sourceLabel: 'Open TTS Leaderboard',
     sourceUrl: 'https://huggingface.co/spaces/hf-audio/open_tts_leaderboard',
     points: [
+    {
+      id: 'pokka', name: 'Pokka', short: 'Pokka', paramsB: 0.421, score: 1.32, utmos: 4.325,
+      evaluation: 'EN Studio · 50 prompts', source: 'publisher', status: 'other',
+      downloadMB: 497, languages: 25, license: 'Apache 2.0',
+      note: 'Q8 streaming synthesis with 40 preset voices and cloning from 5 to 10 seconds of speech. Mimi and voice presets have separate attribution terms.',
+      url: 'https://huggingface.co/bgub/pokka',
+    },
+    {
+      id: 'pokka-mini', name: 'Pokka Mini', short: 'Pokka Mini', paramsB: 0.12,
+      score: 1.20, utmos: 4.061, evaluation: 'EN Studio · 50 prompts',
+      source: 'publisher', status: 'other', downloadMB: 162, languages: 15, license: 'Apache 2.0',
+      note: '91M backbone plus vocoder. The Q8 package includes 30 presets and the Mimi voice encoder for cloning. Check attribution for each voice.',
+      url: 'https://huggingface.co/bgub/pokka',
+    },
+    {
+      id: 'pokka-mini-web', name: 'Pokka Mini Web', short: 'Pokka Web', paramsB: 0.12,
+      score: 1.08, utmos: 4.027, evaluation: 'EN Studio · 50 prompts',
+      source: 'publisher', status: 'shipping', downloadMB: 143, languages: 15, license: 'Apache 2.0',
+      note: '91M backbone plus vocoder. 30 presets. No voice cloning. Our separate Edge trial on 16 English prompts reached 20.4× real time on WebGPU and 1.59× on WASM. Brazilian Portuguese reached 21.9× and 1.84× respectively.',
+      url: 'https://huggingface.co/bgub/pokka',
+    },
+    {
+      id: 'voxcpm2', name: 'VoxCPM2', short: 'VoxCPM2', paramsB: 2, score: 1.84,
+      evaluation: 'Seed-TTS-eval · English', source: 'publisher', status: 'other',
+      languages: 30, license: 'Apache 2.0',
+      note: 'Voice design from a description, controllable cloning and 48 kHz output. OpenBMB scored the original model. The community INT8 ONNX package is about 2.74 GB.',
+      url: 'https://huggingface.co/openbmb/VoxCPM2',
+    },
+    {
+      ...zonosSmall, score: 4.84, evaluation: 'ZTTS2-Eval Clean · 35 languages',
+      note: 'Macro-average WER across 35 languages. Zyphra supports over 100 speech languages and 44.1 kHz output. The NVFP4 runtime needs about 40 GiB of GPU memory.',
+    },
     { id: "reverb", name: "Reverb-TTS", short: "Reverb", paramsB: 0.297, score: 1.79, source: "leaderboard", status: "shipping", downloadMB: 191, languages: 7, license: "CC BY-NC 4.0", rtfx: 200.23, utmos: 4.46, note: "Voice cloning with a reference recording. Download excludes the separate codec.", url: "https://huggingface.co/software-mansion/Reverb-TTS" },
     { id: "kale", name: "Kale TTS 1 Tiny", short: "Kale", paramsB: 0.0457, score: 7.22, source: "clarity", status: "shipping", downloadMB: 87, languages: 1, license: "Apache 2.0", note: "Approximate publisher result across 192 English lines and ten voices. Maya-1 baseline 5.82% plus 1.4 percentage points. Includes browser support files.", url: "https://huggingface.co/KaleComputer/kale-tts-1-tiny" },
     { id: "ming", name: "Ming 3.0 TTS", short: "Ming 3.0", paramsB: 1.48, score: 3.29, source: "leaderboard", status: "other", languages: 7, license: "mit", rtfx: 1.15, utmos: 4.3, note: "0.5B core; 1.48B on the leaderboard including the codec. 7 languages, voice cloning.", url: "https://huggingface.co/inclusionAI/Ming-3.0-tts-0.5B" },

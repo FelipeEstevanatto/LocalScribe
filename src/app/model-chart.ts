@@ -278,7 +278,8 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
       ].filter(Boolean).join(' · ');
       return `<details class="map-row" data-point="${point.id}"${expanded.has(point.id) ? ' open' : ''}>
         <summary>
-          <span class="map-name"><span>${point.name}${id === current ? '<small>Selected</small>' : ''}${releaseLabel(releaseId(point))}</span></span>
+          <span class="map-name"><span>${point.name}${id === current ? '<small>Selected</small>' : ''}${releaseLabel(releaseId(point))}
+            ${point.evaluation ? `<span class="bench-engine">${point.evaluation}</span>` : ''}</span></span>
           ${publisher ? `<span class="map-metric">${score}</span>` : metric(score, point.score / errorMax)}
           ${size ? metric(formatBytes(size), size / sizeMax) : '<span class="map-metric">N/A</span>'}
           <span class="map-params">${parameters(point)}</span>
@@ -337,10 +338,11 @@ export function renderModelChart(container: HTMLElement, options: ModelChartOpti
           <p>${benchmarkLanguage === 'pt-BR' ? 'Same Brazilian Portuguese FLEURS clips in the same order. PT means Portuguese was selected. Auto means the model chose the language. One warm-up, then one timed pass per clip. Downloads and model loading excluded.' : 'Same English FLEURS recordings in the same order, with automatic language detection where available. One warm-up, then one pass per clip. Downloads and model loading excluded.'}</p>
           <p>Word error rate counts substitutions, insertions and deletions across all reference words. Case and punctuation are ignored. A speed of 2× means a minute of audio takes 30 seconds.</p>
           <a href="https://huggingface.co/datasets/google/fleurs" target="_blank" rel="noreferrer">FLEURS ↗</a>` :
-            `<p>Same texts, default voices and normal speed. Reverb used a separate Supertonic F1 recording. Only two voices support Portuguese here.</p>
+            `<p>Same texts, default voices and normal speed. Reverb used a separate Supertonic F1 recording. Three engines support Portuguese here.</p>
             <p>Parakeet Ultra transcribed each WAV. Errors can come from either model. Speed is audio duration divided by generation time after warm-up.</p>
             <a href="https://huggingface.co/OpenVoiceOS-Model-Exports/utmos-onnx" target="_blank" rel="noreferrer">UTMOS22 strong ↗</a>
-            <p data-no-i18n>Voice by Underdog Woof · NC · Reverb-TTS · CC BY-NC 4.0</p>`}
+            <p data-no-i18n>Voice by Underdog Woof · NC · Reverb-TTS · CC BY-NC 4.0</p>
+            <a href="/pokka-1.2.0/NOTICE" target="_blank" rel="noreferrer">Pokka · Kyutai 3973 · Google FLEURS-R 1516 · CC BY 4.0 ↗</a>`}
         </details>
         <div class="map-columns"><span>Model</span>${speech ? '' : column('mos', 'UTMOS')}${column('error', 'Error rate')}${column('speed', 'Speed')}${column('size', 'Download size')}${column('params', 'Parameters')}${column('release', 'Released')}</div>
         ${rows.map(run => `<details class="map-row" data-point="${run.point.id}"${expanded.has(run.point.id) ? ' open' : ''}>

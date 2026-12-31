@@ -41,7 +41,6 @@ const repositories: Record<string, string> = {
   "phonon-40m": "2026-10-19",
   "pivo": "2026-11-01",
   "pocket": "2025-12-29",
-  "reverb": "2026-10-01",
   "sov": "2026-11-10",
   "steer-edge": "2026-10-22",
   "supertonic-3": "2026-05-06",
@@ -62,12 +61,14 @@ const releases = new Map<string, string>([
   ['parakeet-v2', '2025-05'], ['ocr-vl', '2026-12-03'],
   ['fish-realtime1-mini', '2026-12-14'], ['gemini-live', '2026-12-02'],
   ['grok-voice', '2026-10-14'], ['gpt-live', '2026-09-10'],
+  ['reverb', '2026-11-19'], ['isolator', '2026-12-23'], ['voxcpm2', '2026-04'],
+  ['pokka', '2026-12-22'], ['pokka-mini', '2026-12-22'], ['pokka-mini-web', '2026-12-22'],
 ]);
 
 // First documented availability for older separation and speech repair models.
 const approximate: Record<string, string> = {
   scnet: '2024-01', fp16: '2022-11', kim: '2023-07', kara: '2023-11',
-  mel: '2024-08', deepfilter: '2023-05', isolator: '2026-12',
+  mel: '2024-08', deepfilter: '2023-05',
 };
 
 export function releaseDate(id: string) {

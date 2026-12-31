@@ -426,6 +426,20 @@
                 <span class="block text-xs leading-relaxed text-slate-400">Drops filler words and repeated words. Leave off for a verbatim record.</span>
               </span>
             </label>
+            <label id="cohere-batch-field" class="model-clean-mode hidden">
+              <select id="cohere-batch" class="select shrink-0" style="width: 8rem" aria-labelledby="cohere-batch-label">
+                <option value="auto" selected>Automatic</option>
+                <option value="1">Off</option>
+                <option value="2">2</option>
+                <option value="4">4</option>
+                <option value="8">8</option>
+                <option value="16">16</option>
+              </select>
+              <span>
+                <span id="cohere-batch-label" class="text-sm font-medium text-white">Batch decoding (experimental)</span>
+                <span class="block text-xs leading-relaxed text-slate-400">Segments per WebGPU batch. Larger batches use more GPU memory.</span>
+              </span>
+            </label>
             <div class="model-actions">
               <button id="preload-btn" type="button" class="btn-primary">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

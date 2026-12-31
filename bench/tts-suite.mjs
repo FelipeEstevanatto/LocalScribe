@@ -84,6 +84,7 @@ const CONFIG = {
   woof: { locales: ['en'], voices: { en: 'juno' } },
   phonon: { locales: ['en'], voices: { en: 'default' } },
   kale: { locales: ['en'], voices: { en: 's057b' } },
+  pokka: { locales: ['en', 'pt-BR'], voices: { en: 'en-us-f', 'pt-BR': 'pt' } },
   supertonic: { locales: ['en', 'pt-BR'], voices: { en: 'F1', 'pt-BR': 'F1' } },
   reverb: { locales: ['en', 'pt-BR'], voices: { en: 'reference', 'pt-BR': 'reference' } },
 };
@@ -251,7 +252,7 @@ async function generateEngine(engine, clips, runs, limit, profile, seed, canonic
         await page.waitForSelector('#tts-format option[value=wav]', { state: 'attached' });
         await page.selectOption('#tts-model', engine, { force: true });
         await page.selectOption('#tts-format', 'wav');
-        if (engine === 'supertonic') await page.selectOption('#tts-language', locale === 'en' ? 'en' : 'pt');
+        if (engine === 'supertonic' || engine === 'pokka') await page.selectOption('#tts-language', locale === 'en' ? 'en' : 'pt');
         if (engine === 'kale') await page.selectOption('#tts-voice', config.voices[locale], { force: true });
         if (engine === 'phonon') await page.selectOption('#tts-voice', 'default', { force: true });
         if (!data.env.userAgent) {

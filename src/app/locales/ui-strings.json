@@ -1298,5 +1298,10 @@
   "Apply corrections",
   "OCR model",
   "PP-OCRv6 small · 31 MB",
-  "PP-OCRv6 tiny · 6.2 MB"
+  "PP-OCRv6 tiny · 6.2 MB",
+  "Batch decoding (experimental)",
+  "Segments per WebGPU batch. Larger batches use more GPU memory.",
+  "15 languages · 30 voices",
+  "143 MB",
+  "Pokka Mini Web"
 ]

@@ -74,6 +74,8 @@ Other inputs use the browser’s Web Audio decoder, which loads the full decoded
 
 Fluid Speech Mini is the default English dictation model. Vision, Kokoro, Moonshine, Whisper, and Omnilingual default to FP32. Parakeet Redux defaults to the FP32 decoder with its losslessly packed ternary encoder. Choose a compact variant for lower download and memory requirements. Some browser exports have a single precision, and Fluid Speech Pro’s FP32 package exceeds the loader’s single-file limit.
 
+**Batch decoding (experimental)** defaults to Automatic on WebGPU for both Cohere models and the FP32 decoder variants of Parakeet Redux and Ultra. The number beside Automatic is the maximum segments processed together from one file. The app picks a limit using device capabilities and retries smaller groups if a batch fails. Choose Off for the earliest first-segment result, or set the group size manually. Larger groups use more memory. CPU-only runs stay serial. [See the speed and accuracy tests](../stt-profiling.md#vein-and-long-recordings).
+
 The picker also shows model family, the **exact language names**, release date, license, accuracy notes, and a per-variant size. The comparison table lists every model’s exact languages; Qwen3-ASR also lists its 22 Chinese dialects. A language override appears for Rumble-2-Flash, Cohere Transcribe 2.0, Cohere Transcribe 2.0 Nano, Nemotron 3.5 ASR Streaming, and Qwen3-ASR, with **Auto-detect** as the default.
 
 ## Speaker detection

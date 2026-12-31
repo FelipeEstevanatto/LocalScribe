@@ -27,6 +27,7 @@ import type { setupQuickTools } from './quick-tools/quick-tools.ts';
 import { TransferMeter } from './app/transfer.ts';
 import type { SpeakerLine } from './asr/diarization.ts';
 import { KalePlugin } from './tts/kale.ts';
+import { PokkaPlugin } from './tts/pokka.ts';
 import { PhononPlugin, SupertonicPlugin, type TtsPlugin } from './tts/tts-plugins.ts';
 
 import { setupVisionPicker } from './vision/vision-picker.ts';
@@ -210,15 +211,16 @@ export const LEGACY_PRESET_KEY = 'localscribe:preset';
 export const modelCacheStates = new Map<string, CacheStatus>();
 export const CACHE_STATUS_TTL_MS = 5000;
 
-export type TtsModelId = 'tiny-voca' | 'kokoro' | 'woof' | 'reverb' | 'phonon' | 'supertonic' | 'kale';
+export type TtsModelId = 'tiny-voca' | 'kokoro' | 'woof' | 'reverb' | 'phonon' | 'supertonic' | 'kale' | 'pokka';
 
 export const TTS_PLUGINS = new Map<string, TtsPlugin>();
 
 registerTtsPlugin(new KalePlugin());
+registerTtsPlugin(new PokkaPlugin(() => state.webgpu.supported && !state.forceCpu));
 registerTtsPlugin(new PhononPlugin(() => state.webgpu.supported));
 registerTtsPlugin(new SupertonicPlugin(() => state.webgpu.supported && !state.forceCpu));
 
-export const TTS_MODEL_IDS: TtsModelId[] = ['tiny-voca', 'kokoro', 'woof', 'reverb', 'phonon', 'supertonic', 'kale'];
+export const TTS_MODEL_IDS: TtsModelId[] = ['tiny-voca', 'kokoro', 'woof', 'reverb', 'phonon', 'supertonic', 'kale', 'pokka'];
 
 export const entryPage = pageAtPath(location.pathname);
 export const appBase = document.querySelector('base') ?? document.createElement('base');

@@ -1293,6 +1293,27 @@ export const SUPPORTED_MODELS: SupportedModel[] = [
 
 export const RESEARCH_MODELS: ResearchModel[] = [
   {
+    id: 'kirinki-global',
+    name: 'Kirinki Global',
+    status: 'research',
+    reason: 'Feanor Labs compressed Cohere Nano for mobile dictation. The compact bundles target Core ML and Android. The published browser build is for a separate English-only model.',
+    url: 'https://huggingface.co/FeanorLabs/Kirinki-Global',
+    size: '135 MB Core ML · 133 MB Android',
+    release: '2026-12-28',
+    license: 'Apache 2.0',
+    tags: ['12 languages', 'Clean or verbatim', '442M'],
+  },
+  {
+    id: 'zonos3-small',
+    name: 'ZONOS3-Small',
+    status: 'research',
+    reason: 'Transcribes, synthesizes speech and answers questions about recordings. Even the NVFP4 version needs about 40 GiB of GPU memory.',
+    url: 'https://huggingface.co/Zyphra/ZONOS3-Small',
+    release: '2026-12-22',
+    license: 'Apache 2.0',
+    tags: ['100+ speech languages', '61B total', '3.9B active'],
+  },
+  {
     id: 'fish-realtime1-mini',
     name: 'Fish Audio Realtime1-Mini',
     status: 'wrong-task',

@@ -2,6 +2,111 @@
 
 This page covers the benchmark and profiling tools added alongside [Peel Listen 1](peel-listen-1.md). The goal is to separate correctness from speed, expose where time goes inside the engine, and catch optimizations that help one clip or model while hurting another.
 
+## Vein and long recordings
+
+[Vein's M4 Pro trial](https://github.com/AidenGeunGeun/Vein/blob/main/docs/evidence.md) took 10.3 seconds for a 55-minute Korean class with Cohere Transcribe 2. The engines were loaded and the audio was already in memory. Vein splits encoder work across Metal and the Apple Neural Engine. Its [decoder](https://github.com/AidenGeunGeun/Vein/blob/main/docs/metal-kernels.md) processes up to 16 independent segments together to reuse weights. The measured cost per token fell from 0.64 ms at one segment to 0.12 ms at 16.
+
+LocalScribe defaults to **Automatic** for batch decoding on WebGPU with Cohere 2, Nano and the FP32 decoder variants of Parakeet Redux and Ultra. The [selection policy](../src/asr/batch-policy.ts) uses reported RAM, CPU cores, mobile status, adapter limits and shader support. These hints cannot establish available GPU memory or guarantee the fastest size. Automatic starts conservatively when hints are missing, caps Cohere at 16 and Parakeet at eight, and stays serial on fallback adapters or very low memory devices. A failed batch retries only unfinished rows in smaller groups, down to one. The reduced limit lasts for that model in the current session. Manual settings override this behavior. CPU-only execution stays serial.
+
+For Cohere, the [pinned Nano decoder](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx) and the full decoder assume one segment. We [adapt the graphs in memory](../src/asr/cohere-batch.ts) at load time. Each segment runs through the encoder alone. GPU copies pack up to 16 outputs into one buffer, with a cross-attention mask to exclude padding. Each row has its own end token and token limit. Segment boundaries, order and resume checkpoints stay the same.
+
+| Input | Model | Serial | Batch 2 | Batch 4 | Batch 8 | Speedup at 8 | WER in every run |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 clips | Full Q4F16 | 32.18 s | 21.74 s | 14.33 s | 10.00 s | 3.22× | 10/470 (2.13%) |
+| 24 clips | Nano Q4 | 18.63 s | 11.56 s | 7.81 s | 5.71 s | 3.26× | 18/470 (3.83%) |
+| 302.64 s file | Full Q4F16 | 36.70 s | 21.56 s | 14.17 s | 11.32 s | 3.24× | 27/651 (4.15%) |
+| 302.64 s file | Nano Q4 | 21.22 s | 12.60 s | 8.16 s | 6.09 s | 3.49× | 42/651 (6.45%) |
+
+Edge 159 on NVIDIA Ampere, automatic language detection, verbatim output. The first two rows average two passes with rotated batch sizes over 12 English and 12 Brazilian Portuguese FLEURS clips (226.94 s total). Other GPU work overlapped part of the first full-model pass. The last two rows use one pass over ten silence-split segments from the English long fixture. Times cover warm feature extraction through decoded text, excluding file I/O, segmentation, model loading and UI. On the long file, batching cut decoder calls from 974 to 202 for full and 962 to 203 for Nano. Every segment matched the original decoder text exactly. Other recordings, devices and settings may differ. Select Off on memory-constrained devices or for quicker first-segment feedback.
+
+A separate pass compared the largest settings to a fresh serial baseline. All transcripts again matched exactly. With a limit of 16, the 24 clips ran in groups of 16 and eight. The long file fit into a single group of ten. Both models needed just 121 decoder calls for that file. The app only batches segments from the same file.
+
+| Input | Model | Serial | Limit 8 | Limit 16 | Best speedup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 24 clips | Full Q4F16 | 30.97 s | 9.52 s | 8.54 s | 3.62× |
+| 24 clips | Nano Q4 | 18.57 s | 5.76 s | 5.09 s | 3.65× |
+| 302.64 s file | Full Q4F16 | 36.30 s | 11.30 s | 8.61 s | 4.22× |
+| 302.64 s file | Nano Q4 | 20.79 s | 6.02 s | 4.29 s | 4.85× |
+
+The benchmark tracked WebGPU buffers created and explicitly destroyed across both decoder sessions. The high-water mark on the long file rose from 1,985 to 2,288 MiB for full and from 1,120 to 1,405 MiB for Nano. These figures include pooled buffers and both decoder graphs. Physical GPU memory and the single-session app footprint may differ. The first 24-clip full-model run with a limit of 16 prewarmed both batch sizes. Subsequent wide runs warmed only the serial and two-segment paths.
+
+### Transcription screen check
+
+[The browser test](../tests/browser/browser-cohere-batch.mjs) ran the 302.64 s WAV through the transcription screen once with batching off and once with Automatic. It checked the worker request sizes and compared every timestamped row and the entire final transcript. All four models matched their own serial results exactly. The browser reported 16 logical cores, 32 GB of device memory, shader-f16 and a 2 GiB maximum buffer size.
+
+| Model | Automatic limit | Actual batch sizes | Serial | Automatic | Speedup |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Cohere 2 Q4F16 | 16 | 10 | 34.22 s | 10.40 s | 3.29× |
+| Cohere Nano Q4 | 16 | 10 | 20.60 s | 5.75 s | 3.58× |
+| Parakeet Redux FP32 decoder | 8 | 8, 2 | 5.49 s | 3.21 s | 1.71× |
+| Parakeet Ultra FP32 decoder | 8 | 8, 2 | 5.66 s | 3.21 s | 1.76× |
+
+These are app decode times after model preparation. They include streamed reads, segment planning, worker transfers and UI updates. The standalone benchmark decodes audio into memory first. Its cuts differ from the streaming path by up to 0.86 s on this fixture, so compare accuracy within each path. Two Nano rows differed when comparing across paths.
+
+Run [the benchmark](../bench/cohere-batch.mjs) with the pinned catalog files under `temp/cohere-trial/full` and `temp/nano`, preserving the `onnx/` subdirectories. It reads the map manifests in `temp/perf/map/` or `en-long-5min` in `temp/stt-suite/corpus.json` and writes timings, per-segment text and differences to `temp/cohere-trial/`.
+
+```sh
+bun bench/cohere-batch.mjs full 24 2
+bun bench/cohere-batch.mjs nano 24 2
+bun bench/cohere-batch.mjs full long 1
+bun bench/cohere-batch.mjs nano long 1
+bun bench/cohere-batch.mjs full 24 1 wide
+bun bench/cohere-batch.mjs nano 24 1 wide
+bun bench/cohere-batch.mjs full long 1 wide
+bun bench/cohere-batch.mjs nano long 1 wide
+bun tests/browser/browser-cohere-batch.mjs
+bun tests/browser/browser-cohere-batch.mjs full
+```
+
+### Other decoders
+
+The [transducer benchmark](../bench/transducer-batch.mjs) uses the same map audio. It runs the app's batched implementation for Parakeet FP32 on WebGPU. For the other trials it groups requests at the ONNX session boundary in the benchmark only. Each segment keeps its own token history. Encoder calls stay serial. The [Parakeet implementation](../src/asr/parakeet-batch.ts) packs recurrent state by layer and removes completed rows from subsequent decoder steps.
+
+| Parakeet, WebGPU encoder and FP32 CPU decoder | Serial | 2 | 4 | 8 | Decoder calls, serial to 8 | WER |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Redux | 4.18 s | 3.14 s | 2.70 s | 2.60 s | 1,325 to 243 | 28/470 (5.96%) |
+| Ultra | 4.13 s | 3.17 s | 2.72 s | 2.53 s | 1,151 to 216 | 20/470 (4.26%) |
+
+Two passes in opposite order on the 24 English and Brazilian Portuguese clips, after a one-clip warm-up. Times cover feature extraction through decoded text. Every segment and word timing matched serial. These are local runs on the same Edge 159 and NVIDIA Ampere machine. Other work on the machine can affect timings, especially the first pass.
+
+| Trial kept serial | Input | Serial | Batched | Reason |
+| --- | --- | ---: | ---: | --- |
+| Ultra W4A8, INT8 decoder | 24 clips, WebGPU encoder | 4.60 s | 3.60 s at 8 | Two transcripts and three word-timing lists changed. Errors fell from 20 to 19, but results depended on neighboring clips. |
+| Peel Listen 71 MB | 8 English clips, CPU | 1.64 s | 1.21 s at 4 | One transcript changed, from 10 total errors to 9. The app already groups hypotheses within a clip. |
+| Nemotron Streaming | 4 English clips, CPU | 27.56 s | 27.66 s at 4 | Decoder and joint time fell from 518 to 331 ms, but the encoder dominated. All transcripts matched. |
+| Redux FP32 | 8 English clips, CPU | 8.93 s | 8.64 s at 8 | Total time varied from 8.36 to 9.42 s across sizes. No consistent gain. |
+| Ultra W4A8 | 8 English clips, CPU | 8.98 s | 8.58 s at 8 | One timing list changed. |
+
+The exploratory rows are single passes. Some CPU and WebGPU trials overlapped. The pinned Fluid Mini and Phonon decoder inputs have a fixed batch dimension of one. They would need different graphs. Other ASR pipelines were not benchmarked in this sweep.
+
+Use pinned app assets in the directories listed at the top of the script. The results include clip text, timings, decoder calls and all changed row indices.
+
+```sh
+bun bench/transducer-batch.mjs redux 24 2 webgpu
+bun bench/transducer-batch.mjs ultra-fp32 24 2 webgpu
+bun bench/transducer-batch.mjs ultra 24 1 webgpu
+bun bench/transducer-batch.mjs peel 8 1
+bun bench/transducer-batch.mjs nemotron 4 1
+bun bench/transducer-batch.mjs redux 8 1
+bun bench/transducer-batch.mjs ultra 8 1
+bun tests/browser/browser-cohere-batch.mjs redux
+bun tests/browser/browser-cohere-batch.mjs ultra
+```
+
+### Segment planning
+
+One change applies across recognizers today. To reduce memory traffic during [segment planning](../src/asr/audio.ts), decoded recordings now compute energy only near candidate cuts and reuse one prefix array. A 55-minute recording at 16 kHz with a 30-second target needs about 4 KB of energy storage, down from 2.64 MB. The streamed WAV path already reads bounded windows. No audio is dropped.
+
+Run [`bun bench/segment-planning.ts`](../bench/segment-planning.ts) on each revision. Bun 1.5.0, 55 minutes of seeded noise with quiet gaps, one warm-up and 11 timed plans per target. These medians cover planning alone. They do not measure inference or end-to-end transcription.
+
+| Target | Segments | Before | Windowed |
+| --- | ---: | ---: | ---: |
+| 15 s | 236 | 41.8 ms | 14.3 ms |
+| 25 s | 134 | 45.1 ms | 7.9 ms |
+| 30 s | 118 | 42.6 ms | 7.3 ms |
+
+The segment starts matched for every target on the synthetic input and the STT suite's three long English recordings. Very close energy ties may resolve differently because the new sums start at the search window.
+
 ## What the benchmarks now report
 
 The extended suite in [`bench/stt-suite.mjs`](../bench/stt-suite.mjs) now prepares 112 clips:

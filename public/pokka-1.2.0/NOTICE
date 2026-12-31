@@ -1,0 +1,17 @@
+Pokka WASM 1.2.0 by Ben Gubler
+https://github.com/bgub/pokka/releases/tag/v1.2.0
+Unmodified JavaScript and WebAssembly runtime, Apache License 2.0 (see LICENSE).
+
+Pokka Mini Web Q8 weights and assets are downloaded separately from
+https://huggingface.co/bgub/pokka/tree/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web
+Mimi codec by Kyutai, https://huggingface.co/kyutai/mimi, CC BY 4.0.
+Dictionary credits and licenses
+https://huggingface.co/bgub/pokka/blob/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web/assets/LICENSES.md
+Preset credits and licenses
+https://huggingface.co/bgub/pokka/blob/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web/voices/ATTRIBUTION.md
+
+The two LocalScribe preview clips are synthesized and encoded as MP3.
+English uses Kyutai 3973 (voice donations, CC0).
+Portuguese uses the preset derived from Google FLEURS-R, pt_br/dev,
+speaker 1516, 2266958527866833162.wav, https://huggingface.co/datasets/google/fleurs-r
+Licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/

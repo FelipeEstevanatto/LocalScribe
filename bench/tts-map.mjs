@@ -15,8 +15,8 @@ const root = kokoro ? 'temp/perf/kokoro-' + kokoro : experimental ? 'temp/perf/t
 if (experimental && !['woof', 'naturalness'].includes(process.argv[2])) {
   throw Error('Use WOOF_DEVICE=ar only for woof generation or naturalness scoring.');
 }
-const models = ['tiny-voca', 'kokoro', 'woof', 'phonon', 'kale', 'supertonic', 'reverb'];
-const locales = id => ['supertonic', 'reverb'].includes(id) ? ['en', 'pt-BR'] : ['en'];
+const models = ['tiny-voca', 'kokoro', 'woof', 'phonon', 'kale', 'supertonic', 'reverb', 'pokka'];
+const locales = id => ['supertonic', 'reverb', 'pokka'].includes(id) ? ['en', 'pt-BR'] : ['en'];
 
 async function speak(page, text, file) {
   await page.fill('#tts-text', text);
@@ -103,7 +103,7 @@ async function generate(browser, id, locale) {
     if (kokoro === 'webgpu' && await page.inputValue('#tts-kokoro-device') !== 'auto') throw Error('Kokoro must default to Auto');
     if (id === 'woof') await page.selectOption('#tts-woof-device', experimental ? 'webgpu' : process.env.WOOF_DEVICE ?? 'auto');
     const lang = locale === 'en' ? 'en' : 'pt';
-    if (id === 'supertonic') await page.selectOption('#tts-language', lang);
+    if (id === 'supertonic' || id === 'pokka') await page.selectOption('#tts-language', lang);
     if (id === 'reverb') {
       await page.selectOption('#tts-reverb-language', lang);
       await page.setInputFiles('#tts-reverb-clip', resolve(root, 'supertonic-' + locale + '-warm.wav'));

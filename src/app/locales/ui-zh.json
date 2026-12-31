@@ -1298,5 +1298,10 @@
   "应用修正",
   "OCR 模型",
   "PP-OCRv6 small · 31 MB",
-  "PP-OCRv6 tiny · 6.2 MB"
+  "PP-OCRv6 tiny · 6.2 MB",
+  "批量解码（实验性）",
+  "每批通过 WebGPU 解码的片段数。批次越大，需要的显存越多。",
+  "15 种语言 · 30 种声音",
+  "143 MB",
+  "Pokka Mini Web"
 ]

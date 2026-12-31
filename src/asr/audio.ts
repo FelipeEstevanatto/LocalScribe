@@ -426,28 +426,12 @@ export function splitAtSilence(
     return [{ samples, startSample: 0 }];
   }
 
-  // A 10 ms energy envelope is enough to find a quiet cut point. Keeping this
-  // at frame resolution (rather than one Float64 per sample) saves hundreds of
-  // megabytes on a 30-minute recording.
+  // Only the area around a candidate cut needs an energy envelope. Reuse one
+  // search window and keep frames aligned to the original recording.
   const frameSize = Math.max(1, Math.round(0.01 * sampleRate));
   const frameCount = Math.ceil(samples.length / frameSize);
-  const frameEnergy = new Float64Array(frameCount + 1);
-
-  for (let frame = 0; frame < frameCount; frame += 1) {
-    const from = frame * frameSize;
-    const to = Math.min(samples.length, from + frameSize);
-    let energy = 0;
-
-    for (let i = from; i < to; i += 1) {
-      const value = Number.isFinite(samples[i]) ? samples[i] : 0;
-      energy += value * value;
-    }
-
-    frameEnergy[frame + 1] = frameEnergy[frame] + energy;
-  }
-
+  const frameEnergy = new Float64Array(Math.ceil(2 * search / frameSize) + 2);
   const windowFrames = Math.max(1, Math.round((0.1 * sampleRate) / frameSize));
-  const stepFrames = Math.max(1, Math.round((0.01 * sampleRate) / frameSize));
   const chunks: AudioChunk[] = [];
   let start = 0;
 
@@ -457,13 +441,18 @@ export function splitAtSilence(
     const high = Math.min(samples.length, ideal + search);
     const lowFrame = Math.max(0, Math.floor(low / frameSize));
     const highFrame = Math.min(frameCount, Math.ceil(high / frameSize));
-    const bestFrame = findQuietestPoint(
-      frameEnergy,
-      lowFrame,
-      highFrame,
-      windowFrames,
-      stepFrames,
-    );
+    for (let frame = lowFrame; frame < highFrame; frame++) {
+      const from = frame * frameSize;
+      const to = Math.min(samples.length, from + frameSize);
+      let energy = 0;
+      for (let i = from; i < to; i++) {
+        const value = Number.isFinite(samples[i]) ? samples[i] : 0;
+        energy += value * value;
+      }
+      const index = frame - lowFrame;
+      frameEnergy[index + 1] = frameEnergy[index] + energy;
+    }
+    const bestFrame = lowFrame + findQuietestPoint(frameEnergy, highFrame - lowFrame, windowFrames);
 
     let cut = bestFrame * frameSize + Math.round((windowFrames * frameSize) / 2);
     cut = Math.max(start + minChunk, Math.min(samples.length, cut));
@@ -483,19 +472,16 @@ export function splitAtSilence(
 
 function findQuietestPoint(
   prefix: Float64Array,
-  low: number,
-  high: number,
+  frames: number,
   window: number,
-  step: number,
 ): number {
-  const first = Math.max(0, Math.floor(low));
-  const last = Math.min(prefix.length - window - 1, Math.floor(high) - window);
-  if (last <= first) return Math.round((low + high) / 2);
+  const last = frames - window;
+  if (last <= 0) return Math.round(frames / 2);
 
-  let bestPosition = first;
+  let bestPosition = 0;
   let bestEnergy = Number.POSITIVE_INFINITY;
 
-  for (let position = first; position <= last; position += step) {
+  for (let position = 0; position <= last; position++) {
     const energy = prefix[position + window] - prefix[position];
     if (energy < bestEnergy) {
       bestEnergy = energy;

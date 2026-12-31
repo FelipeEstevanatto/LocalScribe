@@ -64,7 +64,7 @@ export interface TtsPlugin {
   streams: boolean;
   /** Prefer WebGPU; still works without it unless requiresWebgpu. */
   requiresWebgpu?: boolean;
-  voices(): PluginVoice[];
+  voices(language?: string): PluginVoice[];
   languages?(): PluginLanguage[];
   defaultLanguage?: string;
   load(onProgress: (progress: PluginProgress) => void, signal?: AbortSignal): Promise<void>;

@@ -74,7 +74,7 @@ export class CohereAsr {
     let tokenCount = 0;
     let frames = 0;
     for (const audio of pieces) {
-      const result = await this.decode(audio, options);
+      const [result] = await this.decode([audio], options);
       parts.push(result.text);
       tokenCount += result.tokenCount;
       frames += result.frames;
@@ -87,7 +87,25 @@ export class CohereAsr {
     return { text, tokenCount, frames };
   }
 
-  private async decode(audio: Float32Array | Float64Array, options: TranscribeOptions) {
+  async transcribeBatch(clips: Float32Array[], options: TranscribeOptions): Promise<TranscriptionResult[]> {
+    options.signal?.throwIfAborted();
+    if (!clips.length || clips.length > 16 || clips.some(c => c.length > 35 * 16000)) {
+      throw Error('Invalid Cohere batch size or segment length.');
+    }
+    // Keep silent segments in their original positions without feeding them to the graph.
+    const active = clips.flatMap((clip, i) =>
+      clip.some(x => Number.isFinite(x) && Math.abs(x) > 1e-5) ? [i] : []);
+    const results = clips.map(() => ({ text: '', tokenCount: 0, frames: 0 }));
+    if (active.length) {
+      const decoded = await this.decode(active.map(i => clips[i]), {
+        ...options, onPartial: active[0] === 0 ? options.onPartial : undefined,
+      });
+      active.forEach((index, i) => { results[index] = decoded[i]; });
+    }
+    return results;
+  }
+
+  private async encode(audio: Float32Array | Float64Array, options: TranscribeOptions) {
     const profiler = options.profiler;
     const featureStart = profiler ? performance.now() : 0;
     const { input_features, attention_mask } = await this.processor(audio);
@@ -97,19 +115,70 @@ export class CohereAsr {
     const Tensor = this.ort.Tensor;
     const features = new Tensor('float32', (input_features.data as Float32Array).subarray(0, frames * 128), [1, frames, 128]);
     options.signal?.throwIfAborted();
-    let hidden: Tensor | undefined;
+    const encoderStart = profiler ? performance.now() : 0;
+    const encoderResult = await this.encoder.run({ input_features: features }, ['last_hidden_state'])
+      .finally(() => features.dispose());
+    profiler?.add('encoder', performance.now() - encoderStart);
+    profiler?.count('encoderRuns');
+    return { hidden: encoderResult.last_hidden_state, frames };
+  }
+
+  private async decode(clips: (Float32Array | Float64Array)[], options: TranscribeOptions) {
+    const { profiler } = options;
+    const Tensor = this.ort.Tensor;
+    const batch = clips.length;
+    const masked = this.decoder.inputNames.includes('encoder_mask');
+    if (batch > 1 && !masked) throw Error('Cohere decoder is single-segment only');
     const feeds: Record<string, Tensor> = {};
     const owned = new Set<Tensor>();
     let promptIds: Tensor | undefined;
     let tokenTensor: Tensor | undefined;
     try {
-      const encoderStart = profiler ? performance.now() : 0;
-      const encoderResult = await this.encoder.run({ input_features: features }, ['last_hidden_state'])
-        .finally(() => features.dispose());
-      profiler?.add('encoder', performance.now() - encoderStart);
-      profiler?.count('encoderRuns');
-      hidden = encoderResult.last_hidden_state;
-      feeds.encoder_hidden_states = hidden;
+      const encoded = [];
+      for (const clip of clips) {
+        options.signal?.throwIfAborted();
+        const row = await this.encode(clip, options);
+        owned.add(row.hidden);
+        encoded.push(row);
+      }
+      const width = encoded[0].hidden.dims[2];
+      const length = Math.max(...encoded.map(row => row.hidden.dims[1]));
+      const half = encoded[0].hidden.type === 'float16';
+      const allocate = (size: number) => half ? new Uint16Array(size) : new Float32Array(size);
+      const tensor = (data: Uint16Array | Float32Array, shape: number[]) => data instanceof Uint16Array
+        ? new Tensor('float16', data, shape) : new Tensor('float32', data, shape);
+      if (masked) {
+        const mask = allocate(batch * length);
+        for (const [i, { hidden }] of encoded.entries()) {
+          mask.fill(half ? 0xfc00 : -Infinity, i * length + hidden.dims[1], (i + 1) * length);
+        }
+        feeds.encoder_mask = tensor(mask, [batch, 1, 1, length]);
+        owned.add(feeds.encoder_mask);
+      }
+      if (batch === 1) feeds.encoder_hidden_states = encoded[0].hidden;
+      else {
+        // Preserve FP16 bits and keep all encoded rows on the adapter.
+        const device = await this.ort.env.webgpu.device;
+        const elementBytes = half ? 2 : 4;
+        const stride = length * width * elementBytes;
+        const buffer = device.createBuffer({
+          size: batch * stride,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+        });
+        feeds.encoder_hidden_states = Tensor.fromGpuBuffer(buffer, {
+          dataType: half ? 'float16' : 'float32', dims: [batch, length, width], dispose: () => buffer.destroy(),
+        });
+        owned.add(feeds.encoder_hidden_states);
+        const commands = device.createCommandEncoder();
+        for (const [i, { hidden }] of encoded.entries()) {
+          commands.copyBufferToBuffer(hidden.gpuBuffer, 0, buffer, i * stride, hidden.size * elementBytes);
+        }
+        device.queue.submit([commands.finish()]);
+        for (const { hidden } of encoded) {
+          owned.delete(hidden);
+          hidden.dispose();
+        }
+      }
       const caches = this.decoder.inputMetadata.filter(input => input.name.startsWith('past_key_values.'));
       // Cross-attention caches are produced once by the prompt pass and stay
       // constant for every generated token. Requesting their present outputs
@@ -124,23 +193,27 @@ export class CohereAsr {
       for (const cache of caches) {
         if (!cache.isTensor) throw new Error('Invalid Cohere cache metadata.');
         const shape = cache.shape.map(n => typeof n === 'number' ? n : 0);
+        shape[0] = batch;
         const empty = cache.type === 'float16'
           ? new Tensor('float16', new Uint16Array(0), shape)
           : new Tensor('float32', new Float32Array(0), shape);
         feeds[cache.name] = empty;
         owned.add(empty);
       }
-      promptIds = new Tensor('int64', BigInt64Array.from(this.prompt, BigInt), [1, this.prompt.length]);
-      const tokenId = new BigInt64Array(1);
-      tokenTensor = new Tensor('int64', tokenId, [1, 1]);
-      const out: number[] = [];
-      const text = () => this.tokenizer.decode(out, { skip_special_tokens: true }).trim();
-      const limit = Math.min(512 - this.prompt.length, Math.ceil(frames / 5) + 24);
+      promptIds = new Tensor('int64', BigInt64Array.from(clips.flatMap(() => this.prompt), BigInt), [batch, this.prompt.length]);
+      const tokenId = new BigInt64Array(batch);
+      tokenTensor = new Tensor('int64', tokenId, [batch, 1]);
+      const rows = encoded.map(({ frames }) => ({
+        frames, tokens: [] as number[], done: false,
+        limit: Math.min(512 - this.prompt.length, Math.ceil(frames / 5) + 24),
+      }));
+      const text = (tokens: number[]) => this.tokenizer.decode(tokens, { skip_special_tokens: true }).trim();
+      const limit = Math.max(...rows.map(row => row.limit));
       let lastPartialTime = 0;
       const loopStart = profiler ? performance.now() : 0;
-      while (out.length < limit) {
+      for (let step = 0; step < limit; step++) {
         options.signal?.throwIfAborted();
-        const prefill = out.length === 0;
+        const prefill = step === 0;
         feeds.input_ids = prefill ? promptIds : tokenTensor;
         const decoderStart = profiler ? performance.now() : 0;
         const result = prefill
@@ -161,51 +234,62 @@ export class CohereAsr {
           owned.add(next);
         }
         const logitsTensor = result.logits;
-        let token = 0;
         try {
           const logits = logitsTensor.data as Float32Array | Uint16Array;
           const vocab = logitsTensor.dims.at(-1)!;
-          const start = logits.length - vocab;
-          if (logits instanceof Uint16Array) {
-            // Binary16 magnitudes sort as integers, with reversed order for negative values.
-            let best = -Infinity;
-            for (let i = 0; i < vocab; i++) {
-              const bits = logits[start + i];
-              const value = bits & 0x8000 ? -(bits & 0x7fff) : bits;
-              if (value > best) { best = value; token = i; }
+          if (logitsTensor.dims[0] !== batch) throw Error('Unexpected Cohere logits batch');
+          for (const [i, row] of rows.entries()) {
+            if (row.done) continue;
+            const start = (i + 1) * logits.length / batch - vocab;
+            const token = bestToken(logits, start, vocab);
+            if (token !== 3) {
+              row.tokens.push(token);
+              profiler?.count('generatedTokens');
             }
-          } else {
-            for (let i = 1; i < vocab; i++) {
-              if (logits[start + i] > logits[start + token]) token = i;
-            }
+            row.done = token === 3 || row.tokens.length >= row.limit;
+            tokenId[i] = row.done ? 3n : BigInt(token);
           }
         } finally {
           logitsTensor.dispose();
         }
-        if (token === 3) break;
-        out.push(token);
-        profiler?.count('generatedTokens');
-        if (out.length % 5 === 0) {
-          options.onProgress?.({ framesDone: out.length, framesTotal: limit });
+        if (rows.every(row => row.done)) break;
+        if ((step + 1) % 5 === 0) {
+          options.onProgress?.({ framesDone: step + 1, framesTotal: limit });
           const now = performance.now();
           if (now - lastPartialTime >= 80) {
             lastPartialTime = now;
-            options.onPartial?.(text());
+            options.onPartial?.(text(rows[0].tokens));
           }
         }
-        tokenId[0] = BigInt(token);
       }
       profiler?.add('decodeLoop', performance.now() - loopStart);
       options.signal?.throwIfAborted();
       const postStart = profiler ? performance.now() : 0;
-      const transcript = text();
+      const results = rows.map(({ frames, tokens }) => ({ text: text(tokens), tokenCount: tokens.length, frames }));
       profiler?.add('tokenDecode', performance.now() - postStart);
-      return { text: transcript, tokenCount: out.length, frames };
+      return results;
     } finally {
       promptIds?.dispose();
       tokenTensor?.dispose();
-      hidden?.dispose();
       for (const tensor of owned) tensor.dispose();
     }
   }
+}
+
+function bestToken(logits: Float32Array | Uint16Array, start: number, vocab: number) {
+  let token = 0;
+  if (logits instanceof Uint16Array) {
+    // Binary16 magnitudes sort as integers, with reversed order for negative values.
+    let best = -Infinity;
+    for (let i = 0; i < vocab; i++) {
+      const bits = logits[start + i];
+      const value = bits & 0x8000 ? -(bits & 0x7fff) : bits;
+      if (value > best) { best = value; token = i; }
+    }
+  } else {
+    for (let i = 1; i < vocab; i++) {
+      if (logits[start + i] > logits[start + token]) token = i;
+    }
+  }
+  return token;
 }

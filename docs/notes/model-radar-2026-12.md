@@ -1,5 +1,40 @@
 # Browser model trials, December 2026
 
+## December 31 launch review
+
+Open **Models > Model map > All models** in Speech to text or Text to speech. The new rows show publisher scores with the test set beside each model. Only engines in the app appear in Browser benchmark.
+
+| Launch | Evidence and decision |
+| --- | --- |
+| [Kirinki Global](https://x.com/max_grev/status/2137625597719527784) | Best transcription candidate for a future browser port. [Feanor Labs](https://huggingface.co/FeanorLabs/Kirinki-Global) reports 6.27% WER on seven public Open ASR v1.18 sets. The 4.96% figure swaps the noisy and Voice Arena sets for two LibriSpeech splits. This [442M Cohere Nano derivative](https://github.com/Feanor-Labs/kirinki/blob/main/docs/kirinki-global-architecture.md) removes fillers in 12 languages. The 135 MB Core ML and 133 MB Android bundles need native runtimes. The WASM build is for a different English-only model. Test a Global export against Nano in clean and verbatim modes before adding it. |
+| [Pokka](https://x.com/bgub_/status/2135422090190950447) | Most useful for a smaller multilingual download. The [EN Studio table](https://huggingface.co/bgub/pokka) reports 1.32%, 1.20% and 1.08% WER for Pokka, Mini and Mini Web on 50 prompts. The 497 MB and 162 MB packages include a voice encoder. Mini Web omits it. See the browser trial below. |
+| [VoxCPM2](https://x.com/jackluos3lpo/status/2137462552263377295) | [OpenBMB released it in April](https://github.com/OpenBMB/VoxCPM#seed-tts-eval). The 2B original scores 1.84% English WER on Seed-TTS-eval and offers voice design from text in 30 languages at 48 kHz. The [INT8 browser graphs and embeddings](https://huggingface.co/Yechan916/momo-voxcpm2-int8) total about 2.74 GB, over our 2 GB picker budget. Revisit for voice design if a smaller browser port is validated. |
+| [ZONOS3-Small](https://x.com/ZyphraAI/status/2135482871704134108) | [Zyphra](https://huggingface.co/Zyphra/ZONOS3-Small) reports 10.27% long-form English ASR WER and 4.84% macro WER across 35 languages on ZTTS2-Eval Clean. The 3.9B active parameters still require the 61B model. Its NVFP4 runtime uses about 40 GiB. Keep as a reference for both tasks. |
+| [Inworld Voice Isolator v1.5](https://x.com/inworld/status/2135798668892553564) | Speech repair already uses the [64M speech network](https://huggingface.co/inworld/voice-isolator-v1.5). Browser trials shows 22.0 dB output SNR in 0.82 s. In our [stereo trial](../voice-isolator-v15.md), vocal SDR was 10.19 dB against 10.54 dB for the smaller SCNet Small. Keep the current stem models. |
+| [Fish Realtime1-Mini](https://x.com/FishAudio/status/2132520998893129946) | Already in Voice agents. [Fish's December 13 comparison](https://fish.audio/realtime1-mini/) gives 84.9 on the speech-to-speech index. This 35B conversational system requires server hardware. |
+| [Reverb-TTS](https://x.com/swmansion_ai/status/2123445608950202864) | Already available for seven-language voice cloning. The [191 MB INT4 model](https://huggingface.co/software-mansion/Reverb-TTS) needs a separate codec and non-commercial use with attribution. Keep the [six-step configuration](../tts-profiling.md). |
+
+### Pokka Mini Web in Edge 159
+
+The [in-app benchmark](../../src/tts/data/tts-benchmarks.json) used the default English and Brazilian Portuguese voices on WebGPU. On 16 prompts per language, playback started after 150 ms and 144 ms on average after warm-up. Synthesis ran at 18.15× and 18.16× real time. Parakeet Ultra W4A8 counted 0/177 and 1/190 word errors. UTMOS22 Strong averaged 4.052 and 3.413. The production worker also returned non-silent samples for all 30 presets with local assets. That check only verifies audio generation. The CPU worker reused the cached English and Portuguese assets without another fetch.
+
+The standalone [trial](../../bench/pokka.mjs) runs [Pokka WASM 1.2.0](https://github.com/bgub/pokka/releases/tag/v1.2.0) with the [Mini Web 1.1 Q8 bundle](https://huggingface.co/bgub/pokka/tree/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web). Each language had one warm-up and 16 timed [app prompts](../../bench/tts-prompts.mjs). Speed divides total generated duration by synthesis time. First audio is the mean time to the first nonempty PCM chunk. Both exclude download, initialization, file writing and playback.
+
+| Language | Backend | Generated | Synthesis | Speed | First audio | Mean UTMOS22 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| English | WebGPU | 60.91 s | 2.98 s | 20.41× | 22 ms | 4.053 |
+| English | WASM SIMD | 60.91 s | 38.30 s | 1.59× | 781 ms | 4.053 |
+| Brazilian Portuguese | WebGPU | 71.00 s | 3.24 s | 21.93× | 19 ms | 3.414 |
+| Brazilian Portuguese | WASM SIMD | 71.00 s | 38.59 s | 1.84× | 578 ms | 3.414 |
+
+Separately, the [STT profiler](../../bench/profile-stt.mjs) ran Cohere Nano Q4 on WebGPU with automatic language detection. On each backend's output it found 0 errors in 177 English words and 0 in 190 Portuguese words after normalization. The app's TTS table uses Parakeet Ultra, so keep these results separate. UTMOS22 Strong used the [same scoring process as the map](../../bench/tts-map.mjs) after Edge resampled each clip to 16 kHz.
+
+Mini Web is now an optional local engine with a 143 MB download, 15 languages and 30 presets. Supertonic 3 remains available at 398 MB. Its [app snapshot](../../src/tts/data/tts-benchmarks.json) averaged 4.472 and 4.137 on the same texts. UTMOS estimates naturalness and can vary by speaker and language. These are different voices and the standalone runtime skips the app UI. Listen to more presets before choosing an engine. The full Pokka and Mini cloning paths remain untested.
+
+Run `bun bench/pokka.mjs webgpu` and `bun bench/pokka.mjs wasm` separately. Each writes WAV files and a timing manifest under `temp/pokka-trial/<backend>/`. Only the trial downloads assets, including the [preset credits](https://huggingface.co/bgub/pokka/blob/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web/voices/ATTRIBUTION.md). English uses Kyutai 3973 (CC0). Portuguese uses Google FLEURS-R speaker 1516 (CC BY 4.0). Both use seed 470 and temperature 0.25.
+
+See [Vein and long recordings](../stt-profiling.md#vein-and-long-recordings) for the separate transcription speed experiment.
+
 ## Model map review, December 21
 
 The map uses the December 18 [Open ASR](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) and [Open TTS](https://huggingface.co/spaces/hf-audio/open_tts_leaderboard) English tables. Entries only present in the November snapshot stay separate. TTS uses the six default English test suites, with the F2 row for tiny-voca. Leaderboard throughput is measured on the benchmark hardware.

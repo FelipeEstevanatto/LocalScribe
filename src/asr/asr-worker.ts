@@ -1,5 +1,5 @@
 import { errorMessage } from '../app/errors.ts';
-import { AsrEngine } from './model.ts';
+import { AsrEngine, type TranscribeOptions } from './model.ts';
 import type { AsrRequest, AsrResponse } from './asr-client.ts';
 
 const worker = self as unknown as Worker;
@@ -27,19 +27,25 @@ async function load(options: Extract<AsrRequest, { type: 'load' }>['options']): 
 }
 
 async function transcribe(
-  request: Extract<AsrRequest, { type: 'transcribe' }>,
+  request: Extract<AsrRequest, { type: 'transcribe' | 'batch' }>,
   controller: AbortController,
 ): Promise<void> {
   try {
     if (controller.signal.aborted) throw new DOMException('Transcription cancelled.', 'AbortError');
     if (!engine) throw new Error('Load a speech model before transcribing.');
-    const result = await engine.transcribe(request.samples, {
+    const options: TranscribeOptions = {
       signal: controller.signal,
-      profile: request.profile === true,
+      profile: request.type === 'transcribe' && request.profile === true,
       onProgress: (progress) => post({ type: 'transcribeProgress', id: request.id, progress }),
       onPartial: (text) => post({ type: 'partial', id: request.id, text }),
-    });
-    post({ type: 'result', id: request.id, result });
+    };
+    if (request.type === 'batch') {
+      const results = await engine.transcribeBatch(request.clips, options);
+      post({ type: 'batchResult', id: request.id, results });
+    } else {
+      const result = await engine.transcribe(request.samples, options);
+      post({ type: 'result', id: request.id, result });
+    }
   } catch (error) {
     const details = error as { code?: string; hint?: string } | null;
     post({

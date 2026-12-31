@@ -286,10 +286,10 @@ export function navigate(
   const meta = VIEW_META[view];
   els.pageTitle.textContent = meta.title;
   if (view === 'transcribe') {
-    document.getElementById('session-preferences')!.append(els.languageField, els.cleanModeField);
+    document.getElementById('session-preferences')!.append(els.languageField, els.cleanModeField, els.batchDecodingField);
   } else if (view === 'models') {
     els.variantField.after(els.languageField);
-    document.querySelector('#model-inspector .model-settings')!.after(els.cleanModeField);
+    document.querySelector('#model-inspector .model-settings')!.after(els.cleanModeField, els.batchDecodingField);
   }
 
   for (const link of document.querySelectorAll<HTMLElement>(

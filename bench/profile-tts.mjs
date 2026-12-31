@@ -37,7 +37,7 @@ const output = resolve(opt('output', `temp/perf/results/profile-tts-${engine}-${
 const tracePath = opt('trace', '') ? resolve(opt('trace', '')) : '';
 const text = opt('text', warmup[locale] ?? warmup.en);
 const voiceArg = opt('voice', '');
-const engines = new Set(['tiny-voca', 'kokoro', 'woof', 'phonon', 'kale', 'supertonic', 'reverb']);
+const engines = new Set(['tiny-voca', 'kokoro', 'woof', 'phonon', 'kale', 'supertonic', 'reverb', 'pokka']);
 if (!engines.has(engine)) throw new Error(`Unknown engine: ${engine}`);
 mkdirSync(profileDir, { recursive: true });
 
@@ -69,6 +69,7 @@ try {
     const { WoofTtsEngine } = await import('/src/tts/woof-tts.ts');
     const { ReverbEngine } = await import('/src/tts/reverb.ts');
     const { PhononPlugin, SupertonicPlugin } = await import('/src/tts/tts-plugins.ts');
+    const { PokkaPlugin } = await import('/src/tts/pokka.ts');
     const { KalePlugin } = await import('/src/tts/kale.ts');
 
     const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
@@ -127,6 +128,7 @@ try {
     const voice = voiceArg || (engine === 'tiny-voca' ? '0'
       : engine === 'kokoro' ? 'af_heart'
         : engine === 'woof' ? 'juno'
+          : engine === 'pokka' ? (locale === 'en' ? 'en-us-f' : 'pt')
           : engine === 'supertonic' ? 'F1'
             : engine === 'kale' ? 's057b' : 'default');
     const loadStart = performance.now();
@@ -165,6 +167,7 @@ try {
     } else {
       if (engine === 'phonon') plugin = new PhononPlugin(() => true);
       else if (engine === 'supertonic') plugin = new SupertonicPlugin(() => true);
+      else if (engine === 'pokka') plugin = new PokkaPlugin(() => true);
       else plugin = new KalePlugin(() => true);
       await plugin.load(() => {});
       backend = plugin.runsOn ?? plugin.backend ?? '';

@@ -241,6 +241,8 @@ export const els = {
   modelComparison: byId<HTMLTableSectionElement>('model-comparison'),
   modelChart: byId<HTMLDivElement>('model-chart'),
   downloadedModels: byId<HTMLDivElement>('downloaded-models'),
+  batchDecodingField: byId<HTMLLabelElement>('cohere-batch-field'),
+  batchDecoding: byId<HTMLSelectElement>('cohere-batch'),
   cleanModeField: byId<HTMLLabelElement>('clean-mode-field'),
   cleanMode: byId<HTMLInputElement>('clean-mode'),
   presetNote: byId<HTMLParagraphElement>('preset-note'),

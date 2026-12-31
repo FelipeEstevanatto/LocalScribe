@@ -301,6 +301,7 @@ export function setBusy(next: BusyState): void {
   els.variantSelect.disabled = !idle;
   els.languageSelect.disabled =
     !idle || !(currentModel().languageOptions?.length);
+  els.batchDecoding.disabled = !idle;
   els.cleanMode.disabled = !idle || !currentModel().cleanMode;
   els.preloadBtn.disabled =
     !idle ||

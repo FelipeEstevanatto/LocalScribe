@@ -52,7 +52,7 @@ export async function openTtsReference(file: File): Promise<void> {
 export function currentVoiceCards(): VoiceCard[] {
   const plugin = ttsPlugin();
   if (plugin) {
-    return plugin.voices().map((voice) => ({ id: voice.id, title: voice.title, meta: voice.meta, grade: voice.grade ?? '' }));
+    return plugin.voices(runtime.ttsLanguage).map((voice) => ({ id: voice.id, title: voice.title, meta: voice.meta, grade: voice.grade ?? '' }));
   }
 
   if (runtime.ttsModelId === 'reverb') {
@@ -167,6 +167,7 @@ export async function previewVoice(id: string): Promise<void> {
   job.onCancel(() => controller.abort());
   let ready = false;
   runtime.previewBusy = true;
+  els.ttsLanguage.disabled = true;
   els.ttsModel.disabled = true;
   els.ttsWoofDevice.disabled = true;
   els.ttsKokoroDevice.disabled = true;
@@ -238,6 +239,7 @@ export async function previewVoice(id: string): Promise<void> {
   } finally {
     job.finish(els.ttsStatus.textContent ?? '', ready);
     runtime.previewBusy = false;
+    els.ttsLanguage.disabled = runtime.ttsBusy;
     els.ttsModel.disabled = runtime.ttsBusy;
     els.ttsWoofDevice.disabled = runtime.ttsBusy;
     els.ttsKokoroDevice.disabled = runtime.ttsBusy;
@@ -639,6 +641,8 @@ export function renderTtsModel(): void {
   els.ttsReverbFields.classList.toggle('hidden', !reverb);
   els.ttsPhonemizer.value = runtime.ttsPhonemizerMode;
   const plugin = ttsPlugin();
+  els.ttsSpeed.disabled = plugin?.usesSpeed === false;
+  els.ttsSpeedValue.textContent = els.ttsSpeed.disabled ? '1.0×' : Number(els.ttsSpeed.value).toFixed(2) + '×';
   if (plugin) els.ttsPhonemizerField.classList.add('hidden');
   const languages = plugin?.languages?.() ?? [];
   els.ttsLanguageField.classList.toggle('hidden', !languages.length);
@@ -672,7 +676,7 @@ export function renderTtsModel(): void {
     els.ttsModelCaveat.textContent = plugin.caveat;
     els.ttsModelLink.href = plugin.link.href;
     els.ttsModelLink.textContent = plugin.link.text;
-    for (const voice of plugin.voices()) els.ttsVoice.append(new Option(voice.label, voice.id));
+    for (const voice of plugin.voices(runtime.ttsLanguage)) els.ttsVoice.append(new Option(voice.label, voice.id));
   } else if (reverb) {
     els.ttsModelTitle.textContent = 'Reverb-TTS';
     els.ttsModelDescription.textContent =
@@ -879,6 +883,13 @@ export class LivePlayer {
 export function previewTextFor(language: string): string {
   const samples: Record<string, string> = {
     en: PREVIEW_TEXT,
+    ar: 'مرحبًا، هذه عينة من صوتي على جهازك.',
+    cs: 'Ahoj, toto je ukázka mého hlasu na vašem zařízení.',
+    fa: 'سلام، این نمونه‌ای از صدای من روی دستگاه شماست.',
+    hi: 'नमस्ते, यह आपके डिवाइस पर बनी मेरी आवाज़ का एक नमूना है।',
+    ru: 'Здравствуйте, это пример моего голоса на вашем устройстве.',
+    uk: 'Вітаю, це зразок мого голосу на вашому пристрої.',
+    zh: '你好，这是在你的设备上生成的语音示例。',
     es: 'Hola, esta es una vista previa de mi voz, generada en tu propio dispositivo.',
     fr: 'Bonjour, ceci est un aperçu de ma voix, généré sur votre appareil.',
     de: 'Hallo, das ist eine Vorschau meiner Stimme, direkt auf deinem Gerät erzeugt.',
@@ -940,6 +951,7 @@ export async function generateSpeech(): Promise<void> {
   // Switching engine or voice mid-generation used to warm another engine on
   // the shared phonemizer and leave Kokoro stuck. Lock them until it ends.
   els.ttsModel.disabled = true;
+  els.ttsLanguage.disabled = true;
   els.ttsVoice.disabled = true;
   runtime.ttsCancelled = false;
   runtime.ttsAbort = new AbortController();
@@ -1177,6 +1189,7 @@ export async function generateSpeech(): Promise<void> {
     els.ttsWoofDevice.disabled = runtime.previewBusy;
     els.ttsKokoroDevice.disabled = runtime.previewBusy;
     els.ttsModel.disabled = false;
+    els.ttsLanguage.disabled = false;
     els.ttsVoice.disabled = false;
     runtime.ttsAbort = null;
     els.ttsGenerateBtn.disabled = false;

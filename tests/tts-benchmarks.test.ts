@@ -6,7 +6,7 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 for (const locale of ['en', 'pt-BR'] as const) {
   test(locale + ' synthesis covers each supported voice and the full text set', async () => {
     const suite = voiceBenchmark(locale, 'error', false);
-    const expected = locale === 'en' ? Object.values(voiceIds) : ['reverb', 'supertonic'];
+    const expected = locale === 'en' ? Object.values(voiceIds) : ['reverb', 'supertonic', 'pokka'];
     expect(suite.models.map(m => m.id).sort()).toEqual(expected.sort());
     expect(suite.clips).toBe(16);
     for (const m of suite.models) {

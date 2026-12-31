@@ -1298,5 +1298,10 @@
   "Aplicar correções",
   "Modelo de OCR",
   "PP-OCRv6 small · 31 MB",
-  "PP-OCRv6 tiny · 6,2 MB"
+  "PP-OCRv6 tiny · 6,2 MB",
+  "Decodificação em lote (experimental)",
+  "Segmentos por lote no WebGPU. Lotes maiores usam mais memória da GPU.",
+  "15 idiomas · 30 vozes",
+  "143 MB",
+  "Pokka Mini Web"
 ]

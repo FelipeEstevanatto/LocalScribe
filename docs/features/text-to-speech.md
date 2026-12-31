@@ -1,10 +1,10 @@
 # Text to speech and voice cloning
 
-The seven local speech engines, phonemizers, output formats, and license terms.
+The eight local speech engines, phonemizers, output formats, and license terms.
 
 ## Text to speech and voice cloning
 
-The TTS tab has seven engines. **Kale TTS 1 Tiny** offers ten English voices on CPU. **tiny-voca** is bundled and starts immediately. **Kokoro-82M** runs through kokoro-js on WASM or WebGPU. **Underdog Woof** is a 41 MB NumPy model with no ONNX graph; a typed-array port runs in a worker, and the weights are cached with the Cache API. **Reverb-TTS** is a 297M zero-shot cloner that runs on WebGPU through Software Mansion's `runntime` runtime. **Phonon 31M** (Gradium, Apache 2.0, ~65 MB) streams English speech while it generates, from a WebAssembly build in its own worker. **Supertonic 3** (Supertone, ~398 MB) speaks 31 languages with 10 preset voices and plays each sentence as soon as it is ready; its weights use OpenRAIL-M, which forbids some uses such as impersonation without consent. New engines plug in through one `TtsPlugin` interface in `src/tts/tts-plugins.ts`.
+The TTS tab has eight engines. **Pokka Mini Web** streams 24 kHz audio in 15 languages. Choose a language to see its presets. It uses WebGPU when available and falls back to WASM. **Kale TTS 1 Tiny** offers ten English voices on CPU. **tiny-voca** is bundled and starts immediately. **Kokoro-82M** runs through kokoro-js on WASM or WebGPU. **Underdog Woof** is a 41 MB NumPy model with no ONNX graph; a typed-array port runs in a worker, and the weights are cached with the Cache API. **Reverb-TTS** is a 297M zero-shot cloner that runs on WebGPU through Software Mansion's `runntime` runtime. **Phonon 31M** (Gradium, Apache 2.0, ~65 MB) streams English speech while it generates, from a WebAssembly build in its own worker. **Supertonic 3** (Supertone, ~398 MB) speaks 31 languages with 10 preset voices and plays each sentence as soon as it is ready; its weights use OpenRAIL-M, which forbids some uses such as impersonation without consent. New engines plug in through one `TtsPlugin` interface in `src/tts/tts-plugins.ts`.
 
 For Reverb, choose a clean 3-20 second clip of one speaker, type exactly what the clip says, and press **Build voice**. The reference is decoded locally, encoded into codec frames on the GPU, and reused for any text in the selected language. Built voices are cached in the browser keyed by the reference samples, transcript, and language, so a reload can reuse the encoder result. The first load downloads the int4 model and codec and caches them in OPFS.
 
@@ -16,7 +16,7 @@ Woof and Reverb are **non-commercial** models. Woof requires the credit "Voice b
 
 ## Text to speech
 
-The **Text to speech** tab has seven engines. Kale, tiny-voca, Kokoro, Underdog Woof and Phonon speak English; Reverb-TTS clones voices in seven languages and Supertonic 3 speaks 31. Markup such as SSML tags is removed before synthesis, and English-only engines refuse text that is mostly in another script.
+The **Text to speech** tab has eight engines. Pokka Mini Web has 30 preset voices. Kale, tiny-voca, Kokoro, Underdog Woof and Phonon speak English; Reverb-TTS clones voices in seven languages and Supertonic 3 speaks 31. Markup such as SSML tags is removed before synthesis, and English-only engines refuse text that is mostly in another script.
 
 **tiny-voca** by Muhammed Nazeem:
 
@@ -61,6 +61,7 @@ The download button uses the selected extension (`tiny-voca.mp3`, `kokoro.flac`,
 - **tiny-voca**  -  4.5M params, 21 MB ONNX bundled with the site, two English voices, Apache 2.0.
 - **Kokoro-82M**  -  82M params, ~325 MB FP32 on CPU or WebGPU, ~88 MB Q8 on CPU, Apache 2.0, 28 English voices, 24 kHz output.
 - **Underdog Woof**  -  38.2M params, 41 MB NumPy weights, two English voices. A typed-array port runs in a worker. Non-commercial under the Underdog Non-Commercial License 1.0; credit "Voice by Underdog Woof".
+- **Pokka Mini Web** uses [Q8 weights](https://huggingface.co/bgub/pokka/tree/1d01f1defb43f71f35869675f0dd00be3a366ed1/pokka-mini-web) and pronunciation dictionaries, about 143 MB downloaded on first use. The worker caches them and fetches each selected voice separately. Fixed speed, no cloning. The [runtime](https://github.com/bgub/pokka/releases/tag/v1.2.0) uses Apache 2.0. See the [credits](../../public/pokka-1.2.0/NOTICE) for the codec, dictionaries, presets and sample clips.
 - **Reverb-TTS**  -  297M voice-cloning model, int4 weights plus the Higgs Audio v2 codec, seven languages, WebGPU through runntime. Non-commercial under CC BY-NC 4.0; credit "Reverb-TTS by Software Mansion".
 - **Phonon 31M**  -  Gradium's 31M English model, ~65 MB Q8, streams while it speaks, Apache 2.0, through `phonon-tts` (MIT OR Apache-2.0).
 - **Supertonic 3**  -  Supertone's flow-matching model, ~398 MB FP32, 31 languages, 10 preset voices, 44.1 kHz. OpenRAIL-M: allowed for commercial use, but with use-based restrictions (no impersonation without consent, no deceptive content, and others). Read the license before publishing audio.

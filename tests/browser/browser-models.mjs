@@ -1,6 +1,7 @@
 /** Run with bun tests/browser/browser-models.mjs against a dev or preview server. */
 import { chromium } from 'playwright';
 import { expect } from 'bun:test';
+import { voiceBenchmark } from '../../src/tts/tts-benchmarks.ts';
 
 const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH });
 try {
@@ -83,7 +84,8 @@ try {
   expect(await reference.isVisible()).toBe(false);
   await page.selectOption('[data-scope]', 'research');
   await page.selectOption('[data-extra-order]', 'new');
-  expect(await page.locator('.map-content time').count()).toBe(2);
+  expect(await page.locator('.map-content time').count()).toBe(4);
+  expect(await page.locator('.map-content time').first().getAttribute('datetime')).toBe('2026-12-28');
   await page.selectOption('[data-extra-order]', '');
   await page.selectOption('[data-scope]', 'specs');
   expect(await reference.isVisible()).toBe(true);
@@ -103,29 +105,38 @@ try {
   expect(await reference.isVisible()).toBe(false);
   expect(await page.inputValue('[data-scope]')).toBe('benchmark');
   await language.selectOption('pt-BR');
-  expect(await measured.locator('.map-row').count()).toBe(2);
+  expect(await measured.locator('.map-row').count()).toBe(3);
   await measured.locator('[data-sort="speed"]').click();
   expect(await measured.locator('.map-row').first().getAttribute('data-point')).toBe('supertonic-3');
   await measured.locator('[data-sample="supertonic-pt-BR"]').click();
   await page.waitForSelector('[data-sample][aria-pressed="true"]');
   expect(await measured.locator('.map-row[open]').count()).toBe(0);
   await language.selectOption('en');
-  expect(await measured.locator('[data-sample]').count()).toBe(7);
-  const kokoro = measured.locator('[data-point="kokoro"]');
-  expect(await kokoro.locator('.bench-engine').innerText()).toContain('Heart · FP32 · WebGPU');
-  expect(await kokoro.innerText()).toContain('9.17×');
-  expect(await kokoro.locator('.map-details').textContent()).toContain('CPU · 61.69 s · 1.19×');
-  const woof = measured.locator('[data-point="woof"]');
-  expect(await woof.locator('.bench-engine').innerText()).toContain('Juno · WebGPU');
-  expect(await woof.innerText()).toContain('17.36×');
-  expect(await woof.locator('.map-details').textContent()).toContain('CPU · 28.95 s · 2.49×');
+  expect(await measured.locator('[data-sample]').count()).toBe(8);
+  const voices = voiceBenchmark('en', 'speed', true).models;
+  for (const [id, label] of [['kokoro', 'Heart · FP32 · WebGPU'], ['woof', 'Juno · WebGPU']]) {
+    const row = measured.locator('[data-point="' + id + '"]');
+    const run = voices.find(voice => voice.id === id);
+    expect(await row.locator('.bench-engine').innerText()).toContain(label);
+    expect(await row.innerText()).toContain(run.speed.toFixed(2) + '×');
+    const details = await row.locator('.map-details').textContent();
+    if (run.cpuSeconds) {
+      expect(details).toContain(`CPU · ${run.cpuSeconds.toFixed(2)} s · ${(run.duration / run.cpuSeconds).toFixed(2)}×`);
+    } else expect(details).not.toContain('CPU ·');
+  }
   expect(await measured.locator('[data-sample][aria-pressed="true"]').count()).toBe(0);
   await page.selectOption('[data-order]', 'release');
-  expect(await page.locator('.map-row').count()).toBe(7);
-  expect(await page.locator('.map-date time').count()).toBe(7);
+  expect(await page.locator('.map-row').count()).toBe(8);
+  expect(await page.locator('.map-date time').count()).toBe(8);
   await page.selectOption('[data-order]', 'size');
   await page.selectOption('[data-scope]', 'all');
-  expect(await page.locator('.map-row').count()).toBe(24);
+  expect(await page.locator('.map-row').count()).toBe(29);
+  const publisher = page.locator('[data-source="publisher"]');
+  expect(await publisher.locator('[data-point="pokka-mini-web"] summary').innerText()).toContain('EN Studio');
+  expect(await publisher.locator('[data-point="voxcpm2"] summary').innerText()).toContain('Seed-TTS-eval');
+  expect(await publisher.locator('[data-point="zonos3-small"] summary').innerText()).toContain('4.84%');
+  expect(await publisher.locator('[data-use]').count()).toBe(1);
+  expect(await publisher.locator('[data-use]').getAttribute('data-use')).toBe('pokka');
   await page.selectOption('[data-scope]', 'app');
   await page.click('[data-dataset="asr"]');
   await page.click('[data-point="omnilingual-300m"] summary');
@@ -134,6 +145,12 @@ try {
   await panel('att-extra');
   await page.click('.map-compare');
   expect(await page.inputValue('[data-scope]')).toBe('all');
+  const kirinki = publisher.locator('[data-point="kirinki-global"]');
+  expect(await kirinki.locator('summary').innerText()).toContain('6.27%');
+  await kirinki.locator('summary').click();
+  expect(await kirinki.innerText()).toContain('4.96%');
+  expect(await kirinki.locator('[data-use]').count()).toBe(0);
+  expect(await publisher.locator('[data-point="zonos3-small"] summary').innerText()).toContain('10.27%');
   for (const [id, score] of [['cohere-transcribe-2', '4.39%'], ['cohere-transcribe-2-nano', '5.22%']]) {
     expect(await page.locator('[data-point="' + id + '"] b').innerText()).toBe(score);
   }
@@ -172,6 +189,12 @@ try {
   await page.waitForSelector('#tts-model');
   expect(await page.inputValue('#tts-model')).toBe('supertonic');
   expect(await page.inputValue('#tts-language')).toBe('pt');
+  await page.selectOption('#tts-model', 'pokka', { force: true });
+  expect(await page.locator('#tts-language option').count()).toBe(15);
+  expect(await page.inputValue('#tts-voice')).toBe('en-us-f');
+  await page.selectOption('#tts-language', 'pt');
+  expect(await page.inputValue('#tts-voice')).toBe('pt');
+  expect(await page.isDisabled('#tts-speed')).toBe(true);
   for (const [id, target] of [['kale', '#tts-model'], ['dpdf', '#studio-repair-model'], ['page-layout', '#view-vision'], ['nemotron-streaming', '#model-select']]) {
     await page.goto(link('models/'));
     await panel('att-extra');

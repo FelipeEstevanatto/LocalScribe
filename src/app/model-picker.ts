@@ -4,6 +4,7 @@ import type { JobPreset } from '../asr/presets.ts';
 import { JOB_PRESETS } from '../asr/presets.ts';
 import { modelFit, modelNeedsWebGpu, prefersCompactModel, readDeviceProfile } from './capabilities.ts';
 import { formatBytes, formatDuration } from '../asr/audio.ts';
+import { batchDecodingLimit, parakeetBatchSupported } from '../asr/batch-policy.ts';
 import { AsrClient } from '../asr/asr-client.ts';
 import { AppError, isAbortError, errorMessage as describeError } from './errors.ts';
 import type { CacheStatus, Backend } from '../asr/model.ts';
@@ -26,6 +27,29 @@ export function modelRunsOnCpu(model = currentModel()): boolean {
   if (state.forceCpu || !state.webgpu.supported || WASM_ONLY_PIPELINES.has(model.pipeline)) return true;
   // A per-model default until the user picks a device in this session.
   return !runtime.deviceChosen && model.preferCpu === true;
+}
+
+const reducedLimits = new Map<ModelId, number>();
+
+function supportsBatchDecoding(): boolean {
+  return currentModel().pipeline === 'cohere-asr' || parakeetBatchSupported(state.modelId, state.variantId);
+}
+
+function suggestedBatchSize(): number {
+  const model = currentModel();
+  const limit = batchDecodingLimit(runtime.deviceProfile, state.webgpu, model.id, state.variantId);
+  return Math.min(limit, reducedLimits.get(model.id) ?? limit);
+}
+
+export function currentBatchSize(): number {
+  if (!supportsBatchDecoding() || !state.webgpu.supported || modelRunsOnCpu()) return 1;
+  return els.batchDecoding.value === 'auto' ? suggestedBatchSize() : Number(els.batchDecoding.value) || 1;
+}
+
+export function reduceBatchSize(limit: number): void {
+  reducedLimits.set(state.modelId, limit);
+  renderSession();
+  showToast(limit === 1 ? 'Retrying one segment at a time.' : 'Retrying with up to ' + limit + ' segments per batch.');
 }
 
 export function renderSessionStatus(
@@ -73,6 +97,11 @@ export function renderSession(): void {
   const webgpuOnly = Boolean(model.requiresWebGPU);
   const wasmOnly = WASM_ONLY_PIPELINES.has(model.pipeline);
   const onCpu = modelRunsOnCpu();
+  els.batchDecodingField.classList.toggle('hidden', !supportsBatchDecoding() || !webgpuAvailable || onCpu);
+  if (supportsBatchDecoding()) {
+    const limit = suggestedBatchSize();
+    els.batchDecoding.options[0].textContent = translateUi('Automatic') + ' · ' + (limit === 1 ? translateUi('Off') : limit);
+  }
   // Moonshine and Whisper always run on WASM; do not show WebGPU as active.
   els.deviceWebgpu.disabled = state.busy !== 'idle' || !webgpuAvailable || wasmOnly;
   els.deviceWebgpu.title = wasmOnly ? 'This model runs on the CPU (WASM) only.' : '';
@@ -1023,6 +1052,7 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
   const clean = currentClean();
   const forceCpu = modelRunsOnCpu(model);
   const wantWebgpu = gpu.supported && !forceCpu;
+  const batchDecoding = currentBatchSize() > 1;
 
   if (state.engine && forceCpu && state.engine.backend === 'webgpu') {
     await dropEngine();
@@ -1033,6 +1063,7 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
     state.engine.modelId === model.id &&
     state.engine.variantId === variant.id &&
     state.engine.clean === clean &&
+    state.engine.batchDecoding === batchDecoding &&
     state.engine.language === state.language
   ) {
     setBackend(state.engine.backend);
@@ -1082,6 +1113,7 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
     clean,
     language: state.language,
     useWebGPU: wantWebgpu,
+    batchDecoding,
     onProgress: renderLoadProgress,
     onWarning: (message) => showToast(message),
   });
@@ -1098,6 +1130,11 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
   } catch (error) {
     await engine.dispose().catch(() => undefined);
     if (state.engine === engine) state.engine = null;
+    if (batchDecoding && els.batchDecoding.value === 'auto' && !signal.aborted &&
+        error instanceof AppError && error.code === 'BATCH_DECODER_LOAD') {
+      reduceBatchSize(1);
+      return ensureEngine(signal);
+    }
     throw error;
   }
 }
@@ -1154,6 +1191,7 @@ export async function preloadModel(): Promise<void> {
     state.engine.modelId === model.id &&
     state.engine.variantId === variant.id &&
     state.engine.clean === clean &&
+    state.engine.batchDecoding === (currentBatchSize() > 1) &&
     state.engine.language === state.language
   ) {
     showToast('Model is already loaded.');
@@ -1227,6 +1265,7 @@ export function handleModelSettingsChange(): void {
     engine.modelId === model.id &&
     engine.variantId === variant.id &&
     engine.clean === currentClean() &&
+    engine.batchDecoding === (currentBatchSize() > 1) &&
     engine.language === state.language
   ) {
     // The selected model, precision, language, and clean mode are unchanged;

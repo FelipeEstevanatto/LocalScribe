@@ -13,6 +13,7 @@ type WorkerOptions = Omit<EngineOptions, 'onProgress' | 'onWarning'>;
 export type AsrRequest =
   | { type: 'load'; options: WorkerOptions }
   | { type: 'transcribe'; id: number; samples: Float32Array; profile?: boolean }
+  | { type: 'batch'; id: number; clips: Float32Array[] }
   | { type: 'cancel'; id: number };
 
 export type AsrResponse =
@@ -22,6 +23,7 @@ export type AsrResponse =
   | { type: 'transcribeProgress'; id: number; progress: TranscribeProgress }
   | { type: 'partial'; id: number; text: string }
   | { type: 'result'; id: number; result: TranscriptionResult }
+  | { type: 'batchResult'; id: number; results: TranscriptionResult[] }
   | { type: 'error'; id?: number; message: string; code?: string; hint?: string };
 
 /** One worker owns one model session and runs one request at a time. */
@@ -35,6 +37,7 @@ export class AsrClient {
 
   get modelId() { return this.options.modelId; }
   get variantId() { return this.options.variantId; }
+  get batchDecoding() { return Boolean(this.options.batchDecoding); }
   get clean() { return this.options.clean; }
   get language() { return this.options.language; }
 
@@ -71,6 +74,21 @@ export class AsrClient {
       [owned.buffer],
       id,
     );
+  }
+
+  async transcribeBatch(samples: Float32Array[], options: TranscribeOptions): Promise<TranscriptionResult[]> {
+    options.signal?.throwIfAborted();
+    if (!this.batchDecoding || this.backend !== 'webgpu') throw Error('Batch decoding unavailable.');
+    const id = this.nextRequest++;
+    const clips = samples.map(clip => new Float32Array(clip));
+    return this.request<TranscriptionResult[]>({ type: 'batch', id, clips }, options.signal, (message, complete) => {
+      if (message.type === 'transcribeProgress') options.onProgress?.(message.progress);
+      if (message.type === 'partial') options.onPartial?.(message.text);
+      if (message.type === 'batchResult') {
+        if (message.results.length !== clips.length) throw Error('Incomplete transcription batch.');
+        complete(message.results);
+      }
+    }, clips.map(clip => clip.buffer), id);
   }
 
   async dispose(): Promise<void> {

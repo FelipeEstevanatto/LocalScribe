@@ -205,6 +205,7 @@ Setup, deployment, and the current repository layout live in the [README](../../
 - **SAM 3 tracker** by Meta, ONNX export by onnx-community  -  **SAM License**.
 - **PP-OCRv6 tiny** by PaddlePaddle  -  **Apache 2.0**.
 - **Phonon 31M** by Gradium  -  **Apache 2.0**.
+- **Pokka Mini Web** by Ben Gubler uses Apache 2.0. See [codec, dictionary and voice credits](../../public/pokka-1.2.0/NOTICE) for separate asset licenses.
 - **Supertonic 3** by Supertone  -  **OpenRAIL-M** (use-based restrictions).
 - **Kale TTS 1 Tiny** by KaleComputer  -  **Apache 2.0**; third-party notices are bundled under `public/licenses/kale/`.
 - **tiny-voca** by Muhammed Nazeem  -  **Apache 2.0**.

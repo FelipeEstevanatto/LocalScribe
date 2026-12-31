@@ -28,6 +28,8 @@ import {
   qwenPrompt,
 } from './qwen.ts';
 import { computeWhisperLogMel } from './whisper-mel.ts';
+import { parakeetBatchSupported } from './batch-policy.ts';
+import type { ParakeetBatch } from './parakeet-batch.ts';
 import { getOrt, type OrtModule } from '../app/ort-runtime.ts';
 import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from '../ocr/paddleocr-vl-storage.ts';
 import type { QwenWebGpu } from './qwen-webgpu.ts';
@@ -85,6 +87,9 @@ export type Backend = 'webgpu' | 'wasm';
 
 export interface WebGpuStatus {
   supported: boolean;
+  maxBufferSize?: number;
+  maxStorageBufferBindingSize?: number;
+  fallback?: boolean;
   shaderF16?: boolean;
   reason?: string;
 }
@@ -156,6 +161,8 @@ export interface TranscriptionResult {
 }
 
 export interface EngineOptions {
+  /** Use segment batching on supported WebGPU model variants. */
+  batchDecoding?: boolean;
   modelId: ModelId;
   variantId: string;
   clean: boolean;
@@ -192,7 +199,12 @@ export async function detectWebGPU(): Promise<WebGpuStatus> {
         reason: 'No compatible GPU adapter was returned. The CPU (WASM) backend will be used.',
       };
     }
-    return { supported: true, shaderF16: adapter.features.has('shader-f16') };
+    return {
+      supported: true, shaderF16: adapter.features.has('shader-f16'),
+      maxBufferSize: adapter.limits?.maxBufferSize,
+      maxStorageBufferBindingSize: adapter.limits?.maxStorageBufferBindingSize,
+      fallback: adapter.info?.isFallbackAdapter,
+    };
   } catch (error) {
     return {
       supported: false,
@@ -259,6 +271,7 @@ const OTHER_CACHE_LABELS: Record<string, string> = {
   'localscribe-dpdf-v1': 'Noise removal (DPDFNet2)',
   'localscribe-deepfilternet3-v1': 'Noise removal (DeepFilterNet3)',
   'localscribe-voice-isolator-v15-v1': 'Noise removal (Voice Isolator v1.5)',
+  'localscribe-pokka-mini-web-v1': 'Pokka Mini Web voice',
   'localscribe-supertonic-v1': 'Supertonic 3 voice',
   'kokoro-voices': 'Kokoro voice styles',
 };
@@ -2250,6 +2263,7 @@ export class AsrEngine {
   private decoder: OrtSession | null = null;
   private embedding: OrtSession | null = null;
   private nemotron: import('./nemotron.ts').Nemotron | null = null;
+  private readonly batchDecoding: boolean;
   private cohere: import('./cohere-asr.ts').CohereAsr | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
@@ -2305,6 +2319,7 @@ export class AsrEngine {
       ? options.language ?? ''
       : '';
     this.useWebGPU = options.useWebGPU && this.model.pipeline !== 'nemotron';
+    this.batchDecoding = Boolean(options.batchDecoding && this.useWebGPU && (this.model.pipeline === 'cohere-asr' || parakeetBatchSupported(this.modelId, this.variantId)));
     this.onProgress = options.onProgress;
     this.onWarning = options.onWarning;
   }
@@ -2446,9 +2461,21 @@ export class AsrEngine {
     return profiler ? profiler.timeAsync(name, action) : action();
   }
 
+  async transcribeBatch(samples: Float32Array[], options: TranscribeOptions): Promise<TranscriptionResult[]> {
+    if (!this.batchDecoding || this.backend !== 'webgpu') throw Error('Batch decoding unavailable.');
+    if (this.cohere) return this.cohere.transcribeBatch(samples, options);
+    if (!this.ort || !this.decoder || !parakeetBatchSupported(this.modelId, this.variantId) ||
+        !samples.length || samples.length > 16) throw Error('Invalid Parakeet batch.');
+    const { ParakeetBatch } = await import('./parakeet-batch.ts');
+    const batch = new ParakeetBatch(this.ort, this.decoder, samples.length);
+    return Promise.all(samples.map((clip, i) =>
+      this.transcribeInternal(clip, i ? { signal: options.signal } : options, batch).finally(() => batch.finish())));
+  }
+
   private async transcribeInternal(
     samples: Float32Array,
     options: TranscribeOptions = {},
+    batch?: ParakeetBatch,
   ): Promise<TranscriptionResult> {
     if (!this.isLoaded) {
       throw new AppError('The model is not loaded yet.', {
@@ -2587,7 +2614,11 @@ export class AsrEngine {
       encoderFeeds[names.encoderLength] = this.makeLengthTensor(ort, featureLength);
     }
     const encoderStart = profiler ? performance.now() : 0;
-    const encoderOutputs = await encoder.run(encoderFeeds).finally(() => {
+    const runEncoder = () => {
+      options.signal?.throwIfAborted();
+      return encoder.run(encoderFeeds);
+    };
+    const encoderOutputs = await (batch ? batch.encode(runEncoder) : runEncoder()).finally(() => {
       Object.values(encoderFeeds).forEach(disposeTensor);
     });
     profiler?.add('encoder', performance.now() - encoderStart);
@@ -2691,7 +2722,7 @@ export class AsrEngine {
           decoderFeeds[names.decoderTargetLength] = targetLengthTensor;
         }
         const decoderStart = profiler ? performance.now() : 0;
-        const decoderOutputs = await decoder.run(decoderFeeds);
+        const decoderOutputs = await (batch ? batch.decode(decoderFeeds) : decoder.run(decoderFeeds));
         profiler?.add('decoder', performance.now() - decoderStart);
         profiler?.count('decoderRuns');
 
@@ -4386,7 +4417,11 @@ export class AsrEngine {
       const spec = specs.find((file) => file.role === dataRole);
       const shard = graphRole === 'encoderGraph' && specs.find(file => file.role === 'encoderData2');
       this.emit({ phase: 'session', message: `Loading ${spec?.name ?? graphRole}…` });
-      const graph = await modelDataToArrayBuffer(requireFile(graphRole));
+      let graph = await modelDataToArrayBuffer(requireFile(graphRole));
+      if (cohere && this.batchDecoding && graphRole === 'decoderGraph') {
+        const { batchDecoder } = await import('./cohere-batch.ts');
+        graph = batchDecoder(graph, this.variant.id === 'q4f16');
+      }
       const outputLocation = typeof preferredOutputLocation === 'function'
         ? preferredOutputLocation(graph)
         : preferredOutputLocation;
@@ -4423,10 +4458,16 @@ export class AsrEngine {
     if (cohere) {
       const { CohereAsr, cohereDecoderOutputLocations, cohereEncoderOutputLocations } = await import('./cohere-asr.ts');
       // Keep decoder KV caches on the GPU only when both sessions run there.
-      const decoderResult = await open('decoderGraph', 'decoderData', cohereDecoderOutputLocations);
+      const decoderResult = await open('decoderGraph', 'decoderData', cohereDecoderOutputLocations).catch(error => {
+        if (!this.batchDecoding || isAbortError(error) || hasUnreadableStorageCause(error)) throw error;
+        throw new AppError('Could not load the batched Cohere decoder.', {
+          code: 'BATCH_DECODER_LOAD', cause: error, hint: 'Try turning off batch decoding.',
+        });
+      });
       const decoderGpu = decoderResult.backend === 'webgpu';
       this.decoder = decoderResult.session;
       this.encoder = (await open('encoderGraph', 'encoderData', decoderGpu ? cohereEncoderOutputLocations : undefined)).session;
+      if (!decoderGpu) this.backend = 'wasm';
       const features = await modelDataToText(requireFile('preprocessor'));
       const tokenizer = await modelDataToText(requireFile('tokenizer'));
       const config = await modelDataToText(requireFile('tokenizerConfig'));

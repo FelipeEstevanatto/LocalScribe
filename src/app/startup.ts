@@ -271,6 +271,7 @@ export function bindEvents(): void {
 
   els.ttsLanguage.addEventListener('change', () => {
     runtime.ttsLanguage = els.ttsLanguage.value;
+    if (runtime.ttsModelId === 'pokka') renderTtsModel();
   });
 
   els.ttsReverbClip.addEventListener('change', () => {
@@ -618,6 +619,7 @@ export function bindEvents(): void {
     handleModelSettingsChange();
   });
 
+  els.batchDecoding.addEventListener('change', () => handleModelSettingsChange());
   els.cleanMode.addEventListener('change', () => {
     handleModelSettingsChange();
   });

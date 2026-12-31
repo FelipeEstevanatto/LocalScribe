@@ -1,5 +1,29 @@
 import { expect, test } from 'bun:test';
+import { splitAtSilence } from '../src/asr/audio.ts';
 import { trimSilenceBounds } from '../src/asr/audio-silence.ts';
+
+test('decoded audio keeps the original frame grid and covers every sample once', () => {
+  const samples = new Float32Array(75_007).fill(0.25);
+  // Exercise opposite ends of consecutive search windows, including a tie.
+  samples.fill(0, 27_500, 27_800);
+  samples.fill(0, 59_990, 60_100);
+  const chunks = splitAtSilence(samples, 1000, 30);
+  expect(chunks.map(chunk => chunk.startSample)).toEqual([0, 27_600, 60_090]);
+  for (const [i, chunk] of chunks.entries()) {
+    const end = chunks[i + 1]?.startSample ?? samples.length;
+    expect(chunk.samples.buffer).toBe(samples.buffer);
+    expect(chunk.samples.byteOffset).toBe(chunk.startSample * samples.BYTES_PER_ELEMENT);
+    expect(chunk.samples.length).toBe(end - chunk.startSample);
+  }
+});
+
+test('short decoded files need no splits and narrow searches respect the minimum chunk', () => {
+  expect(splitAtSilence(new Float32Array())).toEqual([]);
+  const samples = new Float32Array(32_500);
+  expect(splitAtSilence(samples, 1000, 30)).toEqual([{ startSample: 0, samples }]);
+  expect(splitAtSilence(samples, 1000, 5, 0.5).map(chunk => chunk.startSample))
+    .toEqual([0, 5100, 10200, 15300, 20400, 25500, 30600]);
+});
 
 test('silence trim keeps 100 ms around the audible region', () => {
   const rate = 1000;
