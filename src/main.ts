@@ -110,6 +110,7 @@ export const runtime = {
   recording: false,
   previewBusy: false,
   queueRunning: false,
+  queueJob: undefined as JobHandle | undefined,
   queuePauseRequested: false,
   recoveryStorageWarning: false,
   deviceProfile: (fallbackProfile) as DeviceProfile,

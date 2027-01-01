@@ -13,6 +13,7 @@ export interface RecoveryQueueEntry {
   source: RecoveryFile;
   status: 'queued' | 'running' | 'failed' | 'cancelled' | 'empty' | 'done';
   text?: string;
+  segments?: ExportSegment[];
   error?: string;
 }
 
@@ -76,8 +77,8 @@ export function loadRecoveryQueue(): RecoveryQueueEntry[] {
 }
 
 export function saveRecoveryQueue(entries: RecoveryQueueEntry[]): boolean {
-  return write('queue', entries.length ? entries.map(({ source, status, text, error }) => ({
-    source, status, text, error,
+  return write('queue', entries.length ? entries.map(({ source, status, text, segments, error }) => ({
+    source, status, text, segments, error,
   })) : null);
 }
 

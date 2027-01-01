@@ -112,11 +112,14 @@ export async function detectSpeakers(): Promise<void> {
   updateTranscriptButtons();
   setButtonLabel(els.speakersBtn, 'Detecting…');
   els.speakersStatus.classList.remove('hidden');
-  const job = startJob('Detecting speakers', 'transcribe');
+  const job = runtime.queueJob ?? startJob('Detecting speakers', 'transcribe');
   job.onCancel(() => controller.abort());
   job.context(state.file?.name ?? '', 'Nemotron 3 Diarization');
   const meter = new TransferMeter();
   const controller = new AbortController();
+  const signal = runtime.queueJob ? state.controller?.signal : undefined;
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort);
   try {
     const { alignSpeakers, loadDiarizer, speakerProbabilities, speakerTurns, wordsFromSegments } =
       await import('./diarization.ts');
@@ -172,6 +175,7 @@ export async function detectSpeakers(): Promise<void> {
     els.speakersStatus.textContent = describeError(error);
     job.finish(controller.signal.aborted ? 'Cancelled.' : 'Speaker detection failed.', false);
   } finally {
+    signal?.removeEventListener('abort', abort);
     runtime.diarizing = false;
     setButtonLabel(els.speakersBtn, 'Detect speakers');
     updateTranscriptButtons();

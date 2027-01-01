@@ -19,7 +19,7 @@ import { errorMessage as describeError } from './errors.ts';
 import { installApp, registerServiceWorker, resetReceipt, sendReceiptPing, setupInstallPrompt, updateOfflineBadge } from './receipt.ts';
 import { applyPreset, applyUrlState, clearAllCache, clearCache, clearModelCacheForId, handleModelSettingsChange, invalidateCacheStatuses, isVariantSupported, loadPreferences, populateModelOptions, preloadModel, refreshCacheStatus, refreshStorageStatus, renderModelCards, renderModelDetails, renderModelPicker, renderPresets, renderWebGpuStatus, revealModelSection, setBackend, setInferenceDevice, showModelPanel, sortModelReference, updatePresetNote } from './model-picker.ts';
 import { closeSidebar, focusQueue, legacyTool, navigate, toggleSidebar, viewFromHash } from './router.ts';
-import { checkpointQueue, clearAllHistory, drawHistory, openHistoryEntry, refreshHistory, removeHistoryEntry, renderExportFormats, renderHistoryControls, renderQueue, renderRecoveryControls, repeatHistory, runQueue, saveBlob, toggleHistory, updateDownloadLabel, warnRecoveryStorage } from '../asr/queue-controller.ts';
+import { checkpointQueue, clearAllHistory, downloadQueue, downloadQueueEntry, viewQueueEntry, drawHistory, openHistoryEntry, refreshHistory, removeHistoryEntry, renderExportFormats, renderHistoryControls, renderQueue, renderRecoveryControls, repeatHistory, runQueue, toggleHistory, updateDownloadLabel, warnRecoveryStorage } from '../asr/queue-controller.ts';
 import { buildReverbVoice, generateSpeech, invalidateReverbPreview, kokoroMode, loadReverbClip, previewVoice, refreshTtsFormatHint, renderTtsModel, renderVoiceSelection, updateReverbUi, updateTtsCount, warmTinyVoca } from '../tts/tts-controller.ts';
 import { clearError, feedInput, setStatus, showError, showToast, updateCounts } from './ui.ts';
 import { byId } from './dom.ts';
@@ -725,7 +725,7 @@ export function bindEvents(): void {
     els.queueInput.value = '';
     if (!files.length) return;
 
-    const reattaching = queueFiles.some((entry) => !entry.file && entry.status !== 'done');
+    els.queueStatus.textContent = '';
     let rejected = 0;
     for (const file of files) {
       if (!isSupportedFile(file)) {
@@ -734,8 +734,8 @@ export function bindEvents(): void {
       }
       const source = recoveryFile(file);
       const matches = (entry: QueueEntry) => !entry.file && sameRecoveryFile(entry.source, source);
-      const existing = reattaching && (queueFiles.find((entry) => entry.status !== 'done' && matches(entry))
-        ?? queueFiles.find(matches));
+      const existing = queueFiles.find((entry) => entry.status !== 'done' && matches(entry))
+        ?? queueFiles.find(matches);
       if (existing) existing.file = file;
       else queueFiles.push({ file, source, status: 'queued' });
     }
@@ -790,6 +790,8 @@ export function bindEvents(): void {
     els.queueStatus.textContent = translateUi('Stopping the current file…');
   });
 
+  els.queueZip.addEventListener('click', () => void downloadQueue());
+
   els.queueList.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
     const retry = target.closest<HTMLButtonElement>('[data-queue-retry]');
@@ -802,13 +804,16 @@ export function bindEvents(): void {
       }
       return;
     }
+    const view = target.closest<HTMLButtonElement>('[data-queue-view]');
+    if (view) {
+      const entry = queueFiles[Number(view.dataset.queueView)];
+      if (entry?.text) viewQueueEntry(entry);
+      return;
+    }
     const download = target.closest<HTMLButtonElement>('[data-queue-download]');
     if (download) {
       const entry = queueFiles[Number(download.dataset.queueDownload)];
-      if (entry?.text) {
-        const name = entry.source.name.replace(/\.[^.]+$/, '') || 'transcript';
-        saveBlob(new Blob([entry.text, '\n'], { type: 'text/plain;charset=utf-8' }), `${name}.txt`);
-      }
+      if (entry?.text) downloadQueueEntry(entry);
       return;
     }
     if (runtime.queueRunning) return;
@@ -816,6 +821,7 @@ export function bindEvents(): void {
     const index = Number(button?.dataset.queueRemove);
     if (!button || Number.isNaN(index)) return;
     const [entry] = queueFiles.splice(index, 1);
+    els.queueStatus.textContent = '';
     if (entry && !queueFiles.some((other) => sameRecoveryFile(other.source, entry.source))) {
       clearRecoverySegments('batch', entry.source);
     }

@@ -1,4 +1,4 @@
-// bun bench/encoder-batch.mjs mini|phonon [clips] [webgpu|wasm] [passes] [sizes]
+// bun bench/encoder-batch.mjs mini|phonon|redux|ultra [clips|long] [webgpu|wasm] [passes] [sizes] [--drift] [--unaligned]
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { referenceWords, wordErrorDetails } from '../src/app/benchmark.ts';
@@ -6,15 +6,20 @@ import { phononEncoderGraph } from './encoder-graphs.mjs';
 
 const [, , key, countArg, backend = 'webgpu', repeats = '1', sizesArg = '1,2,4,8'] = Bun.argv;
 const [modelId, variantId, root, file] = {
+  redux: ['parakeet-redux', 'fp32-decoder', 'perf/models/parakeet-redux', 'w2a8/encoder-model.w2a8.onnx'],
+  ultra: ['parakeet-ultra', 'fp32-decoder', 'pokka-trial/parakeet', 'w4a8/encoder-model.w4a8.onnx'],
   mini: ['fluid-mini', 'default', 'perf/models/fluid-mini', 'encoder.onnx'],
   phonon: ['phonon-2.5', 'exact2x2', 'asr-radar/models/phonon', 'encoder.exact2x2.onnx'],
 }[key];
 const webgpu = backend === 'webgpu';
 const langs = key === 'mini' ? ['english'] : ['english', 'pt-br'];
-const clips = (await Promise.all(langs.map(lang => Bun.file('temp/perf/map/' + lang + '.json').json())))
+const aligned = !Bun.argv.includes('--unaligned');
+const trace = Bun.argv.includes('--drift');
+const long = countArg === 'long';
+const clips = long ? (await Bun.file('temp/stt-suite/corpus.json').json()).filter(c => c.id === 'en-long-5min') : (await Promise.all(langs.map(lang => Bun.file('temp/perf/map/' + lang + '.json').json())))
   .flat().slice(0, Number(countArg || 8));
 const sizes = sizesArg.split(',').map(Number);
-if (sizes[0] !== 1 || !sizes.every(n => [1, 2, 4, 8].includes(n)) || clips.length < 2 ||
+if (sizes[0] !== 1 || !sizes.every(n => [1, 2, 4, 8].includes(n)) || (long ? !clips.length : clips.length < 2) ||
     !['webgpu', 'wasm'].includes(backend) || !(Number(repeats) > 0)) throw Error('Invalid arguments');
 const dir = 'temp/encoder-trial/';
 const original = 'temp/' + root + '/' + file;
@@ -28,7 +33,7 @@ try {
   browser = await chromium.launch({ channel: process.env.BENCH_CHANNEL ?? 'msedge' });
   const page = await browser.newPage();
   await page.goto(server.resolvedUrls.local[0] + 'robots.txt');
-  const info = await page.evaluate(async ({ modelId, variantId, root, clips, key, webgpu, graphPath }) => {
+  const info = await page.evaluate(async ({ modelId, variantId, root, clips, key, webgpu, graphPath, long, trace, aligned }) => {
     const { AsrEngine } = await import('/src/asr/model.ts');
     const { getOrt } = await import('/src/app/ort-runtime.ts');
     const { Tensor, env, InferenceSession } = await getOrt(webgpu ? 'webgpu' : 'wasm');
@@ -43,26 +48,49 @@ try {
     if (webgpu && engine.backend !== 'webgpu') throw Error('WebGPU unavailable');
     const mini = key === 'mini';
     const externalData = mini ? [{ path: 'encoder.onnx.data', data: await (await fetch('/temp/' + root + '/encoder.onnx.data')).blob() }] : [];
-    if (Boolean(engine.batchEncoder) !== mini) throw Error('Unexpected app encoder configuration');
-    const session = await InferenceSession.create(new Uint8Array(await (await fetch('/' + graphPath)).arrayBuffer()), {
+    // Include long rows to measure whether the app's duration cap still helps.
+    const groupOptions = { aligned, maxSteps: Infinity };
+    const parakeet = key === 'redux' || key === 'ultra';
+    const { encodeParakeetRows, parakeetGroups } = await import('/src/asr/parakeet-encoder.ts');
+    if (!parakeet && Boolean(engine.batchEncoder) !== mini) throw Error('Unexpected app encoder configuration');
+    const session = parakeet ? engine.encoder : await InferenceSession.create(new Uint8Array(await (await fetch('/' + graphPath)).arrayBuffer()), {
       executionProviders: webgpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all', externalData,
     });
     const context = new OfflineAudioContext(1, 1, 16000);
-    const audio = await Promise.all(clips.map(async c =>
-      (await context.decodeAudioData(await (await fetch('/temp/perf/map/' + c.file)).arrayBuffer())).getChannelData(0)));
+    const files = await Promise.all(clips.map(async c =>
+      (await context.decodeAudioData(await (await fetch((long ? '/temp/stt-suite/' : '/temp/perf/map/') + c.file)).arrayBuffer())).getChannelData(0)));
+    const { splitAtSilence } = await import('/src/asr/audio.ts');
+    const audio = long ? splitAtSilence(files[0]).map(c => c.samples) : files;
     const { encodeMiniRows } = await import('/src/asr/mini-encoder.ts');
     // Mini loads the dynamic graph in the app. Phonon's rewrite is benchmark-only.
     const [fixed, dynamic] = engine.batchEncoder ? [session, engine.encoder] : [engine.encoder, session];
-    const input = mini ? 'hidden_states' : 'features';
-    let encoderMs, calls, padded, valid;
-    for (const encoder of [fixed, dynamic]) {
+    const input = parakeet ? 'audio_signal' : mini ? 'hidden_states' : 'features';
+    const time = parakeet ? 2 : 1;
+    let encoderMs, calls, padded, valid, activeSize;
+    const refs = new Map();
+    const drift = [];
+    const rowKey = row => row.audio_signal.dims[2] + ':' + row.audio_signal.data.slice(0, 6).join();
+    function compare(row, output, paddedSteps) {
+      const frames = row.audio_signal.dims[2];
+      const ref = refs.get(rowKey(row));
+      if (!ref) return;
+      const data = output.outputs.data;
+      let delta = 0, energy = 0;
+      for (let i = 0; i < data.length; i++) {
+        delta += (data[i] - ref[i]) ** 2;
+        energy += ref[i] ** 2;
+      }
+      drift.push([frames, Math.ceil(frames / 8), paddedSteps, Math.round(Math.sqrt(delta / energy) * 1e5)]);
+    }
+    for (const encoder of new Set([fixed, dynamic])) {
       const run = encoder.run.bind(encoder);
       encoder.run = async feeds => {
         calls++;
-        padded += feeds[input].dims[0] * feeds[input].dims[1];
+        padded += feeds[input].dims[0] * feeds[input].dims[time];
         const start = performance.now();
         const output = await run(feeds);
         encoderMs += performance.now() - start;
+        if (trace && parakeet && activeSize === 1) refs.set(rowKey(feeds), output.outputs.data.slice());
         return output;
       };
     }
@@ -102,10 +130,20 @@ try {
 
     // Keep eight-row decoder groups, token history and order identical.
     window.run = async (size, count) => {
+      activeSize = size;
+      drift.length = 0;
       calls = encoderMs = valid = padded = 0;
       engine.encoder = fixed;
       engine.batchEncoder = size === 1 ? undefined : rows => {
-        for (const row of rows) valid += row[input].dims[1];
+        for (const row of rows) valid += row[input].dims[time];
+        if (parakeet) return encodeParakeetRows({ Tensor }, dynamic, rows, size, groupOptions).then(outputs => {
+          if (trace) {
+            for (const group of parakeetGroups(rows, size, groupOptions)) {
+              for (const { row, index } of group) compare(row, outputs[index], Math.ceil(group[0].frames / 8));
+            }
+          }
+          return outputs;
+        });
         return mini ? encodeMiniRows({ Tensor }, dynamic, rows, size) : phononBatch(rows, size);
       };
       const start = performance.now(), out = [];
@@ -114,11 +152,11 @@ try {
         out.push(...await engine.transcribeBatch(parts, {}));
       }
       if (size === 1) valid = padded;
-      if (calls !== Math.ceil(count / size)) throw Error('Unexpected encoder call count ' + calls);
-      return { size, ms: performance.now() - start, encoderMs, calls, padded, valid, out };
+      if (calls < Math.ceil(count / size) || calls > count || (!parakeet && calls !== Math.ceil(count / size))) throw Error('Unexpected encoder call count ' + calls);
+      return { size, drift, ms: performance.now() - start, encoderMs, calls, padded, valid, out };
     };
-    return { backend: engine.backend, threads: env.wasm.numThreads, seconds: audio.reduce((n,x) => n + x.length, 0)/16000 };
-  }, { modelId, variantId, root, clips, key, webgpu, graphPath });
+    return { segments: audio.length, backend: engine.backend, threads: env.wasm.numThreads, seconds: audio.reduce((n,x) => n + x.length, 0)/16000 };
+  }, { modelId, variantId, root, clips, key, webgpu, graphPath, long, trace, aligned });
   console.log(key, info);
   const run = (size, count) => page.evaluate(([s, n]) => window.run(s, n), [size, count]);
   await run(1, 2);
@@ -127,21 +165,22 @@ try {
   const words = clips.reduce((n, c) => n + referenceWords(c.reference).length, 0);
   for (let p = 0; p < Number(repeats); p++) {
     for (const size of sizes) {
-      const result = await run(size, clips.length);
+      const result = await run(size, info.segments);
       const serial = results[0] ?? result;
       const changed = [], timings = [];
       let errors = 0;
       result.out.forEach(({ text, words }, i) => {
-        if (!words?.length && text) throw Error('Missing word timings for ' + clips[i].file);
+        if (!words?.length && text) throw Error('Missing word timings for row ' + i);
         if (text !== serial.out[i].text) changed.push(i);
         if (JSON.stringify(words) !== JSON.stringify(serial.out[i].words)) timings.push(i);
-        errors += wordErrorDetails(clips[i].reference, text).errors;
+        if (!long) errors += wordErrorDetails(clips[i].reference, text).errors;
       });
+      if (long) errors = wordErrorDetails(clips[0].reference, result.out.map(r => r.text).join(' ')).errors;
       const { ms, encoderMs, calls, valid, padded } = result;
       console.log(key, size, Math.round(ms), Math.round(encoderMs), calls, padded, valid, errors, changed, timings);
       results.push({ ...result, errors, changed, timings });
       if (changed.length || timings.length) process.exitCode = 1;
-      await Bun.write(dir + key + '-' + backend + '-' + clips.length + suffix + '.json', JSON.stringify({
+      await Bun.write(dir + key + '-' + backend + '-' + (long ? 'long' : clips.length) + suffix + (aligned && ['redux', 'ultra'].includes(key) ? '-aligned' : '') + (trace ? '-drift' : '') + '.json', JSON.stringify({
         info, modelId, variantId, browser: browser.version(), clips, words, results,
       }));
     }

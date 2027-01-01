@@ -4317,6 +4317,9 @@ export class AsrEngine {
       if (cohere && this.batchDecoding && graphRole === 'decoderGraph') {
         const { batchDecoder } = await import('./cohere-batch.ts');
         graph = batchDecoder(graph, this.variant.id === 'q4f16');
+      } else if (cohere && this.batchDecoding && graphRole === 'encoderGraph' && preferredOutputLocation) {
+        const { cohereEncoderGraph } = await import('./cohere-encoder.ts');
+        graph = cohereEncoderGraph(graph, this.variant.id === 'q4f16');
       }
       const outputLocation = typeof preferredOutputLocation === 'function'
         ? preferredOutputLocation(graph)
@@ -4362,13 +4365,21 @@ export class AsrEngine {
       });
       const decoderGpu = decoderResult.backend === 'webgpu';
       this.decoder = decoderResult.session;
-      this.encoder = (await open('encoderGraph', 'encoderData', decoderGpu ? cohereEncoderOutputLocations : undefined)).session;
+      const encoderResult = await open('encoderGraph', 'encoderData', decoderGpu ? cohereEncoderOutputLocations : undefined)
+        .catch(error => {
+          if (!this.batchDecoding || !decoderGpu || isAbortError(error) || hasUnreadableStorageCause(error)) throw error;
+          throw new AppError('Could not load the batched Cohere encoder.', {
+            code: 'BATCH_DECODER_LOAD', cause: error, hint: 'Try turning off batch decoding.',
+          });
+        });
+      this.encoder = encoderResult.session;
       if (!decoderGpu) this.backend = 'wasm';
       const features = await modelDataToText(requireFile('preprocessor'));
       const tokenizer = await modelDataToText(requireFile('tokenizer'));
       const config = await modelDataToText(requireFile('tokenizerConfig'));
       assertActive();
-      this.cohere = new CohereAsr(ort, this.encoder, this.decoder, features, tokenizer, config, this.language, this.clean);
+      this.cohere = new CohereAsr(ort, this.encoder, this.decoder, features, tokenizer, config, this.language, this.clean,
+        this.variant.id === 'q4f16' ? 2 : 4);
       return;
     }
 
@@ -4514,6 +4525,12 @@ export class AsrEngine {
     this.emit({ phase: 'session', message: 'Loading the TDT decoder…' });
 
     const projected = this.model.pipeline === 'projected-tdt';
+    if ((this.modelId === 'parakeet-redux' || this.modelId === 'parakeet-ultra') &&
+        this.batchDecoding && this.backend === 'webgpu' && this.variantId === 'fp32-decoder') {
+      const { encodeParakeetRows } = await import('./parakeet-encoder.ts');
+      const limit = this.modelId === 'parakeet-ultra' ? 2 : 4;
+      this.batchEncoder = rows => encodeParakeetRows(ort, encoderResult.session, rows, limit);
+    }
     const decoderResult = await this.loadTdtSession(decoderGraphBlob, projected ? 'phonon' : null, {
       ort,
       data: blobs.get('decoderData'),

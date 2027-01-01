@@ -81,7 +81,7 @@ export async function handleFile(file: File): Promise<'cancelled' | void> {
   const controller = new AbortController();
   state.controller = controller;
   setBusy('decoding');
-  const opening = startJob('Opening audio', 'transcribe');
+  const opening = runtime.queueJob ?? startJob('Opening audio', 'transcribe');
   opening.context(file.name);
   opening.onCancel(() => {
     if (runtime.queueRunning) runtime.queuePauseRequested = true;
@@ -289,7 +289,7 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
 
   stopSourceWaveOverview();
   setBusy('transcribing');
-  runtime.transcribeJob = startJob('Transcribing', 'transcribe');
+  runtime.transcribeJob = runtime.queueJob ?? startJob('Transcribing', 'transcribe');
   const transcriptionController = state.controller;
   runtime.transcribeJob.onCancel(() => {
     if (runtime.queueRunning) runtime.queuePauseRequested = true;
@@ -517,7 +517,7 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
           state.segments.length
         } segment${state.segments.length === 1 ? '' : 's'}. The text is fully editable.`,
       );
-      showToast('Transcript ready.');
+      if (recoveryRun === 'single') showToast('Transcript ready.');
       jobOutcome = { message: 'Transcript ready.', ok: true };
     } else {
       // Keep empty decodes measurable too. A missed utterance counts against WER.
@@ -528,7 +528,10 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
     }
 
     if (source) clearRecoverySegments(recoveryRun, source);
-    if (text && els.autoSpeakers.checked) queueMicrotask(() => void detectSpeakers());
+    if (text && els.autoSpeakers.checked) {
+      if (recoveryRun === 'batch') await detectSpeakers();
+      else queueMicrotask(() => void detectSpeakers());
+    }
     return text ? 'done' : 'empty';
   } catch (error) {
     if (isAbortError(error)) {

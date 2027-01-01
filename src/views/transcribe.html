@@ -75,6 +75,7 @@
                 <path d="M12 5v14M5 12h14" />
               </svg>
               Add to queue
+              <span id="queue-add-count" data-no-i18n></span>
             </button>
           </div>
 
@@ -342,6 +343,7 @@
           <button id="queue-add-page" type="button" class="btn-primary">Add files</button>
           <button id="queue-start" type="button" class="btn-secondary" disabled>Transcribe queue</button>
           <button id="queue-cancel" type="button" class="btn-ghost hidden">Pause queue</button>
+          <button id="queue-zip" type="button" class="btn-secondary" disabled>Download all (ZIP)</button>
           <button id="queue-clear" type="button" class="btn-ghost" disabled>Clear</button>
         </div>
         <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-300">
@@ -365,8 +367,9 @@
         </div>
 
         <div id="queue-panel" class="mt-4 hidden">
+          <p id="queue-status" class="text-xs text-slate-300" role="status" data-no-i18n></p>
+          <progress id="queue-progress" class="my-2 w-full" value="0" max="1" aria-labelledby="queue-count"></progress>
           <div id="queue-list" class="space-y-1.5"></div>
-          <p id="queue-status" class="mt-2 text-xs text-slate-300" role="status"></p>
           <p class="mt-2 text-[10px] leading-relaxed text-slate-400">
             Download completed transcripts here. Turn on History to keep results after leaving the app.
           </p>

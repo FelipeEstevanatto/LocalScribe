@@ -24,6 +24,8 @@ export const els = {
   transcriptionRecovery: byId<HTMLInputElement>('transcription-recovery'),
   transcriptionRecoveryHint: byId<HTMLParagraphElement>('transcription-recovery-hint'),
   queuePanel: byId<HTMLDivElement>('queue-panel'),
+  queueZip: byId<HTMLButtonElement>('queue-zip'),
+  queueProgress: byId<HTMLProgressElement>('queue-progress'),
   queueCount: byId<HTMLSpanElement>('queue-count'),
   queueList: byId<HTMLDivElement>('queue-list'),
   queueStart: byId<HTMLButtonElement>('queue-start'),

@@ -1325,5 +1325,8 @@
   "¿Mover todos los modelos de voz, incluidas las descargas parciales? Las copias del navegador se eliminarán tras la verificación.",
   "Copiando y verificando archivos",
   "Movido a la carpeta",
-  "Movimiento incompleto. Comprueba el acceso a la carpeta, el espacio libre y los archivos en conflicto e inténtalo de nuevo."
+  "Movimiento incompleto. Comprueba el acceso a la carpeta, el espacio libre y los archivos en conflicto e inténtalo de nuevo.",
+  "Ver transcripción",
+  "Cerrar transcripción",
+  "Vuelve a añadir el archivo original para reproducir el audio."
 ]

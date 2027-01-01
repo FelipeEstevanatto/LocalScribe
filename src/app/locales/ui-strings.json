@@ -1325,5 +1325,8 @@
   "Move all downloaded speech models, including partial downloads? Browser copies will be removed after verification.",
   "Copying and verifying files",
   "Moved to folder",
-  "Move incomplete. Check folder access, free space and conflicting files, then retry."
+  "Move incomplete. Check folder access, free space and conflicting files, then retry.",
+  "View transcript",
+  "Close transcript",
+  "Add the original file again to play the audio."
 ]

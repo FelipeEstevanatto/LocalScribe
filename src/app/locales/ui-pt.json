@@ -1325,5 +1325,8 @@
   "Mover todos os modelos de fala baixados, incluindo os parciais? As cópias no navegador serão removidas após a verificação.",
   "Copiando e verificando arquivos",
   "Movido para a pasta",
-  "Movimentação incompleta. Verifique o acesso à pasta, o espaço livre e os arquivos em conflito e tente novamente."
+  "Movimentação incompleta. Verifique o acesso à pasta, o espaço livre e os arquivos em conflito e tente novamente.",
+  "Ver transcrição",
+  "Fechar transcrição",
+  "Adicione o arquivo original novamente para reproduzir o áudio."
 ]

@@ -1325,5 +1325,8 @@
   "Déplacer tous les modèles vocaux, y compris les téléchargements partiels ? Les copies du navigateur seront supprimées après vérification.",
   "Copie et vérification des fichiers",
   "Déplacé vers le dossier",
-  "Déplacement incomplet. Vérifiez les droits d’accès, l’espace libre et les fichiers en conflit, puis réessayez."
+  "Déplacement incomplet. Vérifiez les droits d’accès, l’espace libre et les fichiers en conflit, puis réessayez.",
+  "Voir la transcription",
+  "Fermer la transcription",
+  "Ajoutez à nouveau le fichier original pour écouter l’audio."
 ]

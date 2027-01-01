@@ -1,4 +1,5 @@
 import { CohereAsrFeatureExtractor, CohereAsrTokenizer } from '@huggingface/transformers';
+import { cohereEncoderFeeds, cohereEncoderLimit } from './cohere-encoder.ts';
 import { Reader } from 'protobufjs/minimal';
 import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import type { TranscribeOptions, TranscriptionResult } from './model.ts';
@@ -52,6 +53,7 @@ export class CohereAsr {
     private readonly encoder: InferenceSession,
     private readonly decoder: InferenceSession,
     features: string, tokenizer: string, config: string, language: string, clean: boolean,
+    private readonly encoderBatchSize = 2,
   ) {
     this.processor = new CohereAsrFeatureExtractor(JSON.parse(features));
     this.tokenizer = new CohereAsrTokenizer(JSON.parse(tokenizer), JSON.parse(config));
@@ -105,22 +107,50 @@ export class CohereAsr {
     return results;
   }
 
-  private async encode(audio: Float32Array | Float64Array, options: TranscribeOptions) {
-    const profiler = options.profiler;
-    const featureStart = profiler ? performance.now() : 0;
-    const { input_features, attention_mask } = await this.processor(audio);
-    profiler?.add('featureExtraction', performance.now() - featureStart);
-    const frames = Number(attention_mask.sum().item());
-    profiler?.count('audioFrames', frames);
-    const Tensor = this.ort.Tensor;
-    const features = new Tensor('float32', (input_features.data as Float32Array).subarray(0, frames * 128), [1, frames, 128]);
-    options.signal?.throwIfAborted();
-    const encoderStart = profiler ? performance.now() : 0;
-    const encoderResult = await this.encoder.run({ input_features: features }, ['last_hidden_state'])
-      .finally(() => features.dispose());
-    profiler?.add('encoder', performance.now() - encoderStart);
-    profiler?.count('encoderRuns');
-    return { hidden: encoderResult.last_hidden_state, frames };
+  private async encode(
+    clips: (Float32Array | Float64Array)[], options: TranscribeOptions, owned: Set<Tensor>,
+  ) {
+    const { profiler } = options;
+    const rows = [];
+    for (const [index, audio] of clips.entries()) {
+      options.signal?.throwIfAborted();
+      const start = profiler ? performance.now() : 0;
+      const { input_features, attention_mask } = await this.processor(audio);
+      profiler?.add('featureExtraction', performance.now() - start);
+      const frames = Number(attention_mask.sum().item());
+      profiler?.count('audioFrames', frames);
+      rows.push({ index, frames, data: (input_features.data as Float32Array).subarray(0, frames * 128) });
+    }
+    const bias = this.encoder.inputMetadata.find(input => input.name === 'attention_bias');
+    const dynamic = bias?.isTensor;
+    const half = dynamic && bias.type === 'float16';
+    const encoded: { hidden: Tensor; frames: number; length: number; offset: number }[] = [];
+    let size = 1;
+    if (dynamic && rows.length > 1) {
+      rows.sort((a, b) => b.frames - a.frames);
+      const device = await this.ort.env.webgpu.device;
+      size = cohereEncoderLimit(this.encoderBatchSize, rows[0].frames, Boolean(half), device.limits.maxStorageBufferBindingSize);
+    }
+    for (let i = 0; i < rows.length; i += size) {
+      options.signal?.throwIfAborted();
+      const part = rows.slice(i, i + size);
+      const { data, frames } = part[0];
+      const feeds = dynamic
+        ? cohereEncoderFeeds(this.ort, part, Boolean(half))
+        : { input_features: new this.ort.Tensor('float32', data, [1, frames, 128]) };
+      const start = profiler ? performance.now() : 0;
+      const { last_hidden_state: hidden } = await this.encoder.run(feeds, ['last_hidden_state'])
+        .finally(() => Object.values(feeds).forEach(t => t.dispose()));
+      owned.add(hidden);
+      profiler?.add('encoder', performance.now() - start);
+      profiler?.count('encoderRuns');
+      const [batch, steps, width] = hidden.dims;
+      if (batch !== part.length || steps !== Math.ceil(frames / 8)) throw Error('Unexpected Cohere encoder shape ' + hidden.dims);
+      part.forEach(({ index, frames }, j) => {
+        encoded[index] = { hidden, frames, length: Math.ceil(frames / 8), offset: j * steps * width };
+      });
+    }
+    return encoded;
   }
 
   private async decode(clips: (Float32Array | Float64Array)[], options: TranscribeOptions) {
@@ -134,23 +164,17 @@ export class CohereAsr {
     let promptIds: Tensor | undefined;
     let tokenTensor: Tensor | undefined;
     try {
-      const encoded = [];
-      for (const clip of clips) {
-        options.signal?.throwIfAborted();
-        const row = await this.encode(clip, options);
-        owned.add(row.hidden);
-        encoded.push(row);
-      }
+      const encoded = await this.encode(clips, options, owned);
       const width = encoded[0].hidden.dims[2];
-      const length = Math.max(...encoded.map(row => row.hidden.dims[1]));
+      const length = Math.max(...encoded.map(row => row.length));
       const half = encoded[0].hidden.type === 'float16';
       const allocate = (size: number) => half ? new Uint16Array(size) : new Float32Array(size);
       const tensor = (data: Uint16Array | Float32Array, shape: number[]) => data instanceof Uint16Array
         ? new Tensor('float16', data, shape) : new Tensor('float32', data, shape);
       if (masked) {
         const mask = allocate(batch * length);
-        for (const [i, { hidden }] of encoded.entries()) {
-          mask.fill(half ? 0xfc00 : -Infinity, i * length + hidden.dims[1], (i + 1) * length);
+        for (const [i, row] of encoded.entries()) {
+          mask.fill(half ? 0xfc00 : -Infinity, i * length + row.length, (i + 1) * length);
         }
         feeds.encoder_mask = tensor(mask, [batch, 1, 1, length]);
         owned.add(feeds.encoder_mask);
@@ -170,13 +194,12 @@ export class CohereAsr {
         });
         owned.add(feeds.encoder_hidden_states);
         const commands = device.createCommandEncoder();
-        for (const [i, { hidden }] of encoded.entries()) {
-          commands.copyBufferToBuffer(hidden.gpuBuffer, 0, buffer, i * stride, hidden.size * elementBytes);
+        for (const [i, row] of encoded.entries()) {
+          commands.copyBufferToBuffer(row.hidden.gpuBuffer, row.offset * elementBytes, buffer, i * stride, row.length * width * elementBytes);
         }
         device.queue.submit([commands.finish()]);
         for (const { hidden } of encoded) {
-          owned.delete(hidden);
-          hidden.dispose();
+          if (owned.delete(hidden)) hidden.dispose();
         }
       }
       const caches = this.decoder.inputMetadata.filter(input => input.name.startsWith('past_key_values.'));

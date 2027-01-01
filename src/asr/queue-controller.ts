@@ -13,9 +13,9 @@ import { getVisionTask } from '../vision/vision.ts';
 import { currentClean, currentModel, currentVariant, handleModelSettingsChange, modelRunsOnCpu, renderModelPicker, setButtonLabel } from '../app/model-picker.ts';
 import { escapeHtml, loadAudioEditor, loadConverterStudio, loadDocumentStudio, loadQuickTools, loadRecordStudio, loadVideoEditor, setStatus, showToast, updateCounts } from '../app/ui.ts';
 import { byId } from '../app/dom.ts';
-import { handleFile, renderSegments, resetAudio, resetTranscript, transcribe, updateTranscriptButtons } from './transcribe-controller.ts';
+import { handleFile, renderSegments, segmentRowMarkup, resetAudio, resetTranscript, transcribe, updateTranscriptButtons } from './transcribe-controller.ts';
 import { activeTool, navigate } from '../app/router.ts';
-import { flushHistoryEdit } from './speakers.ts';
+import { flushHistoryEdit, speakerExportSegments } from './speakers.ts';
 import { selectVisionTool } from '../vision/vision-controller.ts';
 import { renderVoiceGallery } from '../tts/tts-controller.ts';
 import { VIEW_META, jobTray, queueFiles, runtime, state } from '../main.ts';
@@ -70,7 +70,18 @@ export function renderQueue(): void {
   els.queueSection.dataset.populated = hasFiles ? "true" : "";
   els.queuePanel.classList.toggle('hidden', !hasFiles);
   els.queueEmpty.classList.toggle('hidden', hasFiles);
-  els.queueCount.textContent = `${translateUi('Files')} · ${count}`;
+  const complete = queueFiles.filter(entry => entry.status === 'done').length;
+  const failed = queueFiles.filter(entry => entry.status === 'failed').length;
+  byId('queue-add-count').textContent = hasFiles ? `(${count})` : '';
+  els.queueCount.textContent = [
+    `${translateUi('Files')} ${count}`,
+    hasFiles && `${translateUi('Complete')} ${complete}/${count}`,
+    failed && `${translateUi('Failed')} ${failed}`,
+  ].filter(Boolean).join('  ·  ');
+  els.queueProgress.max = count || 1;
+  els.queueProgress.value = queueFiles.filter(entry => !['queued', 'running', 'cancelled'].includes(entry.status)).length;
+  els.queueZip.disabled = !complete || runtime.queueRunning || packing;
+  els.queueZip.textContent = translateUi('Download all (ZIP)') + (complete ? ' · ' + complete : '');
   els.queueStart.disabled =
     !queueFiles.some((entry) => entry.status !== 'done') || missing || runtime.queueRunning || state.busy !== 'idle';
   els.queueRecoveryHint.textContent = missing
@@ -85,14 +96,14 @@ export function renderQueue(): void {
   els.queueList.innerHTML = queueFiles
     .map(
       ({ file, source, status, text, error }, index) => `
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5">
-          <span class="min-w-0 flex-1 truncate text-[10px] text-slate-300" data-no-i18n>${escapeHtml(
-            source.name,
-          )}</span>
-          <span class="shrink-0 font-mono text-[9px] text-slate-400">${formatBytes(
-            source.size,
-          )}</span>
-          <span class="text-[10px] text-slate-400" role="status">${!file && status !== 'done' ? 'Reselect file' : {
+        <div class="queue-row" data-status="${status}">
+          <span class="queue-index">${index + 1}</span>
+          ${text ? `<button type="button" data-queue-view="${index}" class="queue-file">
+            <span class="truncate" data-no-i18n>${escapeHtml(source.name)}</span>
+            <span>${escapeHtml(translateUi('View transcript'))}</span>
+          </button>` : `<span class="queue-file truncate" data-no-i18n>${escapeHtml(source.name)}</span>`}
+          <span class="queue-size">${formatBytes(source.size)}</span>
+          <span class="queue-state" role="status">${!file && status !== 'done' ? 'Reselect file' : {
             queued: 'Queued', running: 'Processing', failed: 'Failed',
             cancelled: 'Cancelled', empty: 'No speech found', done: 'Complete',
           }[status]}</span>
@@ -114,6 +125,92 @@ export function renderQueue(): void {
     .join('');
 }
 
+function transcriptFile(entry: QueueEntry) {
+  const stem = entry.source.name.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '') || 'transcript';
+  return { name: stem + '.txt', blob: new Blob([entry.text ?? '', '\n'], { type: 'text/plain;charset=utf-8' }) };
+}
+
+export function downloadQueueEntry(entry: QueueEntry): void {
+  const { name, blob } = transcriptFile(entry);
+  saveBlob(blob, name);
+}
+
+let packing = false;
+
+export async function downloadQueue(): Promise<void> {
+  const files = queueFiles.filter(entry => entry.status === 'done' && entry.text).map(transcriptFile);
+  if (!files.length || packing || runtime.queueRunning) return;
+  packing = true;
+  els.queueZip.disabled = true;
+  try {
+    const { createZip } = await import('../app/zip.ts');
+    saveBlob(await createZip(files), 'transcripts.zip');
+  } catch (error) {
+    showToast(describeError(error));
+  } finally {
+    packing = false;
+    renderQueue();
+  }
+}
+
+export function viewQueueEntry(entry: QueueEntry): void {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'queue-preview';
+  dialog.setAttribute('aria-labelledby', 'queue-preview-title');
+  dialog.innerHTML = `
+    <header>
+      <h2 id="queue-preview-title" class="truncate" data-no-i18n>${escapeHtml(entry.source.name)}</h2>
+      <button type="button" class="btn-secondary">${escapeHtml(translateUi('Download transcript'))}</button>
+      <button type="button" class="icon-btn" aria-label="${escapeHtml(translateUi('Close transcript'))}" autofocus>×</button>
+    </header>
+    <audio controls preload="metadata" class="w-full"></audio>
+    <div class="queue-passages" data-no-i18n></div>`;
+  const audio = dialog.querySelector('audio')!;
+  const list = dialog.querySelector<HTMLElement>('.queue-passages')!;
+  const segments = entry.segments ?? [];
+  const url = entry.file && URL.createObjectURL(entry.file);
+  if (url) {
+    els.audioPlayer.pause();
+    audio.src = url;
+  } else {
+    audio.replaceWith(translateUi('Add the original file again to play the audio.'));
+  }
+  if (segments.length) {
+    list.innerHTML = segments.map(segment => ({ ...segment, partial: false })).map(segmentRowMarkup).join('');
+    const rows = Array.from(list.querySelectorAll('button'));
+    if (!url) rows.forEach(row => row.disabled = true);
+    list.onclick = event => {
+      const row = (event.target as Element).closest<HTMLButtonElement>('[data-segment-index]');
+      if (!row || !url) return;
+      audio.currentTime = segments[Number(row.dataset.segmentIndex)].start;
+      void audio.play().catch(error => {
+        if (dialog.open && error.name !== 'AbortError') showToast(describeError(error));
+      });
+    };
+    let active = -1;
+    audio.ontimeupdate = () => {
+      const time = audio.currentTime;
+      const next = segments.findIndex(s => time >= s.start && time < s.end);
+      if (next === active) return;
+      rows[active]?.classList.remove('segment-active');
+      active = next;
+      rows[active]?.classList.add('segment-active');
+      rows[active]?.scrollIntoView({ block: 'nearest' });
+    };
+  } else {
+    list.textContent = entry.text ?? '';
+  }
+  dialog.querySelector<HTMLButtonElement>('.btn-secondary')!.onclick = () => downloadQueueEntry(entry);
+  dialog.querySelector<HTMLButtonElement>('.icon-btn')!.onclick = () => dialog.close();
+  dialog.onclose = () => {
+    audio.pause();
+    if (url) URL.revokeObjectURL(url);
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export async function runQueue(only?: QueueEntry): Promise<void> {
   if (runtime.queueRunning || state.busy !== 'idle') return;
   const pending = only ? [only] : queueFiles.filter((entry) => entry.status !== 'done');
@@ -129,6 +226,16 @@ export async function runQueue(only?: QueueEntry): Promise<void> {
   const total = pending.length;
   let done = 0;
   let cancelled = false;
+  const job = jobTray.start(translateUi('Queue'), 'transcribe');
+  let processed = 0;
+  let message = '';
+  // Opening, recognition and speaker detection share one notification and cancel action.
+  runtime.queueJob = {
+    ...job,
+    context: (file, config) => job.context(`${processed + 1}/${total} · ${file}`, config),
+    update: (fraction, detail) => job.update((processed + (fraction ?? 0)) / total, detail),
+    finish: () => {},
+  };
 
   try {
     for (const entry of pending) {
@@ -136,17 +243,23 @@ export async function runQueue(only?: QueueEntry): Promise<void> {
       if (!file) continue;
       entry.status = 'running';
       entry.error = undefined;
-      els.queueStatus.textContent = `${translateUi('Processing')} ${file.name}…`;
+      els.queueStatus.textContent = `${translateUi('Processing')} ${processed + 1}/${total} · ${file.name}`;
+      job.update(processed / total, translateUi('Processing'));
       checkpointQueue();
       renderQueue();
       const imported = await handleFile(file);
       const outcome = imported ?? (state.audio && state.file === file ? await transcribe('batch') : 'failed');
+      processed++;
       entry.status = outcome ?? 'failed';
       if (entry.status === 'failed') {
         entry.error = els.errorMessage.textContent || 'The file could not be transcribed.';
       }
       if (entry.status === 'done') {
         entry.text = els.transcript.value;
+        const timed = runtime.speakerLines ? speakerExportSegments() : state.segments;
+        entry.segments = timed.map(({ start, end, text, speaker }) => ({
+          start, end, text: speaker ? speaker + ' · ' + text : text,
+        }));
         done += 1;
       }
       checkpointQueue();
@@ -157,11 +270,13 @@ export async function runQueue(only?: QueueEntry): Promise<void> {
       }
     }
   } finally {
+    runtime.queueJob = undefined;
+    message = `${translateUi(cancelled ? 'Queue paused' : 'Queue finished')} · ${done}/${total}`;
+    job.finish(message, !cancelled && processed === total);
     runtime.queueRunning = false;
     renderQueue();
   }
 
-  const message = `${translateUi(cancelled ? 'Queue paused' : 'Queue finished')} · ${done}/${total}`;
   els.queueStatus.textContent = message;
   setStatus(message);
   showToast(message);
