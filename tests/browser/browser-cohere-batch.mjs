@@ -4,6 +4,8 @@ import { expect } from 'bun:test';
 import { createServer } from 'vite';
 
 const [model, root, variant] = {
+  mini: ['fluid-mini', 'perf/models/fluid-mini', 'default'],
+  phonon: ['phonon-2.5', 'asr-radar/models/phonon', 'exact2x2'],
   nano: ['cohere-transcribe-2-nano', 'nano', 'q4'],
   full: ['cohere-transcribe-2', 'cohere-trial/full', 'q4f16'],
   redux: ['parakeet-redux', 'perf/models/parakeet-redux', 'fp32-decoder'],
@@ -22,8 +24,8 @@ const server = await createServer({
       return code + `
         const localFetch = self.fetch.bind(self);
         self.fetch = (url, options) => {
-          const [repo, file] = String(url).split('/resolve/');
-          if (file && (repo.includes('/cohere-transcribe-2.0') || repo.includes('/parakeet-tdt-'))) {
+          const [, file] = String(url).split('/resolve/');
+          if (file) {
             return localFetch('/temp/${root}/' + file.split('/').slice(1).join('/'), options);
           }
           return localFetch(url, options);
@@ -57,12 +59,24 @@ try {
     };
   }, retry);
   await page.goto(server.resolvedUrls.local[0] + 'transcribe/?ui=en&model=' + model + '&variant=' + variant);
+  const device = Bun.argv.includes('--cpu') ? '#device-cpu' : '#device-webgpu';
+  // The device controls can be inside the collapsed model settings panel.
+  if (model === 'fluid-mini' || Bun.argv.includes('--cpu')) {
+    await page.waitForSelector(device + ':enabled', { state: 'attached' });
+    await page.locator(device).evaluate(button => button.click());
+  }
+  await page.waitForSelector(device + '[aria-pressed="true"]', { state: 'attached' });
   await page.waitForSelector('#cohere-batch:visible');
   expect(await page.inputValue('#cohere-batch')).toBe('auto');
-  const limit = Number((await page.locator('#cohere-batch option:checked').textContent()).split(' · ').at(-1));
+  const manual = model === 'fluid-mini' && Bun.argv.includes('--cpu');
+  const label = (await page.locator('#cohere-batch option:checked').textContent()).split(' · ').at(-1);
+  if (manual) expect(label).toBe('Off');
+  const limit = manual ? 8 : Number(label);
   expect([2, 4, 8, 16]).toContain(limit);
-  console.log('Automatic limit', limit);
-  await page.selectOption('#cohere-batch', '1');
+  console.log(manual ? 'Manual limit' : 'Automatic limit', limit);
+  const setting = manual ? String(limit) : 'auto';
+  const reverse = Bun.argv.includes('--reverse');
+  await page.selectOption('#cohere-batch', reverse ? setting : '1');
   await page.setInputFiles('#file-input', 'temp/stt-suite/' + fixture.file);
   const run = async () => {
     await page.evaluate(() => { delete document.querySelector('#run-stats').dataset.decodeMs; });
@@ -79,10 +93,13 @@ try {
     expect(transcript.length).toBeGreaterThan(1000);
     return { segments, transcript };
   };
-  const serial = await run();
-  expect(await page.evaluate(() => window.batches)).toEqual([]);
-  await page.selectOption('#cohere-batch', 'auto');
-  const parallel = await run();
+  const first = await run();
+  const firstGroups = await page.evaluate(() => window.batches.splice(0));
+  await page.selectOption('#cohere-batch', reverse ? '1' : setting);
+  const second = await run();
+  const secondGroups = await page.evaluate(() => window.batches);
+  const [serial, parallel] = reverse ? [second, first] : [first, second];
+  expect(reverse ? secondGroups : firstGroups).toEqual([]);
   const expected = [];
   let size = limit;
   if (retry) {
@@ -92,7 +109,7 @@ try {
     expect(await page.locator('#cohere-batch option:checked').textContent()).toContain(' · 4');
   }
   for (let left = serial.segments.length; left > 1; left -= size) expected.push(Math.min(left, size));
-  expect(await page.evaluate(() => window.batches)).toEqual(expected);
+  expect(reverse ? firstGroups : secondGroups).toEqual(expected);
   expect(parallel.segments).toEqual(serial.segments);
   expect(parallel.transcript).toEqual(serial.transcript);
 } finally {

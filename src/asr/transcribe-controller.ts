@@ -353,7 +353,7 @@ export async function transcribe(recoveryRun: RecoveryRun = 'single'): Promise<'
     const joinText = (head: string, tail: string): string => (head && tail ? `${head} ${tail}` : head || tail);
     let segmentIndex = 0;
     const peaks = wave ? state.sourcePeaks ?? new Float32Array(900) : null;
-    const groupSize = () => engine.batchDecoding && engine.backend === 'webgpu' ? currentBatchSize() : 1;
+    const groupSize = () => engine.canBatch ? currentBatchSize() : 1;
     let pending: TranscriptionResult[] = [];
     for await (const { chunk, batch } of segmentBatches(chunks, groupSize, restored.length)) {
       signal.throwIfAborted();

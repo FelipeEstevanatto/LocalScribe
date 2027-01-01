@@ -6,7 +6,7 @@ This page covers the benchmark and profiling tools added alongside [Peel Listen 
 
 [Vein's M4 Pro trial](https://github.com/AidenGeunGeun/Vein/blob/main/docs/evidence.md) took 10.3 seconds for a 55-minute Korean class with Cohere Transcribe 2. The engines were loaded and the audio was already in memory. Vein splits encoder work across Metal and the Apple Neural Engine. Its [decoder](https://github.com/AidenGeunGeun/Vein/blob/main/docs/metal-kernels.md) processes up to 16 independent segments together to reuse weights. The measured cost per token fell from 0.64 ms at one segment to 0.12 ms at 16.
 
-LocalScribe defaults to **Automatic** for batch decoding on WebGPU with Cohere 2, Nano and the FP32 decoder variants of Parakeet Redux and Ultra. The [selection policy](../src/asr/batch-policy.ts) uses reported RAM, CPU cores, mobile status, adapter limits and shader support. These hints cannot establish available GPU memory or guarantee the fastest size. Automatic starts conservatively when hints are missing, caps Cohere at 16 and Parakeet at eight, and stays serial on fallback adapters or very low memory devices. A failed batch retries only unfinished rows in smaller groups, down to one. The reduced limit lasts for that model in the current session. Manual settings override this behavior. CPU-only execution stays serial.
+LocalScribe defaults to **Automatic** for batch decoding on WebGPU with Cohere 2, Nano and the FP32 decoder variants of Parakeet Redux and Ultra. Phonon supports Automatic on CPU and WebGPU. Fluid Mini uses Automatic batching on WebGPU and offers manual batching on CPU. The [selection policy](../src/asr/batch-policy.ts) uses reported RAM, CPU cores, mobile status, adapter limits and shader support. These hints cannot establish available GPU memory or guarantee the fastest size. Automatic starts conservatively when hints are missing, caps Cohere at 16 and TDT models at eight, and stays serial on fallback adapters or very low memory devices. A failed batch retries only unfinished rows in smaller groups, down to one. The reduced limit lasts for that model in the current session. Manual settings override this behavior.
 
 For Cohere, the [pinned Nano decoder](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx) and the full decoder assume one segment. We [adapt the graphs in memory](../src/asr/cohere-batch.ts) at load time. Each segment runs through the encoder alone. GPU copies pack up to 16 outputs into one buffer, with a cross-attention mask to exclude padding. Each row has its own end token and token limit. Segment boundaries, order and resume checkpoints stay the same.
 
@@ -32,7 +32,7 @@ The benchmark tracked WebGPU buffers created and explicitly destroyed across bot
 
 ### Transcription screen check
 
-[The browser test](../tests/browser/browser-cohere-batch.mjs) ran the 302.64 s WAV through the transcription screen once with batching off and once with Automatic. It checked the worker request sizes and compared every timestamped row and the entire final transcript. All four models matched their own serial results exactly. The browser reported 16 logical cores, 32 GB of device memory, shader-f16 and a 2 GiB maximum buffer size.
+[The browser test](../tests/browser/browser-cohere-batch.mjs) ran the 302.64 s WAV through the transcription screen once with batching off and once with Automatic. It checked the worker request sizes and compared every timestamped row and the entire final transcript. All five models matched their own serial results exactly. The browser reported 16 logical cores, 32 GB of device memory, shader-f16 and a 2 GiB maximum buffer size.
 
 | Model | Automatic limit | Actual batch sizes | Serial | Automatic | Speedup |
 | --- | ---: | --- | ---: | ---: | ---: |
@@ -40,6 +40,9 @@ The benchmark tracked WebGPU buffers created and explicitly destroyed across bot
 | Cohere Nano Q4 | 16 | 10 | 20.60 s | 5.75 s | 3.58× |
 | Parakeet Redux FP32 decoder | 8 | 8, 2 | 5.49 s | 3.21 s | 1.71× |
 | Parakeet Ultra FP32 decoder | 8 | 8, 2 | 5.66 s | 3.21 s | 1.76× |
+| Phonon WebGPU | 8 | 8, 5 | 24.87 s | 22.16 s | 1.12× |
+
+Fluid Mini on CPU matched all ten timestamped rows and the full transcript with groups of eight and two. Serial took 38.94 s and batching took 44.91 s. In reverse order batching took 44.39 s and serial took 44.36 s. With no consistent gain on the long file, Automatic stays serial for Mini on CPU. Manual batching is available.
 
 These are app decode times after model preparation. They include streamed reads, segment planning, worker transfers and UI updates. The standalone benchmark decodes audio into memory first. Its cuts differ from the streaming path by up to 0.86 s on this fixture, so compare accuracy within each path. Two Nano rows differed when comparing across paths.
 
@@ -60,7 +63,7 @@ bun tests/browser/browser-cohere-batch.mjs full
 
 ### Other decoders
 
-The [transducer benchmark](../bench/transducer-batch.mjs) uses the same map audio. It runs the app's batched implementation for Parakeet FP32 on WebGPU. For the other trials it groups requests at the ONNX session boundary in the benchmark only. Each segment keeps its own token history. Encoder calls stay serial. The [Parakeet implementation](../src/asr/parakeet-batch.ts) packs recurrent state by layer and removes completed rows from subsequent decoder steps.
+The [transducer benchmark](../bench/transducer-batch.mjs) uses the same map audio. It runs the app's batched implementation for Parakeet FP32 on WebGPU and for Fluid Mini and Phonon on both backends. For the other trials it groups requests at the ONNX session boundary in the benchmark only. Each segment keeps its own token history. Encoder calls stay serial. The [TDT implementation](../src/asr/tdt-batch.ts) packs recurrent state by layer and removes completed rows from subsequent decoder steps.
 
 | Parakeet, WebGPU encoder and FP32 CPU decoder | Serial | 2 | 4 | 8 | Decoder calls, serial to 8 | WER |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -77,11 +80,33 @@ Two passes in opposite order on the 24 English and Brazilian Portuguese clips, a
 | Redux FP32 | 8 English clips, CPU | 8.93 s | 8.64 s at 8 | Total time varied from 8.36 to 9.42 s across sizes. No consistent gain. |
 | Ultra W4A8 | 8 English clips, CPU | 8.98 s | 8.58 s at 8 | One timing list changed. |
 
-The exploratory rows are single passes. Some CPU and WebGPU trials overlapped. The pinned Fluid Mini and Phonon decoder inputs have a fixed batch dimension of one. They would need different graphs. Other ASR pipelines were not benchmarked in this sweep.
+The exploratory rows are single passes. Some CPU and WebGPU trials overlapped.
+
+### Fluid Mini and Phonon
+
+The [graph rewrite](../src/asr/tdt-graph.ts) changes the fixed dimension of one to a symbolic batch dimension at load time. Recurrent states use axis 1. Other tensors use axis 0. The app keeps the original cached files, weights, quantization and operators. Phonon has a fused decoder and joint. Mini runs the predictor only for segments that need a new token, then runs the joint for all active segments.
+
+The benchmark compares the original fixed graphs with the app's batched graphs on the same warm encoder. It measures the total from feature extraction through text, plus time inside the decoder and joint sessions. Loading, warmup and audio file decoding are excluded. Mini uses the 12 English FLEURS clips (86.18 s). Phonon adds 12 Brazilian Portuguese clips (226.94 s total).
+
+| Model and encoder | Serial | 2 | 4 | 8 | Decoder and joint time, serial to 8 | WER |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fluid Mini CPU | 13.88 s | 16.32 s | 14.24 s | 13.34 s | 0.56 to 0.20 s | 6/203 (2.96%) |
+| Fluid Mini WebGPU | 24.05 s | 23.80 s | 23.24 s | 22.88 s | 0.63 to 0.18 s | 6/203 (2.96%) |
+| Phonon CPU | 65.88 s | 63.11 s | 63.03 s | 61.64 s | 1.79 to 0.49 s | 24/470 (5.11%) |
+| Phonon WebGPU | 18.30 s | 17.03 s | 16.56 s | 16.46 s | 2.07 to 0.57 s | 24/470 (5.11%) |
+
+Tests ran in Edge 159 with NVIDIA Ampere and eight WASM threads. The Phonon CPU row is a single pass. Other rows average two passes in opposite order. Mini CPU times varied, especially at batch 2 (13.96 and 18.68 s). Batch 8 beat serial in both passes. Text and word timings matched the serial graphs on every clip. At eight segments, Mini made 220 decoder and joint calls instead of 879. Phonon made 316 instead of 1,720. Only a small fraction of Mini's total time was spent decoding, so the full transcription improved less than the decoder.
 
 Use pinned app assets in the directories listed at the top of the script. The results include clip text, timings, decoder calls and all changed row indices.
 
 ```sh
+bun bench/transducer-batch.mjs mini 12 2 webgpu
+bun bench/transducer-batch.mjs phonon 24 2 webgpu
+bun bench/transducer-batch.mjs mini 12 2
+bun bench/transducer-batch.mjs phonon 24 1
+bun tests/browser/browser-cohere-batch.mjs mini --cpu
+bun tests/browser/browser-cohere-batch.mjs mini --cpu --reverse
+bun tests/browser/browser-cohere-batch.mjs phonon
 bun bench/transducer-batch.mjs redux 24 2 webgpu
 bun bench/transducer-batch.mjs ultra-fp32 24 2 webgpu
 bun bench/transducer-batch.mjs ultra 24 1 webgpu

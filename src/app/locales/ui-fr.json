@@ -1300,7 +1300,7 @@
   "PP-OCRv6 small · 31 Mo",
   "PP-OCRv6 tiny · 6,2 Mo",
   "Décodage par lots (expérimental)",
-  "Segments par lot WebGPU. Les lots plus grands utilisent plus de mémoire graphique.",
+  "Segments par lot. Les lots plus grands utilisent plus de mémoire.",
   "15 langues · 30 voix",
   "143 Mo",
   "Pokka Mini Web"

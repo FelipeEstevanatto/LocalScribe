@@ -1,9 +1,11 @@
-// bun bench/transducer-batch.mjs [redux|ultra-fp32|ultra|peel|nemotron|all] [clip count] [passes] [webgpu]
+// bun bench/transducer-batch.mjs [redux|ultra-fp32|ultra|peel|nemotron|mini|phonon|all] [clip count] [passes] [webgpu]
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { referenceWords, wordErrorDetails } from '../src/app/benchmark.ts';
 
 const configs = {
+  mini: ['fluid-mini', 'default', 'perf/models/fluid-mini'],
+  phonon: ['phonon-2.5', 'exact2x2', 'asr-radar/models/phonon'],
   redux: ['parakeet-redux', 'fp32-decoder', 'perf/models/parakeet-redux'],
   'ultra-fp32': ['parakeet-ultra', 'fp32-decoder', 'pokka-trial/parakeet'],
   ultra: ['parakeet-ultra', 'w4a8', 'pokka-trial/parakeet'],
@@ -14,31 +16,34 @@ const selected = Bun.argv[2] || 'all';
 const webgpu = Bun.argv[5] === 'webgpu';
 const count = Number(Bun.argv[3] || 8);
 const passes = Number(Bun.argv[4] || 1);
-const clips = (await Promise.all(['english', 'pt-br'].map(lang =>
-  Bun.file('temp/perf/map/' + lang + '.json').json()))).flat().slice(0, count);
+const [english, portuguese] = await Promise.all(['english', 'pt-br'].map(lang =>
+  Bun.file('temp/perf/map/' + lang + '.json').json()));
+const clips = [...english, ...portuguese].slice(0, count);
 if (!clips.length || !Number.isInteger(passes) || passes < 1) throw Error('Invalid benchmark arguments');
 const server = await createServer({ server: { host: '127.0.0.1', hmr: false, port: 5192 } });
 await server.listen();
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.BENCH_CHANNEL ?? 'msedge' });
-  const keys = selected === 'all' ? Object.keys(configs).filter(key => !webgpu || ['redux', 'ultra', 'ultra-fp32'].includes(key)) : [selected];
+  const keys = selected === 'all' ? Object.keys(configs).filter(key => !webgpu || !['nemotron', 'peel'].includes(key)) : [selected];
   for (const key of keys) {
     const [modelId, variantId, root] = configs[key];
+    const samples = key === 'mini' ? english.slice(0, count) : clips;
     const page = await browser.newPage();
     try {
       await page.goto(server.resolvedUrls.local[0] + 'robots.txt');
       const info = await page.evaluate(async ({ modelId, variantId, root, clips, webgpu }) => {
         const { AsrEngine } = await import('/src/asr/model.ts');
         const { getOrt } = await import('/src/app/ort-runtime.ts');
-        const { Tensor, env } = await getOrt(webgpu ? 'webgpu' : 'wasm');
+        const { Tensor, env, InferenceSession } = await getOrt(webgpu ? 'webgpu' : 'wasm');
         const request = fetch.bind(window);
         window.fetch = (url, opts) => {
           const [, path] = String(url).split('/resolve/');
           if (path) return request('/temp/' + root + '/' + path.split('/').slice(1).join('/'), opts);
           return request(url, opts);
         };
-        const integrated = webgpu && variantId === 'fp32-decoder';
+        const rewrite = modelId === 'fluid-mini' || modelId === 'phonon-2.5';
+        const integrated = rewrite || (webgpu && variantId === 'fp32-decoder');
         const engine = new AsrEngine({ modelId, variantId, clean: false, useWebGPU: webgpu, batchDecoding: integrated });
         await engine.load();
         const context = new OfflineAudioContext(1, 1, 16000);
@@ -54,6 +59,21 @@ try {
           return (...args) => queue = queue.then(() => run(...args));
         }
         if (!integrated) owner.encoder.run = serialized(owner.encoder);
+        // Compare against the original fixed-shape sessions on the same warm
+        // encoder. In the app path engine.load() already applied the rewrite.
+        const original = new Map();
+        if (rewrite) {
+          for (const [session, file, kind] of modelId === 'fluid-mini'
+            ? [[owner.decoder, 'decoder.onnx', 'mini'], [owner.joint, 'joint.onnx', 'joint']]
+            : [[owner.decoder, 'decoder_joint.int8.onnx', 'phonon']]) {
+            const graph = await (await request('/temp/' + root + '/' + file)).arrayBuffer();
+            const next = await InferenceSession.create(new Uint8Array(graph), {
+              executionProviders: ['wasm'], graphOptimizationLevel: 'all',
+              extra: kind === 'phonon' ? { session: { disable_quant_qdq: '1' } } : undefined,
+            });
+            original.set(session, next);
+          }
+        }
         const sessions = [owner.decoder, owner.joint ?? owner.joiner].filter(Boolean);
         let calls = 0, decoderMs = 0;
         // Combine decoder requests at a barrier. Recurrent states are [layers,B,H].
@@ -119,7 +139,7 @@ try {
           } finally { busy = false; void flush(); }
         }
         let parallel = false;
-        for (const session of sessions) {
+        for (const session of [...sessions, ...original.values()]) {
           const run = integrated ? session.run.bind(session) : serialized(session);
           session.run = async (feeds, ...args) => {
             if (parallel) return new Promise((resolve, reject) => {
@@ -134,6 +154,10 @@ try {
           };
         }
         window.run = async (size, limit) => {
+          if (original.size) {
+            owner.decoder = size === 1 ? original.get(sessions[0]) : sessions[0];
+            if (sessions[1]) owner.joint = size === 1 ? original.get(sessions[1]) : sessions[1];
+          }
           const start = performance.now(), out = [];
           calls = decoderMs = 0;
           parallel = size > 1 && !integrated;
@@ -152,28 +176,31 @@ try {
           return { size, ms: performance.now() - start, decoderMs, calls, out };
         };
         return { integrated, backend: engine.backend, threads: env.wasm.numThreads, seconds: audio.reduce((n,x) => n + x.length, 0)/16000 };
-      }, { modelId, variantId, root, clips, webgpu });
+      }, { modelId, variantId, root, clips: samples, webgpu });
       console.log(key, info);
+      const suffix = info.integrated ? (webgpu ? '-app' : '-cpu-app') : (webgpu ? '-gpu' : '');
       const run = (size, limit) => page.evaluate(([s, n]) => window.run(s, n), [size, limit]);
       await run(1, 1);
-      const results = [], sizes = [1, 2, 4, 8].filter(s => s <= clips.length);
+      if (key === 'mini' || key === 'phonon') await run(2, Math.min(2, samples.length));
+      const results = [], sizes = [1, 2, 4, 8].filter(s => s <= samples.length);
       for (let p = 0; p < passes; p++) {
         for (const size of sizes) {
-          const result = await run(size, clips.length);
+          const result = await run(size, samples.length);
           const serial = results[0] ?? result;
           const changed = [], timings = [];
           let errors = 0;
           result.out.forEach(({ text, words }, i) => {
             if (text !== serial.out[i].text) changed.push(i);
             if (JSON.stringify(words) !== JSON.stringify(serial.out[i].words)) timings.push(i);
-            errors += wordErrorDetails(clips[i].reference, text).errors;
+            errors += wordErrorDetails(samples[i].reference, text).errors;
           });
           const { ms, decoderMs, calls } = result;
           console.log(key, size, Math.round(ms), Math.round(decoderMs), calls, errors, changed, timings);
           results.push({ ...result, errors, changed, timings });
-          await Bun.write('temp/cohere-trial/' + key + (info.integrated ? '-app' : webgpu ? '-gpu' : '') + '-tdt-' + count + '.json', JSON.stringify({
-            info, modelId, variantId, browser: browser.version(), clips, results,
-            words: clips.reduce((n, c) => n + referenceWords(c.reference).length, 0),
+          if (info.integrated && (changed.length || timings.length)) process.exitCode = 1;
+          await Bun.write('temp/cohere-trial/' + key + suffix + '-tdt-' + samples.length + '.json', JSON.stringify({
+            info, modelId, variantId, browser: browser.version(), clips: samples, results,
+            words: samples.reduce((n, c) => n + referenceWords(c.reference).length, 0),
           }));
         }
         sizes.reverse();

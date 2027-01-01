@@ -28,8 +28,8 @@ import {
   qwenPrompt,
 } from './qwen.ts';
 import { computeWhisperLogMel } from './whisper-mel.ts';
-import { parakeetBatchSupported } from './batch-policy.ts';
-import type { ParakeetBatch } from './parakeet-batch.ts';
+import { cpuBatchSupported, tdtBatchSupported } from './batch-policy.ts';
+import type { TdtBatch } from './tdt-batch.ts';
 import { getOrt, type OrtModule } from '../app/ort-runtime.ts';
 import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from '../ocr/paddleocr-vl-storage.ts';
 import type { QwenWebGpu } from './qwen-webgpu.ts';
@@ -161,7 +161,7 @@ export interface TranscriptionResult {
 }
 
 export interface EngineOptions {
-  /** Use segment batching on supported WebGPU model variants. */
+  /** Use segment batching on supported model variants. */
   batchDecoding?: boolean;
   modelId: ModelId;
   variantId: string;
@@ -2319,7 +2319,9 @@ export class AsrEngine {
       ? options.language ?? ''
       : '';
     this.useWebGPU = options.useWebGPU && this.model.pipeline !== 'nemotron';
-    this.batchDecoding = Boolean(options.batchDecoding && this.useWebGPU && (this.model.pipeline === 'cohere-asr' || parakeetBatchSupported(this.modelId, this.variantId)));
+    this.batchDecoding = Boolean(options.batchDecoding && (this.useWebGPU
+      ? this.model.pipeline === 'cohere-asr' || tdtBatchSupported(this.modelId, this.variantId)
+      : cpuBatchSupported(this.modelId, this.variantId)));
     this.onProgress = options.onProgress;
     this.onWarning = options.onWarning;
   }
@@ -2462,12 +2464,13 @@ export class AsrEngine {
   }
 
   async transcribeBatch(samples: Float32Array[], options: TranscribeOptions): Promise<TranscriptionResult[]> {
-    if (!this.batchDecoding || this.backend !== 'webgpu') throw Error('Batch decoding unavailable.');
+    if (!this.batchDecoding || !this.backend ||
+        (this.backend === 'wasm' && !cpuBatchSupported(this.modelId, this.variantId))) throw Error('Batch decoding unavailable.');
     if (this.cohere) return this.cohere.transcribeBatch(samples, options);
-    if (!this.ort || !this.decoder || !parakeetBatchSupported(this.modelId, this.variantId) ||
-        !samples.length || samples.length > 16) throw Error('Invalid Parakeet batch.');
-    const { ParakeetBatch } = await import('./parakeet-batch.ts');
-    const batch = new ParakeetBatch(this.ort, this.decoder, samples.length);
+    if (!this.ort || !this.decoder || !tdtBatchSupported(this.modelId, this.variantId) ||
+        !samples.length || samples.length > 16) throw Error('Invalid TDT batch.');
+    const { TdtBatch } = await import('./tdt-batch.ts');
+    const batch = new TdtBatch(this.ort, this.decoder, samples.length);
     return Promise.all(samples.map((clip, i) =>
       this.transcribeInternal(clip, i ? { signal: options.signal } : options, batch).finally(() => batch.finish())));
   }
@@ -2475,7 +2478,7 @@ export class AsrEngine {
   private async transcribeInternal(
     samples: Float32Array,
     options: TranscribeOptions = {},
-    batch?: ParakeetBatch,
+    batch?: TdtBatch,
   ): Promise<TranscriptionResult> {
     if (!this.isLoaded) {
       throw new AppError('The model is not loaded yet.', {
@@ -2518,7 +2521,7 @@ export class AsrEngine {
     if (this.zipformer) return this.zipformer.transcribe(samples, options);
 
     if (this.model.pipeline === 'fluid-mini-tdt') {
-      return this.transcribeMini(samples, options);
+      return this.transcribeMini(samples, options, batch);
     }
 
     const ort = this.ort;
@@ -3447,6 +3450,7 @@ export class AsrEngine {
   private async transcribeMini(
     samples: Float32Array,
     options: TranscribeOptions,
+    batch?: TdtBatch,
   ): Promise<TranscriptionResult> {
     const ort = this.ort;
     const frontend = this.frontend;
@@ -3518,10 +3522,11 @@ export class AsrEngine {
       );
       const maskTensor = new ort.Tensor('int64', mask.slice(start, end), [1, end - start]);
       const frontendStart = profiler ? performance.now() : 0;
-      const frontendOutputs = await frontend.run({
+      const runFrontend = () => frontend.run({
         [names.frontendFeatures]: frontendTensor,
         [names.frontendMask]: maskTensor,
       });
+      const frontendOutputs = await (batch ? batch.encode(runFrontend) : runFrontend());
       profiler?.add('frontend', performance.now() - frontendStart);
       profiler?.count('frontendRuns');
       const frontendTensorOut = frontendOutputs[names.frontendOut];
@@ -3591,10 +3596,11 @@ export class AsrEngine {
     );
     const lengthTensor = this.makeLengthTensor(ort, validEncoderFrames);
     const encoderStart = profiler ? performance.now() : 0;
-    const encoderOutputs = await encoder.run({
+    const runEncoder = () => encoder.run({
       [names.encoderHidden]: encoderTensor,
       [names.encoderLength]: lengthTensor,
     });
+    const encoderOutputs = await (batch ? batch.encode(runEncoder) : runEncoder());
     profiler?.add('encoder', performance.now() - encoderStart);
     const encoderTensorOut = encoderOutputs[names.encoderOut];
 
@@ -3627,7 +3633,9 @@ export class AsrEngine {
     let decoderState2: OrtTensor = state2;
 
     const firstDecoderStart = profiler ? performance.now() : 0;
-    const firstDecode = await decoder.run({
+    const predict = (feeds: Record<string, OrtTensor>) => batch ? batch.decode(feeds) : decoder.run(feeds);
+    const join = (feeds: Record<string, OrtTensor>) => batch ? batch.decode(feeds, joint) : joint.run(feeds);
+    const firstDecode = await predict({
       [names.decoderToken]: this.makeMiniTokenTensor(ort, this.config.blankTokenId),
       [names.decoderH]: decoderState1,
       [names.decoderC]: decoderState2,
@@ -3693,7 +3701,7 @@ export class AsrEngine {
             : new ort.Tensor('float32', decoderOutData, decoderDims);
 
         const jointStart = profiler ? performance.now() : 0;
-        const jointOutputs = await joint.run({
+        const jointOutputs = await join({
           [names.jointEncoder]: frameTensor,
           [names.jointDecoder]: decoderTensor,
         });
@@ -3751,7 +3759,7 @@ export class AsrEngine {
           const oldState1 = decoderState1;
           const oldState2 = decoderState2;
           const decoderStart = profiler ? performance.now() : 0;
-          const next = await decoder.run({
+          const next = await predict({
             [names.decoderToken]: tokenTensor,
             [names.decoderH]: decoderState1,
             [names.decoderC]: decoderState2,
@@ -4541,6 +4549,22 @@ export class AsrEngine {
     );
   }
 
+  private async loadTdtSession(
+    blob: ModelData, kind: 'mini' | 'joint' | 'phonon' | null, options: Omit<CreateSessionArgs, 'graph'>,
+  ) {
+    const graph = await modelDataToArrayBuffer(blob);
+    if (!this.batchDecoding || !kind) return createSession({ ...options, graph });
+    try {
+      const { tdtBatchGraph } = await import('./tdt-graph.ts');
+      return await createSession({ ...options, graph: tdtBatchGraph(graph, kind) });
+    } catch (error) {
+      if (isAbortError(error) || hasUnreadableStorageCause(error)) throw error;
+      throw new AppError('Could not load the batched ' + options.label + '.', {
+        code: 'BATCH_DECODER_LOAD', cause: error, hint: 'Try turning off batch decoding.',
+      });
+    }
+  }
+
   private async loadFusedSessions(
     ort: OrtModule,
     blobs: Map<ModelFileRole, ModelData>,
@@ -4598,9 +4622,8 @@ export class AsrEngine {
     this.emit({ phase: 'session', message: 'Loading the TDT decoder…' });
 
     const projected = this.model.pipeline === 'projected-tdt';
-    const decoderResult = await createSession({
+    const decoderResult = await this.loadTdtSession(decoderGraphBlob, projected ? 'phonon' : null, {
       ort,
-      graph: await modelDataToArrayBuffer(decoderGraphBlob),
       data: blobs.get('decoderData'),
       dataName: dataNameFor('decoderData'),
       label: `${this.model.name} decoder`,
@@ -4690,9 +4713,8 @@ export class AsrEngine {
 
     this.emit({ phase: 'session', message: 'Loading the TDT decoder…' });
 
-    const decoderResult = await createSession({
+    const decoderResult = await this.loadTdtSession(decoderGraphBlob, 'mini', {
       ort,
-      graph: await modelDataToArrayBuffer(decoderGraphBlob),
       label: `${this.model.name} decoder`,
       preferWebGPU: false,
       onWarning: (message) => this.recordWarning(message),
@@ -4701,9 +4723,8 @@ export class AsrEngine {
 
     this.emit({ phase: 'session', message: 'Loading the joint network…' });
 
-    const jointResult = await createSession({
+    const jointResult = await this.loadTdtSession(jointGraphBlob, 'joint', {
       ort,
-      graph: await modelDataToArrayBuffer(jointGraphBlob),
       label: `${this.model.name} joint network`,
       preferWebGPU: false,
       onWarning: (message) => this.recordWarning(message),
@@ -4836,14 +4857,12 @@ export class AsrEngine {
     const second = positiveDims(
       meta?.find((entry) => entry.name === this.names?.decoderState2)?.dimensions,
     );
-    const encoderInput = positiveDims(
-      meta?.find((entry) => entry.name === this.names?.decoderEncoder)?.dimensions,
-    );
+    const width = meta?.find((entry) => entry.name === this.names?.decoderEncoder)?.dimensions?.[1];
 
     this.stateDims = [first ?? [2, 1, 640], second ?? [2, 1, 640]];
 
-    if (encoderInput && encoderInput.length >= 2 && encoderInput[1] > 0) {
-      this.decoderHidden = encoderInput[1];
+    if (typeof width === 'number' && width > 0) {
+      this.decoderHidden = width;
     }
   }
 

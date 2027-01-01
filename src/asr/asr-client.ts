@@ -1,3 +1,4 @@
+import { cpuBatchSupported } from './batch-policy.ts';
 import { abortError, AppError } from '../app/errors.ts';
 import type {
   Backend,
@@ -37,7 +38,12 @@ export class AsrClient {
 
   get modelId() { return this.options.modelId; }
   get variantId() { return this.options.variantId; }
+  get useWebGPU() { return this.options.useWebGPU; }
   get batchDecoding() { return Boolean(this.options.batchDecoding); }
+  get canBatch() {
+    return this.batchDecoding && (this.backend === 'webgpu' ||
+      (this.backend === 'wasm' && cpuBatchSupported(this.modelId, this.variantId)));
+  }
   get clean() { return this.options.clean; }
   get language() { return this.options.language; }
 
@@ -78,7 +84,7 @@ export class AsrClient {
 
   async transcribeBatch(samples: Float32Array[], options: TranscribeOptions): Promise<TranscriptionResult[]> {
     options.signal?.throwIfAborted();
-    if (!this.batchDecoding || this.backend !== 'webgpu') throw Error('Batch decoding unavailable.');
+    if (!this.canBatch) throw Error('Batch decoding unavailable.');
     const id = this.nextRequest++;
     const clips = samples.map(clip => new Float32Array(clip));
     return this.request<TranscriptionResult[]>({ type: 'batch', id, clips }, options.signal, (message, complete) => {

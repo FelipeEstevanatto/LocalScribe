@@ -4,7 +4,12 @@ import type { WebGpuStatus } from './model.ts';
 
 const MiB = 1024 * 1024;
 
-export function parakeetBatchSupported(model: ModelId, variant: string): boolean {
+export function cpuBatchSupported(model: ModelId, variant: string): boolean {
+  return (model === 'phonon-2.5' && variant === 'exact2x2') || (model === 'fluid-mini' && variant === 'default');
+}
+
+export function tdtBatchSupported(model: ModelId, variant: string): boolean {
+  if (cpuBatchSupported(model, variant)) return true;
   return (model === 'parakeet-redux' || model === 'parakeet-ultra') && variant === 'fp32-decoder';
 }
 
@@ -13,18 +18,22 @@ export function parakeetBatchSupported(model: ModelId, variant: string): boolean
  * Adapter limits are per allocation, not free VRAM. Missing hints should not
  * put a device into the highest tier. A failed batch lowers this session's cap.
  */
-export function batchDecodingLimit(profile: DeviceProfile, gpu: WebGpuStatus, model: ModelId, variant: string): number {
+export function batchDecodingLimit(profile: DeviceProfile, gpu: WebGpuStatus, model: ModelId, variant: string, cpu = false): number {
   const full = model === 'cohere-transcribe-2';
-  const parakeet = parakeetBatchSupported(model, variant);
-  if (!full && model !== 'cohere-transcribe-2-nano' && !parakeet) return 1;
-  if (!gpu.supported || gpu.fallback || (full && !gpu.shaderF16)) return 1;
+  const tdt = tdtBatchSupported(model, variant);
+  if (!full && model !== 'cohere-transcribe-2-nano' && !tdt) return 1;
+  if (cpu) {
+    // Mini's small CPU decoder gains did not carry over to long recordings.
+    // Keep explicit batch sizes available, but leave Automatic serial.
+    if (!cpuBatchSupported(model, variant) || model === 'fluid-mini') return 1;
+  } else if (!gpu.supported || gpu.fallback || (full && !gpu.shaderF16)) return 1;
   const ram = profile.memoryGB;
   const cores = profile.cores;
   const binding = gpu.maxStorageBufferBindingSize;
   const buffer = gpu.maxBufferSize;
-  if ((binding !== undefined && binding < 128 * MiB) || (ram !== null && ram <= 2)) return 1;
-  // Parakeet runs its recurrent decoder on the CPU, even with a GPU encoder.
-  if (parakeet) {
+  if ((!cpu && binding !== undefined && binding < 128 * MiB) || (ram !== null && ram <= 2)) return 1;
+  // TDT models run their recurrent decoders on the CPU, even with a GPU encoder.
+  if (tdt) {
     if (profile.mobile || (cores ?? 0) <= 4 || (ram ?? 0) <= 4) return 2;
     return (cores ?? 0) >= 8 && (ram ?? 0) >= 8 ? 8 : 4;
   }

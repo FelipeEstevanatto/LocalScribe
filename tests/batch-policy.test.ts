@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { batchDecodingLimit, decodeGroup } from '../src/asr/batch-policy.ts';
+import { batchDecodingLimit, cpuBatchSupported, decodeGroup } from '../src/asr/batch-policy.ts';
 import { segmentBatches } from '../src/asr/segment-batches.ts';
 
 const desktop = { cores: 16, memoryGB: 32, mobile: false, webgpu: true };
@@ -30,6 +30,23 @@ test('only the verified Parakeet decoder variants can use automatic batching', (
     }
   }
   expect(batchDecodingLimit(desktop, gpu, 'peel-listen-1', '71mb')).toBe(1);
+});
+
+test('only the pinned Mini and Phonon graphs support CPU batching', () => {
+  const absent = { supported: false };
+  for (const [model, variant] of [['fluid-mini', 'default'], ['phonon-2.5', 'exact2x2']] as const) {
+    expect(batchDecodingLimit(desktop, gpu, model, variant)).toBe(8);
+    expect(cpuBatchSupported(model, variant)).toBe(true);
+    expect(cpuBatchSupported(model, 'other')).toBe(false);
+    expect(batchDecodingLimit(desktop, absent, model, variant, true)).toBe(model === 'fluid-mini' ? 1 : 8);
+    expect(batchDecodingLimit(desktop, absent, model, variant)).toBe(1);
+    expect(batchDecodingLimit(desktop, gpu, model, 'other')).toBe(1);
+    expect(batchDecodingLimit(desktop, absent, model, 'other', true)).toBe(1);
+    expect(batchDecodingLimit({ ...desktop, memoryGB: 2 }, absent, model, variant, true)).toBe(1);
+    expect(batchDecodingLimit({ ...desktop, mobile: true }, absent, model, variant, true)).toBe(model === 'fluid-mini' ? 1 : 2);
+  }
+  expect(batchDecodingLimit(desktop, gpu, 'parakeet-redux', 'fp32-decoder', true)).toBe(1);
+  expect(batchDecodingLimit(desktop, gpu, nano, 'q4', true)).toBe(1);
 });
 
 test('failed batches shrink without repeating finished rows or sending their partials', async () => {

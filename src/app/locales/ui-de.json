@@ -1300,7 +1300,7 @@
   "PP-OCRv6 small · 31 MB",
   "PP-OCRv6 tiny · 6,2 MB",
   "Stapeldecodierung (experimentell)",
-  "Segmente pro WebGPU-Stapel. Größere Stapel benötigen mehr Grafikspeicher.",
+  "Segmente pro Stapel. Größere Stapel benötigen mehr Speicher.",
   "15 Sprachen · 30 Stimmen",
   "143 MB",
   "Pokka Mini Web"
