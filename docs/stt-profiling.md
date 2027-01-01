@@ -185,6 +185,58 @@ bun bench/encoder-batch.mjs redux stream webgpu 1 app
 bun bench/encoder-batch.mjs ultra stream webgpu 1 app
 ```
 
+#### Shorter Parakeet chunks
+
+[The chunk benchmark](../bench/parakeet-chunks.mjs) changes the target silence cut while keeping the app's FP32 decoder limit at eight. It uses the normal WebGPU encoder policy for Redux and Ultra. Times include streamed reads, segmentation, feature extraction, encoding and decoding after warm-up. Model loading, the initial file fetch, worker transfers and UI are excluded. Each time is the mean of two passes in opposite order in Edge 159 on NVIDIA Ampere.
+
+| Target | Segments | Redux calls | Redux time | Redux errors | Ultra calls | Ultra time | Ultra errors |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 s | 10 | 10 | 2.883 s | 40 | 10 | 2.746 s | 42 |
+| 20 s | 15 | 13 | 2.973 s | 49 | 13 | 2.813 s | 57 |
+| 18 s | 17 | 8 | 3.833 s | 41 | 10 | 2.611 s | 49 |
+| 16 s | 19 | 9 | 2.932 s | 46 | 12 | 2.777 s | 56 |
+| 15 s | 21 | 9 | 2.877 s | 48 | 14 | 2.823 s | 63 |
+| 12 s | 27 | 13 | 3.186 s | 43 | 17 | 3.070 s | 43 |
+| 10 s | 27 | 11 | 3.030 s | 59 | 17 | 3.116 s | 42 |
+| 8 s | 33 | 13 | 2.935 s | 33 | 18 | 2.953 s | 36 |
+
+Calls count encoder invocations. Errors count substitutions, insertions and deletions across all 651 reference words, ignoring case and punctuation. The 302.64 s WAV repeats 12 English FLEURS clips three times with 450 ms gaps. Actual cuts move with pauses. Redux at 18 s had a slow first run (4.69 s vs 2.98 s). Both runs are included.
+
+No shorter target improved both time and error count at the default decoder limit. At 8 s, batching reduced Redux encoder calls from 33 to 13 and Ultra calls from 33 to 18. The corresponding serial encoder checks took 3.506 s and 3.379 s. The extra segments still cost enough to exceed the 30 s baseline.
+
+A second sweep kept the default 30 s target at eight decoder rows and allowed up to 16 decoder rows for shorter targets. The encoder caps stayed at four for Redux and two for Ultra. These savings include the change in decoder limit.
+
+| Target | Segments | Redux calls | Redux time | Redux errors | Ultra calls | Ultra time | Ultra errors |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 s | 10 | 10 | 2.819 s | 40 | 10 | 2.781 s | 42 |
+| 19 s | 16 | 9 | 2.685 s | 31 | 11 | 2.525 s | 41 |
+| 17 s | 18 | 8 | 2.782 s | 52 | 11 | 2.607 s | 57 |
+| 14 s | 21 | 8 | 2.817 s | 45 | 13 | 2.683 s | 63 |
+| 9 s | 30 | 10 | 2.602 s | 39 | 17 | 2.769 s | 60 |
+| 8 s | 33 | 11 | 2.590 s | 33 | 18 | 2.758 s | 36 |
+
+Redux saved 8.1% at 8 s. Ultra saved 9.2% at 19 s. Both had fewer errors on this file, though normalized transcripts differed from the 30 s results by 19 and 25 word edits respectively. For every fixed set of cuts in both sweeps, the batched and serial encoders produced identical transcripts and word timestamps.
+
+Two further checks used the in-memory silence splitter on different recordings. Each joined 12 clips with 450 ms gaps. English used STT suite clips 12 through 23 (111.47 s, 256 words). Portuguese used the Brazilian Portuguese map set (145.71 s, 267 words). Cells show mean elapsed time and word errors. The decoder limit was eight at 30 s and 16 at shorter targets.
+
+| Model and recording | 30 s | 19 s | 9 s | 8 s |
+| --- | ---: | ---: | ---: | ---: |
+| Redux English | 1.050 s / 8 | 1.112 s / 9 | 1.046 s / 10 | 0.969 s / 13 |
+| Redux Portuguese | 1.332 s / 20 | 1.348 s / 19 | 1.208 s / 24 | 1.106 s / 22 |
+| Ultra English | 1.048 s / 7 | 1.085 s / 6 | 1.077 s / 7 | 1.037 s / 10 |
+| Ultra Portuguese | 1.356 s / 14 | 1.229 s / 17 | 1.242 s / 16 | 1.233 s / 18 |
+
+**Keep the 30 s default for both models.** Redux at 8 s added five English and two Portuguese errors. Ultra at 19 s added three Portuguese errors. Shorter cuts changed the words even when the total error count improved. At fixed cuts, the serial and batched encoder outputs again matched in text and word timings.
+
+Run the following commands for both `redux` and `ultra`. The benchmark uses the existing pinned FP32 decoder files and local STT suite and map fixtures. The `--verify` pass disables encoder batching at each target and fails if segment boundaries, text or word timings change at the same target. Results under `temp/encoder-trial/` include raw outputs, encoder group sizes, timings and error counts.
+
+```sh
+bun bench/parakeet-chunks.mjs redux stream 2 30,20,18,16,15,12,10,8 --verify
+bun bench/parakeet-chunks.mjs redux stream 2 30,19,17,14,9,8 --wide --verify
+bun bench/parakeet-chunks.mjs redux en 2 30,19,9,8 --wide --verify
+bun bench/parakeet-chunks.mjs redux pt 2 30,19,9,8 --wide --verify
+```
+
 ### Segment planning
 
 One change applies across recognizers today. To reduce memory traffic during [segment planning](../src/asr/audio.ts), decoded recordings now compute energy only near candidate cuts and reuse one prefix array. A 55-minute recording at 16 kHz with a 30-second target needs about 4 KB of energy storage, down from 2.64 MB. The streamed WAV path already reads bounded windows. No audio is dropped.
