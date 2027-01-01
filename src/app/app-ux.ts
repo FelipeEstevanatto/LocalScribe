@@ -4,10 +4,9 @@
  * shortcut sheet, and the engine storage card.
  */
 
-import { isSupportedFile, isVideoFile } from '../asr/audio.ts';
+import { formatBytes, isSupportedFile, isVideoFile } from '../asr/audio.ts';
 import { translateUi } from './i18n.ts';
 import { getStorageInfo } from '../asr/model.ts';
-import { formatBytes } from './transfer.ts';
 import { deleteVideoProject, listVideoProjects } from '../video/video-projects.ts';
 
 export interface OpenTarget {
@@ -248,7 +247,7 @@ export async function renderEngineStorage(targets: StorageTargets, multithreaded
   const used = info.available ? Math.max(info.usage, projectBytes) : projectBytes;
   const other = Math.max(0, used - projectBytes);
   const projectShare = used > 0 ? Math.min(100, (projectBytes / used) * 100) : 0;
-  const quotaShare = info.available && info.quota > 0 ? Math.min(100, (used / info.quota) * 100) : 0;
+  const quotaShare = info.available && info.quota > 0 ? (used / info.quota) * 100 : 0;
 
   const summary = document.createElement('div');
   summary.className = 'storage-summary';
@@ -257,7 +256,7 @@ export async function renderEngineStorage(targets: StorageTargets, multithreaded
   const headline = document.createElement('div');
   const label = document.createElement('p');
   label.className = 'field-label';
-  label.textContent = 'Browser storage used';
+  label.textContent = 'Estimated browser storage used';
   const total = document.createElement('p');
   total.className = 'storage-summary-total';
   total.textContent = formatBytes(used);
@@ -267,7 +266,7 @@ export async function renderEngineStorage(targets: StorageTargets, multithreaded
     note.textContent = 'The browser does not expose a site-wide storage estimate.';
   } else if (info.quota > 0) {
     const share = document.createElement('span');
-    share.textContent = `${quotaShare < 10 ? quotaShare.toFixed(1) : Math.round(quotaShare)}% · ${formatBytes(info.quota)}`;
+    share.textContent = `${quotaShare < 10 ? quotaShare.toFixed(1) : Math.round(quotaShare)}% of ${formatBytes(info.quota)} reported by browser`;
     const persistence = document.createElement('span');
     persistence.className = 'storage-note-badge';
     persistence.textContent = info.persisted ? 'Persistent' : 'Best effort';

@@ -65,7 +65,7 @@ Measured on this development machine with Fluid Speech Mini and the same 5.5-sec
 | 8-thread WASM | 1.0 s |
 | Cached 300 MB model load | 1.3 s |
 
-Model files are downloaded as 32 MB `Range` requests, four at a time, and successful chunks go straight into Cache Storage. A real `Content-Length`/`Content-Range` probe is used because several catalog sizes are rounded, and a warm cache reads chunks four at a time. On the same connection, a cold Fluid Speech Mini model setup fell from 22.0 s to 15.6 s. These numbers depend on the network, CPU, and browser; the direction is consistent, not the exact ratio.
+Model files are downloaded as 32 MB `Range` requests, four at a time, and successful chunks go straight into the selected folder or browser cache. A real `Content-Length`/`Content-Range` probe is used because several catalog sizes are rounded, and a warm cache reads chunks four at a time. On the same connection, a cold Fluid Speech Mini model setup fell from 22.0 s to 15.6 s. These numbers depend on the network, CPU, and browser; the direction is consistent, not the exact ratio.
 
 ## How it works
 
@@ -114,7 +114,18 @@ Text to speech
 
 ## Download and caching behavior
 
-- TDT and Qwen3 model files are downloaded with HTTP **Range** requests in 32 MB chunks and written to the Cache API (`fluid-speech-pro-cache`).
+The browser reports an estimated site quota. Privacy settings can mask the actual limit. LocalScribe tries the download even when the estimate looks too small.
+
+To store more transcription models, open **Models > Storage > Choose folder** in a desktop browser that supports folder access, such as Chrome or Edge. Select a trusted local folder and allow read and write access. LocalScribe creates a **LocalScribe Models** subfolder. The browser remembers the parent folder handle in IndexedDB. Model files stay on the selected drive.
+
+- New speech model downloads go to the folder. Existing browser downloads remain in place. The app checks both locations, so a resumed model may use both.
+- **Move speech models to folder** transfers existing browser downloads, including partial speech models, without using the network. LocalScribe verifies the files before removing browser copies. If a folder file differs, the move stops and preserves both copies.
+- **Disconnect** leaves files on disk. If permissions expire, use **Reconnect**. After clearing site data, choose the same parent folder to rediscover its models.
+- When the folder is unavailable, downloads use browser storage. Voice, vision, other tools and runtimes continue using browser storage.
+- **Clear browser cache** keeps the folder intact. To delete a speech model from both locations, use the trash button beside the model and confirm. This removes all its variants.
+- Folder storage does not change GPU, memory or individual file limits.
+
+- TDT and Qwen3 model files are downloaded with HTTP **Range** requests in 32 MB chunks and written to the folder or the Cache API (`fluid-speech-pro-cache`).
 - Chunks are streamed, so the download card can show **% complete, bytes transferred, current MB/s, and an estimated time remaining** while a chunk is still arriving.
 - Cached bytes are excluded from the throughput estimate, so a resumed download does not report a fake speed.
 - A small completion manifest is written after the file size is verified.
@@ -122,11 +133,11 @@ Text to speech
 - If browser Cache Storage itself is unreadable (`NotReadableError`), the app skips the old cache retry and downloads the weights once into a plain memory `Uint8Array`, so ONNX Runtime never reopens a browser-backed Blob. Chunks in that fallback are still fetched four at a time.
 - A single ONNX file above roughly 2 GB cannot be allocated as one buffer in Chromium, so Fluid Speech Pro Full is rejected before download with a clear message. Compact is the supported large multilingual variant.
 - Raw numeric ONNX Runtime aborts (for example `20384952`) are reported as a WebAssembly memory/operator failure instead of an unexplained number.
-- Granite Speech uses Transformers.js’s own Cache Storage bucket (`transformers-cache`). Its progress callback feeds the same speed/ETA card, and clearing the model removes its cached files.
+- Granite Speech, Moonshine and Whisper use the selected folder or the Transformers.js browser cache (`transformers-cache`). Its progress callback feeds the same speed/ETA card, and clearing the model removes its cached files.
 - tiny-voca’s model and lexicon are static files in `public/`; the fast path fetches the 3.4 MB lexicon and lazily loads eSpeak. The accurate path also serves Pyodide and NumPy from `public/`. All are cached by the browser’s normal HTTP cache.
 - The app requests persistent storage before the first download. Browsers may deny it; the UI then shows **Best effort**.
 - If storage runs out mid-download, the current session keeps the chunks it already has and tries to continue without caching. A warning is shown.
-- The **Downloaded models** list shows every cached/partial model variant. Use its trash button to clear one model or **Clear all** to remove both cache buckets.
+- **Downloaded models** lists complete and partial downloads by location. The total counts shared files once.
 - Model weights are never stored in `localStorage` or IndexedDB.
 
 Why not one giant `ArrayBuffer`? Cached model files are assembled into a `Blob` and handed to ONNX Runtime, so a normal cached model is not materialized in the JS heap. If the browser cannot reopen that Blob (`NotReadableError`), the fallback downloads into one plain `Uint8Array`. A single file above roughly 2 GB cannot be allocated as one Chromium buffer, which is why the fp32 encoder (2.59 GB) is blocked.

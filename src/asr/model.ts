@@ -9,6 +9,8 @@ import {
   type SupportedModel,
   type ModelVariant,
 } from './catalog.ts';
+import { movableModelKey } from './move-models.ts';
+import { MODEL_CACHE_NAME, folderFiles, modelFolder, openSpeechCache, type SpeechCache } from './model-folder.ts';
 import { AppError, abortError, isAbortError } from '../app/errors.ts';
 import { GraniteEngine, type GraniteProgressEvent } from './granite.ts';
 import { CactusModel, WHISTLE_LANGUAGES } from './cactus.ts';
@@ -73,7 +75,7 @@ import { ProfileRecorder, type TranscribeProfile } from './profile.ts';
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
-export const MODEL_CACHE_NAME = 'fluid-speech-pro-cache';
+export { MODEL_CACHE_NAME };
 
 const CHUNK_SIZE = 32 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 4;
@@ -100,6 +102,7 @@ export interface CacheStatus {
   bytes: number;
   filesCached: number;
   filesTotal: number;
+  folderBytes: number;
 }
 
 export interface StorageInfo {
@@ -391,41 +394,28 @@ export async function clearModelCache(): Promise<void> {
  * Remove one model family from the shared cache. All variants are included
  * because Fluid Speech Pro's clean graphs share the same weight files.
  */
-export async function clearModelCacheFor(modelId: ModelId): Promise<void> {
+export async function clearModelCacheFor(modelId: ModelId, folder: FileSystemDirectoryHandle | null = null): Promise<void> {
   const model = getModel(modelId);
-  const cleanStates = model.cleanMode ? [false, true] : [false];
+  const transformers = usesTransformersCache(model);
+  const cache = await openSpeechCache(transformers ? 'transformers' : 'speech', folder);
+  if (!cache) return;
   const urls = new Set<string>();
-
-  for (const clean of cleanStates) {
+  for (const clean of model.cleanMode ? [false, true] : [false]) {
     for (const variant of model.variants) {
-      for (const file of resolveModelFiles(modelId, variant.id, clean)) {
-        urls.add(file.url);
-      }
+      for (const file of resolveModelFiles(modelId, variant.id, clean)) urls.add(file.url);
     }
   }
 
-  if (model.pipeline === 'granite-speech' || model.pipeline === 'moonshine' || model.pipeline === 'whisper') {
-    const storage = cacheStorage();
-    if (!storage) return;
-    const cache = await storage.open('transformers-cache').catch(() => null);
-    if (!cache) return;
+  const keys = await cache.keys();
+  const prefix = `https://huggingface.co/${model.repo}/resolve/`;
+  await Promise.all(keys.filter(key => {
+    if (transformers) return key.startsWith(prefix) || urls.has(key);
+    return urls.has(key.replace(/::(?:complete|chunk:\d+)$/, ''));
+  }).map(key => cache.delete(key)));
+}
 
-    const keys = await cache.keys();
-    await Promise.all(
-      keys
-        .filter(
-          (request) =>
-            request.url.includes(model.repo) || urls.has(request.url),
-        )
-        .map((request) => cache.delete(request)),
-    );
-    return;
-  }
-
-  const cache = await openCache();
-  if (!cache) return;
-
-  await Promise.all([...urls].map((url) => deleteCachedFile(cache, url)));
+function usesTransformersCache(model: SupportedModel): boolean {
+  return model.pipeline === 'granite-speech' || model.pipeline === 'moonshine' || model.pipeline === 'whisper';
 }
 
 export async function getModelCacheStatus(
@@ -433,93 +423,8 @@ export async function getModelCacheStatus(
   variantId: string,
   clean: boolean,
 ): Promise<CacheStatus> {
-  const specs = resolveModelFiles(modelId, variantId, clean);
-  const model = getModel(modelId);
-
-  if (model.pipeline === 'granite-speech' || model.pipeline === 'moonshine' || model.pipeline === 'whisper') {
-    const storage = cacheStorage();
-    const cache = storage
-      ? await storage.open('transformers-cache').catch(() => null)
-      : null;
-
-    if (!cache) {
-      return {
-        available: false,
-        cached: false,
-        bytes: 0,
-        filesCached: 0,
-        filesTotal: specs.length,
-      };
-    }
-
-    let bytes = 0;
-    let filesCached = 0;
-
-    for (const spec of specs) {
-      const response = await cache.match(spec.url).catch(() => undefined);
-      if (!response) continue;
-
-      filesCached += 1;
-      const length = Number(response.headers.get('content-length'));
-      bytes += Number.isFinite(length) && length > 0 ? length : spec.size;
-    }
-
-    return {
-      available: true,
-      cached: filesCached === specs.length,
-      bytes,
-      filesCached,
-      filesTotal: specs.length,
-    };
-  }
-
-  const cache = await openCache();
-
-  if (!cache) {
-    return {
-      available: false,
-      cached: false,
-      bytes: 0,
-      filesCached: 0,
-      filesTotal: specs.length,
-    };
-  }
-
-  let bytes = 0;
-  let filesCached = 0;
-  const requests = await cache.keys();
-
-  for (const spec of specs) {
-    const manifest = await readManifest(cache, spec.url);
-    if (manifest) {
-      filesCached += 1;
-      bytes += manifest.size;
-      continue;
-    }
-
-    // A cancelled/interrupted download leaves individual 32 MB chunks behind.
-    // Count them so the UI can say "Partial" and the storage check sees them.
-    const prefix = `${spec.url}::chunk:`;
-    let partialBytes = 0;
-
-    for (const request of requests) {
-      if (!request.url.startsWith(prefix)) continue;
-      const index = Number(request.url.slice(prefix.length));
-      if (!Number.isInteger(index) || index < 0) continue;
-      const expected = Math.min(CHUNK_SIZE, spec.size - index * CHUNK_SIZE);
-      if (expected > 0) partialBytes += expected;
-    }
-
-    bytes += Math.min(spec.size, partialBytes);
-  }
-
-  return {
-    available: true,
-    cached: filesCached === specs.length,
-    bytes,
-    filesCached,
-    filesTotal: specs.length,
-  };
+  const { statuses } = await scanModelCaches([{ modelId, variantId, clean }]);
+  return statuses[0];
 }
 
 export interface ModelCacheRequest {
@@ -528,121 +433,97 @@ export interface ModelCacheRequest {
   clean: boolean;
 }
 
-/**
- * Status for many variants in one pass. Cache Storage round trips and key
- * scans are the expensive part, so open each cache once and derive every
- * variant from a single key snapshot.
- */
-export async function getModelCacheStatuses(
-  requests: readonly ModelCacheRequest[],
-): Promise<CacheStatus[]> {
-  const results: CacheStatus[] = new Array(requests.length);
-  const transformers: number[] = [];
-  const chunked: number[] = [];
-
-  requests.forEach((request, index) => {
-    const pipeline = getModel(request.modelId).pipeline;
-    if (pipeline === 'granite-speech' || pipeline === 'moonshine' || pipeline === 'whisper') {
-      transformers.push(index);
-    } else {
-      chunked.push(index);
+// One snapshot per store. Count shared tokenizers and weights once in the
+// library total, while each variant still shows everything it needs.
+export async function scanModelCaches(requests: readonly ModelCacheRequest[]) {
+  const { directory } = await modelFolder();
+  const statuses: CacheStatus[] = new Array(requests.length);
+  let total = 0;
+  let folderBytes = 0;
+  let canMove = false;
+  await Promise.all((['speech', 'transformers'] as const).map(async store => {
+    const transformers = store === 'transformers';
+    const targets = requests.flatMap(({ modelId, variantId, clean }, index) =>
+      usesTransformersCache(getModel(modelId)) === transformers
+        ? [{ index, specs: resolveModelFiles(modelId, variantId, clean) }]
+        : []);
+    if (!targets.length) return;
+    const cache = await openSpeechCache(store, directory);
+    const browserKeys = new Set((await cache?.browser?.keys().catch(() => []) ?? []).map(key => key.url));
+    if (directory && [...browserKeys].some(key => movableModelKey(store, key))) canMove = true;
+    const files = directory ? await folderFiles(directory, store) : new Map<string, FileSystemFileHandle>();
+    const sizes = new Map<string, number>();
+    // A single model lookup should never stat every model on a large drive.
+    const wanted = new Set(targets.flatMap(target => target.specs.map(spec => spec.url)));
+    const entries = [...files].filter(([key]) => wanted.has(key.replace(/::chunk:\d+$/, '')));
+    for (let i = 0; i < entries.length; i += 12) {
+      await Promise.all(entries.slice(i, i + 12).map(async ([key, handle]) => {
+        const file = await handle.getFile().catch(() => null);
+        if (file?.size) sizes.set(key, file.size);
+      }));
     }
-  });
-
-  const unavailable = (filesTotal: number): CacheStatus => ({
-    available: false,
-    cached: false,
-    bytes: 0,
-    filesCached: 0,
-    filesTotal,
-  });
-
-  await Promise.all([
-    (async () => {
-      if (!transformers.length) return;
-      const storage = cacheStorage();
-      const cache = storage
-        ? await storage.open('transformers-cache').catch(() => null)
-        : null;
-      const keys = cache ? new Set((await cache.keys().catch(() => [])).map((key) => key.url)) : null;
-      for (const index of transformers) {
-        const { modelId, variantId, clean } = requests[index];
-        const specs = resolveModelFiles(modelId, variantId, clean);
-        if (!cache || !keys) {
-          results[index] = unavailable(specs.length);
+    const has = (key: string) => files.has(key) || browserKeys.has(key);
+    const counted = new Set<string>();
+    for (const { specs, index } of targets) {
+      const status: CacheStatus = {
+        available: Boolean(cache), cached: false, bytes: 0, filesCached: 0, filesTotal: specs.length, folderBytes: 0,
+      };
+      statuses[index] = status;
+      if (!cache) continue;
+      const count = (key: string, bytes: number) => {
+        status.bytes += bytes;
+        status.folderBytes += sizes.get(key) ?? 0;
+        if (!counted.has(key)) {
+          counted.add(key);
+          total += bytes;
+          folderBytes += sizes.get(key) ?? 0;
+        }
+      };
+      let weights = false;
+      for (const spec of specs) {
+        const url = spec.url;
+        if (transformers) {
+          if (!has(url)) continue;
+          const bytes = sizes.get(url) ?? await responseBytes(await cache.match(url).catch(() => undefined));
+          if (!bytes) continue;
+          count(url, bytes);
+          status.filesCached++;
+          if (/\.onnx(?:_data)?(?:$|\?)/i.test(url)) weights = true;
           continue;
         }
-        let bytes = 0;
-        let filesCached = 0;
-        let weightsCached = 0;
-        for (const spec of specs) {
-          if (!keys.has(spec.url)) continue;
-          const response = await cache.match(spec.url).catch(() => undefined);
-          if (!response) continue;
-          filesCached += 1;
-          if (/\.onnx(?:_data)?(?:$|\?)/i.test(spec.url)) weightsCached += 1;
-          const length = Number(response.headers.get('content-length'));
-          bytes += Number.isFinite(length) && length > 0 ? length : spec.size;
-        }
-        // Variants share their config and tokenizer files. Those alone do not
-        // make a variant "Partial", or every sibling of a downloaded variant
-        // would show up as a phantom partial download.
-        if (!weightsCached && filesCached < specs.length) {
-          bytes = 0;
-          filesCached = 0;
-        }
-        results[index] = {
-          available: true,
-          cached: filesCached === specs.length,
-          bytes,
-          filesCached,
-          filesTotal: specs.length,
-        };
-      }
-    })(),
-    (async () => {
-      if (!chunked.length) return;
-      const cache = await openCache();
-      const keys = cache ? new Set((await cache.keys().catch(() => [])).map((key) => key.url)) : null;
-      for (const index of chunked) {
-        const { modelId, variantId, clean } = requests[index];
-        const specs = resolveModelFiles(modelId, variantId, clean);
-        if (!cache || !keys) {
-          results[index] = unavailable(specs.length);
+        const manifest = has(completeKey(url)) ? await readManifest(cache, url) : null;
+        if (manifest?.chunks === 0 && has(url)) {
+          const bytes = sizes.get(url) ?? (browserKeys.has(url) ? manifest.size : 0);
+          count(url, bytes);
+          if (bytes === manifest.size) status.filesCached++;
           continue;
         }
-        let bytes = 0;
-        let filesCached = 0;
-        for (const spec of specs) {
-          if (keys.has(completeKey(spec.url))) {
-            const manifest = await readManifest(cache, spec.url);
-            if (manifest) {
-              filesCached += 1;
-              bytes += manifest.size;
-              continue;
-            }
+        const size = manifest?.size ?? spec.size;
+        const chunks = Math.ceil(size / CHUNK_SIZE);
+        let complete = Boolean(manifest?.chunks);
+        for (let i = 0; i < chunks; i++) {
+          const key = chunkKey(url, i);
+          const expected = Math.min(CHUNK_SIZE, size - i * CHUNK_SIZE);
+          if (!has(key)) {
+            complete = false;
+            continue;
           }
-          let partialBytes = 0;
-          const chunks = Math.ceil(spec.size / CHUNK_SIZE);
-          for (let chunk = 0; chunk < chunks; chunk += 1) {
-            if (!keys.has(chunkKey(spec.url, chunk))) continue;
-            const expected = Math.min(CHUNK_SIZE, spec.size - chunk * CHUNK_SIZE);
-            if (expected > 0) partialBytes += expected;
-          }
-          bytes += Math.min(spec.size, partialBytes);
+          const bytes = sizes.get(key) ?? (manifest && browserKeys.has(key)
+            ? expected
+            : await responseBytes(await cache.match(key).catch(() => undefined)));
+          count(key, bytes);
+          if (bytes !== expected) complete = false;
         }
-        results[index] = {
-          available: true,
-          cached: filesCached === specs.length,
-          bytes,
-          filesCached,
-          filesTotal: specs.length,
-        };
+        if (complete) status.filesCached++;
       }
-    })(),
-  ]);
-
-  return results;
+      status.cached = status.filesCached === specs.length;
+      // Config files shared with another variant alone are not a partial download.
+      if (transformers && !weights && !status.cached) {
+        status.filesCached = status.bytes = status.folderBytes = 0;
+      }
+    }
+  }));
+  return { statuses, total, folderBytes, canMove };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -728,16 +609,6 @@ function cacheStorage(): CacheStorage | null {
   }
 }
 
-async function openCache(): Promise<Cache | null> {
-  const storage = cacheStorage();
-  if (!storage) return null;
-  try {
-    return await storage.open(MODEL_CACHE_NAME);
-  } catch {
-    return null;
-  }
-}
-
 function completeKey(url: string): string {
   return `${url}::complete`;
 }
@@ -746,18 +617,18 @@ function chunkKey(url: string, index: number): string {
   return `${url}::chunk:${index}`;
 }
 
-async function readManifest(cache: Cache, url: string): Promise<CachedManifest | null> {
+async function readManifest(cache: SpeechCache, url: string): Promise<CachedManifest | null> {
   try {
     const response = await cache.match(completeKey(url));
     if (!response) return null;
     const data = (await response.json()) as Partial<CachedManifest>;
     if (
-      typeof data.size !== 'number' ||
-      typeof data.chunkSize !== 'number' ||
-      typeof data.chunks !== 'number' ||
-      data.size <= 0 ||
+      typeof data.size !== 'number' || !Number.isSafeInteger(data.size) ||
+      typeof data.chunkSize !== 'number' || !Number.isSafeInteger(data.chunkSize) ||
+      typeof data.chunks !== 'number' || !Number.isSafeInteger(data.chunks) ||
+      data.size <= 0 || data.size >= 2_000_000_000 ||
       data.chunkSize <= 0 ||
-      data.chunks < 0
+      (data.chunks !== 0 && (data.chunkSize !== CHUNK_SIZE || data.chunks !== Math.ceil(data.size / CHUNK_SIZE)))
     ) {
       return null;
     }
@@ -800,7 +671,7 @@ function hasUnreadableStorageCause(error: unknown, depth = 0): boolean {
 }
 
 async function readCachedFile(
-  cache: Cache,
+  cache: SpeechCache,
   url: string,
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<Blob | null> {
@@ -810,9 +681,8 @@ async function readCachedFile(
 
     // Whole-file fallback used when the host does not support Range requests.
     if (manifest.chunks === 0) {
-      const response = await cache.match(url);
-      if (!response) return null;
-      const blob = await response.blob();
+      const blob = await cache.blob(url);
+      if (!blob) return null;
       if (blob.size !== manifest.size) return null;
       onProgress?.(blob.size, blob.size);
       return blob;
@@ -820,9 +690,8 @@ async function readCachedFile(
 
     const parts: Blob[] = [];
     const readChunk = async (index: number): Promise<Blob | null> => {
-      const response = await cache.match(chunkKey(url, index));
-      if (!response) return null;
-      const blob = await response.blob();
+      const blob = await cache.blob(chunkKey(url, index));
+      if (!blob) return null;
       const expected = Math.min(manifest.chunkSize, manifest.size - index * manifest.chunkSize);
       return blob.size === expected ? blob : null;
     };
@@ -852,14 +721,14 @@ async function readCachedFile(
   }
 }
 
-async function deleteCachedFile(cache: Cache, url: string): Promise<void> {
+async function deleteCachedFile(cache: SpeechCache, url: string): Promise<void> {
   try {
     const requests = await cache.keys();
     const prefix = `${url}::`;
     await Promise.all(
       requests
-        .filter((request) => request.url.startsWith(prefix) || request.url === url)
-        .map((request) => cache.delete(request)),
+        .filter(key => key.startsWith(prefix) || key === url)
+        .map(key => cache.delete(key)),
     );
   } catch {
     // Cache eviction is best effort.
@@ -911,11 +780,11 @@ async function fetchRemoteSize(url: string, signal?: AbortSignal): Promise<numbe
 
 async function loadFile(
   spec: ResolvedModelFile,
+  cache: SpeechCache | null,
   onProgress: FileProgress,
   signal?: AbortSignal,
   memoryOnly = false,
 ): Promise<LoadedFile> {
-  const cache = memoryOnly ? null : await openCache();
 
   if (cache) {
     const cached = await readCachedFile(cache, spec.url, (loaded, total) => {
@@ -1212,7 +1081,7 @@ async function downloadToMemory(
 }
 
 async function downloadInChunks(
-  cache: Cache | null,
+  cache: SpeechCache | null,
   url: string,
   total: number,
   onProgress: FileProgress,
@@ -1252,9 +1121,8 @@ async function downloadInChunks(
 
     if (cache) {
       try {
-        const stored = await cache.match(chunkKey(url, index));
-        if (stored) {
-          const candidate = await stored.blob();
+        const candidate = await cache.blob(chunkKey(url, index));
+        if (candidate) {
           if (candidate.size === expected) part = candidate;
           else await cache.delete(chunkKey(url, index)).catch(() => undefined);
         }
@@ -1320,11 +1188,10 @@ async function downloadInChunks(
 
     if (fromNetwork && cache && cacheEnabled) {
       try {
-        await cache.put(chunkKey(url, index), new Response(part));
+        await cache.put(chunkKey(url, index), new Response(part, { headers: { 'content-length': String(part.size) } }));
       } catch (error) {
         cacheEnabled = false;
-        warning = isQuotaError(error) ? QUOTA_WARNING : NO_CACHE_WARNING;
-        await cache.delete(chunkKey(url, index)).catch(() => undefined);
+        if (!cache.folder) warning = isQuotaError(error) ? QUOTA_WARNING : NO_CACHE_WARNING;
       }
     }
   };
@@ -1400,7 +1267,7 @@ async function downloadInChunks(
       };
       await cache.put(completeKey(url), new Response(JSON.stringify(manifest)));
     } catch (error) {
-      warning = isQuotaError(error) ? QUOTA_WARNING : NO_CACHE_WARNING;
+      if (!cache.folder) warning = isQuotaError(error) ? QUOTA_WARNING : NO_CACHE_WARNING;
       cacheEnabled = false;
     }
   }
@@ -1414,7 +1281,7 @@ async function downloadInChunks(
  * ArrayBuffer); otherwise it is collected into memory as a best effort.
  */
 async function downloadWholeFile(
-  cache: Cache | null,
+  cache: SpeechCache | null,
   url: string,
   totalHint: number,
   onProgress: FileProgress,
@@ -1483,10 +1350,8 @@ async function downloadWholeFile(
 
   try {
     await cache.put(url, new Response(counted, { headers: { 'content-type': 'application/octet-stream' } }));
-    const stored = await cache.match(url);
-    if (!stored) throw new Error('The browser did not store the model response.');
-
-    const blob = await stored.blob();
+    const blob = await cache.blob(url);
+    if (!blob) throw new Error('The model response was not stored.');
     const manifest: CachedManifest = {
       size: blob.size,
       chunkSize: blob.size,
@@ -1496,6 +1361,12 @@ async function downloadWholeFile(
 
     return { data: blob, size: blob.size, cached: true, networkLoaded: loaded };
   } catch (error) {
+    if (cache.folder) {
+      throw new AppError('Could not save the model in the selected folder.', {
+        code: 'CACHE_WRITE_FAILED', cause: error,
+        hint: 'Check disk space or reconnect the folder in Models > Storage.',
+      });
+    }
     if (isQuotaError(error)) {
       throw new AppError('There is not enough browser storage for this model.', {
         code: 'QUOTA_EXCEEDED',
@@ -3856,8 +3727,17 @@ export class AsrEngine {
     if (signal?.aborted) throw abortError();
 
     try {
+      const folder = this.memoryOnly ? null : await modelFolder();
+      if (folder?.parent && !folder.directory) {
+        this.recordWarning('Model folder unavailable. Using browser storage until you reconnect it in Models > Storage.');
+      }
+      const transformers = usesTransformersCache(this.model);
+      const cache = this.memoryOnly ? null : await openSpeechCache(
+        transformers ? 'transformers' : 'speech', folder?.directory ?? null,
+        message => this.recordWarning(message),
+      );
       if (this.model.pipeline === 'granite-speech') {
-        await this.loadGranite(signal);
+        await this.loadGranite(cache, signal);
 
         if (this.disposed) throw abortError('Model loading was cancelled.');
         this.emit({ phase: 'ready', message: 'Model ready.' });
@@ -3865,7 +3745,7 @@ export class AsrEngine {
       }
 
       if (this.model.pipeline === 'moonshine' || this.model.pipeline === 'whisper') {
-        await this.loadTransformersAsr(signal);
+        await this.loadTransformersAsr(cache, signal);
 
         if (this.disposed) throw abortError('Model loading was cancelled.');
         this.emit({ phase: 'ready', message: 'Model ready.' });
@@ -3930,6 +3810,7 @@ export class AsrEngine {
 
         const file = await loadFile(
           spec,
+          cache,
           (fileLoaded, fileTotal, fileNetworkLoaded) => {
             const loaded = Math.min(totalBytes, loadedBytes + fileLoaded);
             const networkLoaded = networkLoadedBytes + fileNetworkLoaded;
@@ -4091,7 +3972,7 @@ export class AsrEngine {
     }
   }
 
-  private async loadTransformersAsr(signal?: AbortSignal): Promise<void> {
+  private async loadTransformersAsr(cache: SpeechCache | null, signal?: AbortSignal): Promise<void> {
     const specs = resolveModelFiles(this.modelId, this.variantId, this.clean);
     const totalBytes = this.variant.approxBytes;
     const loadedByFile = new Map<string, number>();
@@ -4152,6 +4033,7 @@ export class AsrEngine {
       timestamps: this.model.timestamps,
       language: this.language.toLowerCase() || undefined,
       memoryOnly: this.memoryOnly,
+      customCache: cache?.folder ? cache : null,
       onProgress,
     });
 
@@ -4170,7 +4052,7 @@ export class AsrEngine {
     this.backend = engine.device;
   }
 
-  private async loadGranite(signal?: AbortSignal): Promise<void> {
+  private async loadGranite(cache: SpeechCache | null, signal?: AbortSignal): Promise<void> {
     if (!this.useWebGPU) {
       throw new AppError('Granite Speech requires WebGPU.', {
         code: 'WEBGPU_REQUIRED',
@@ -4235,6 +4117,7 @@ export class AsrEngine {
       revision: this.model.revision,
       useWebGPU: this.useWebGPU,
       memoryOnly: this.memoryOnly,
+      customCache: cache?.folder ? cache : null,
       onProgress,
       onWarning: (message) => this.recordWarning(message),
     });

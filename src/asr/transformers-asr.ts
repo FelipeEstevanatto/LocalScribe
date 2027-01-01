@@ -28,6 +28,7 @@ export interface SpeechLoadOptions {
   timestamps?: 'segment' | 'word';
   language?: string;
   memoryOnly?: boolean;
+  customCache?: import('./model-folder.ts').SpeechCache | null;
   onProgress?: (event: SpeechProgressEvent) => void;
 }
 
@@ -84,7 +85,9 @@ export class TransformersAsrEngine {
     };
 
     env.allowLocalModels = false;
-    env.useBrowserCache = !this.options.memoryOnly;
+    env.customCache = this.options.customCache ?? null;
+    env.useCustomCache = Boolean(env.customCache);
+    env.useBrowserCache = !this.options.memoryOnly && !env.useCustomCache;
     env.useWasmCache = !this.options.memoryOnly;
     env.cacheKey = 'transformers-cache';
 

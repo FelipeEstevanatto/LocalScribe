@@ -403,6 +403,29 @@ body:not([data-view="models"]) #engine-storage {
   gap: 10px;
 }
 
+.model-folder {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  align-items: center;
+}
+.model-folder > div:first-child { flex: 1 1 280px; min-width: 0; }
+.model-folder button[hidden] { display: none; }
+#model-folder-location { overflow-wrap: anywhere; font-size: 12px; color: #a5b4fc; }
+#model-folder-move-status { color: #a5b4fc; font-size: 12px; }
+#model-folder-note { color: #a3b0c5; font-size: 11px; }
+
+#brave-folder-help {
+  margin-top: 8px;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#brave-folder-help ol { list-style: decimal; padding-left: 18px; }
+#brave-folder-help li + li { margin-top: 6px; }
+#brave-folder-url { overflow-wrap: anywhere; user-select: all; color: #a5b4fc; }
+
 .storage-section-head h3 {
   margin: 0;
   color: #f1f5f9;

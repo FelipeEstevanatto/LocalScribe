@@ -8,7 +8,10 @@ import { batchDecodingLimit, cpuBatchSupported, tdtBatchSupported } from '../asr
 import { AsrClient } from '../asr/asr-client.ts';
 import { AppError, isAbortError, errorMessage as describeError } from './errors.ts';
 import type { CacheStatus, Backend } from '../asr/model.ts';
-import { requestPersistence, getModelCacheStatus, getStorageInfo, clearModelCacheFor, clearModelCache, getModelCacheStatuses, listOtherCachedModels } from '../asr/model.ts';
+import { requestPersistence, getModelCacheStatus, getStorageInfo, clearModelCacheFor, clearModelCache, scanModelCaches, listOtherCachedModels } from '../asr/model.ts';
+import { moveBrowserModels } from '../asr/move-models.ts';
+import { modelFolder } from '../asr/model-folder.ts';
+import { renderFolderControls } from './model-folder-controls.ts';
 import { translateUi } from './i18n.ts';
 import { clearPaddleOcrVlStorage } from '../ocr/paddleocr-vl-storage.ts';
 import { renderEngineStorage } from './app-ux.ts';
@@ -85,7 +88,7 @@ export function renderSession(): void {
     setBadge(els.sessionCache, 'Ready now', 'good');
   } else if (status?.cached) {
     setBadge(els.sessionCache, 'Cached', 'good');
-  } else if (status && status.filesCached > 0) {
+  } else if (status && status.bytes > 0) {
     setBadge(els.sessionCache, 'Partial', 'warn');
   } else if (status) {
     setBadge(els.sessionCache, 'Not cached', 'muted');
@@ -125,7 +128,7 @@ export function renderSession(): void {
     renderSessionStatus('WebGPU required', 'warn');
   } else if (status?.cached) {
     renderSessionStatus('Cached · ready to load', 'idle');
-  } else if (status && status.filesCached > 0) {
+  } else if (status && status.bytes > 0) {
     renderSessionStatus('Partial download', 'warn');
   } else if (state.webgpu.supported) {
     renderSessionStatus('Not loaded', 'idle');
@@ -179,7 +182,11 @@ export function showModelPanel(id: string): void {
     button.setAttribute('aria-pressed', String(active));
     byId<HTMLElement>(button.dataset.modelSection!).hidden = !active;
   }
-  if (id === 'engine-storage') renderModelsStorage();
+  if (id === 'engine-storage') {
+    renderModelsStorage();
+    invalidateCacheStatuses();
+    void refreshDownloadedModels();
+  }
   if (id === 'att-extra') {
     renderModelComparison();
   }
@@ -424,7 +431,7 @@ export function renderModelCards(): void {
   els.modelSearchEmpty.classList.toggle('hidden', visible.length > 0);
   const selectedHasFiles = currentModel().variants.some(({ id }) => {
     const status = modelCacheStates.get(variantCacheKey(state.modelId, id));
-    return status?.cached || (status?.filesCached ?? 0) > 0;
+    return status?.cached || (status?.bytes ?? 0) > 0;
   });
   els.clearCacheBtn.disabled = state.busy !== 'idle' || !selectedHasFiles;
 
@@ -451,7 +458,7 @@ export function renderModelCards(): void {
     } else if (status?.cached) {
       badge = 'Cached';
       tone = 'badge-good';
-    } else if (status && status.filesCached > 0) {
+    } else if (status && status.bytes > 0) {
       badge = 'Partial';
       tone = 'badge-warn';
     }
@@ -506,7 +513,7 @@ export function renderSelectedModelStatus(status?: CacheStatus): void {
 
   if (!status) {
     setBadge(badge, 'Checking…', 'muted');
-    detail.textContent = 'Checking Cache Storage…';
+    detail.textContent = 'Checking model storage…';
     return;
   }
 
@@ -516,7 +523,7 @@ export function renderSelectedModelStatus(status?: CacheStatus): void {
   } else if (status.cached) {
     setBadge(badge, 'Cached', 'good');
     detail.textContent = `${formatBytes(status.bytes)} downloaded · ready to load`;
-  } else if (status.filesCached > 0) {
+  } else if (status.bytes > 0) {
     setBadge(badge, 'Partial', 'warn');
     detail.textContent = `${formatBytes(status.bytes)} cached · ${formatBytes(
       Math.max(0, variant.approxBytes - status.bytes),
@@ -761,7 +768,7 @@ export async function refreshCacheStatus(): Promise<void> {
     } else if (status.cached) {
       setTone(els.cacheStatus, `Cached · ${formatBytes(status.bytes)}`, 'good');
       setButtonLabel(els.preloadBtn, 'Load cached model');
-    } else if (status.filesCached > 0) {
+    } else if (status.bytes > 0) {
       setTone(els.cacheStatus, `Partial · ${formatBytes(status.bytes)}`, 'warn');
       setButtonLabel(els.preloadBtn, 'Resume download');
     } else {
@@ -787,9 +794,27 @@ export async function refreshCacheStatus(): Promise<void> {
   }
 }
 
+let folderBytes = 0;
+let canMoveModels = false;
+let cacheRevision = 0;
+
+function refreshFolderControls(): void {
+  void renderFolderControls(folderBytes, canMoveModels, () => state.busy === 'idle', async (directory, progress) => {
+    setBusy('clearing');
+    try {
+      return await moveBrowserModels(directory, progress);
+    } finally {
+      setBusy('idle');
+    }
+  }, async () => {
+    invalidateCacheStatuses();
+    await Promise.all([refreshCacheStatus(), refreshStorageStatus(), refreshDownloadedModels()]);
+  });
+}
+
 export async function refreshDownloadedModels(): Promise<void> {
   const now = Date.now();
-  if (runtime.cacheStatusScan) return runtime.cacheStatusScan;
+  if (runtime.cacheStatusScan) return runtime.cacheStatusScan.catch(() => undefined);
   if (
     runtime.cacheStatusSnapshotAt &&
     now - runtime.cacheStatusSnapshotAt < CACHE_STATUS_TTL_MS &&
@@ -798,6 +823,7 @@ export async function refreshDownloadedModels(): Promise<void> {
     return;
   }
 
+  const revision = cacheRevision;
   runtime.cacheStatusScan = (async () => {
     const targets = SUPPORTED_MODELS.flatMap((model) =>
       model.variants.filter(isVariantSupported).map((variant) => ({
@@ -806,7 +832,7 @@ export async function refreshDownloadedModels(): Promise<void> {
         clean: model.cleanMode ? currentClean() : false,
       })),
     );
-    const statuses = await getModelCacheStatuses(
+    const scan = await scanModelCaches(
       targets.map(({ model, variant, clean }) => ({
         modelId: model.id,
         variantId: variant.id,
@@ -814,17 +840,22 @@ export async function refreshDownloadedModels(): Promise<void> {
       })),
     );
 
+    if (revision !== cacheRevision) return;
+    folderBytes = scan.folderBytes;
+    canMoveModels = scan.canMove;
+    refreshFolderControls();
     const entries: Array<{
       model: SupportedModel;
       variant: ModelVariant;
       bytes: number;
       cached: boolean;
+      folderBytes: number;
     }> = [];
     targets.forEach(({ model, variant }, index) => {
-      const status = statuses[index];
+      const status = scan.statuses[index];
       modelCacheStates.set(variantCacheKey(model.id, variant.id), status);
       if (status.bytes > 0 || status.cached) {
-        entries.push({ model, variant, bytes: status.bytes, cached: status.cached });
+        entries.push({ model, variant, ...status });
       }
     });
 
@@ -834,7 +865,7 @@ export async function refreshDownloadedModels(): Promise<void> {
         : a.model.name.localeCompare(b.model.name),
     );
 
-    runtime.speechCachedBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+    runtime.speechCachedBytes = scan.total;
     if (!entries.length) {
       renderModelCards();
       els.downloadedModels.innerHTML =
@@ -846,7 +877,8 @@ export async function refreshDownloadedModels(): Promise<void> {
     }
 
     els.downloadedModels.innerHTML = '<p class="downloaded-group">Speech models</p>' + entries
-      .map(({ model, variant, bytes, cached }) => {
+      .map(({ model, variant, bytes, cached, folderBytes }) => {
+        const source = !folderBytes ? 'Browser' : folderBytes === bytes ? 'Folder' : 'Folder + browser';
         const loaded =
           state.engine?.modelId === model.id &&
           state.engine.variantId === variant.id;
@@ -859,7 +891,7 @@ export async function refreshDownloadedModels(): Promise<void> {
               <span class="truncate text-xs font-medium text-slate-200">${model.name}</span>
               <span class="badge ${tone}">${badge}</span>
             </span>
-            <span class="mt-0.5 block truncate text-[10px] text-slate-400">${variant.label}${cached ? '' : ' · download can resume'}</span>
+            <span class="mt-0.5 block truncate text-[10px] text-slate-400">${source} · ${variant.label}${cached ? '' : ' · download can resume'}</span>
           </button>
           <span class="downloaded-size">${formatBytes(bytes)}</span>
           <button type="button" class="icon-btn shrink-0" data-clear-model="${model.id}" aria-label="Delete cached ${model.name}">
@@ -880,8 +912,14 @@ export async function refreshDownloadedModels(): Promise<void> {
 
   try {
     await runtime.cacheStatusScan;
+  } catch {
+    showToast('Could not read model storage. Check folder permissions and refresh.');
   } finally {
     runtime.cacheStatusScan = null;
+  }
+  if (revision !== cacheRevision) {
+    runtime.cacheStatusSnapshotAt = 0;
+    await refreshDownloadedModels();
   }
 }
 
@@ -914,13 +952,14 @@ export async function appendOtherCachedModels(speechListEmpty: boolean): Promise
     </div>`).join('');
   els.downloadedModels.insertAdjacentHTML(
     'beforeend',
-    `<p class="downloaded-group">Voice, vision, and tool models</p>${rows}`,
+    `<p class="downloaded-group">Voice, vision, and tool models · Browser</p>${rows}`,
   );
   els.clearAllCacheBtn.disabled = state.busy !== 'idle';
 }
 
 export function renderModelsStorage(): void {
   if (runtime.currentView !== 'models' || byId<HTMLElement>('engine-storage').hidden) return;
+  refreshFolderControls();
   void renderEngineStorage(
     { summary: byId<HTMLDivElement>('engine-storage-summary'), details: byId<HTMLDivElement>('engine-storage-list') },
     () => sharedFfmpeg().multithreaded,
@@ -963,11 +1002,12 @@ export async function refreshStorageStatus(): Promise<void> {
   );
 
   els.storageUsageLabel.textContent = formatBytes(used);
-  els.storageQuotaLabel.textContent = `/ ${formatBytes(info.quota)} · ${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+  els.storageQuotaLabel.textContent = info.quota > 0
+    ? `/ ${formatBytes(info.quota)} · ${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`
+    : 'Site quota unknown';
   setBar(els.storageBar, percent);
-  note.textContent = info.persisted
-    ? 'Storage is persistent.'
-    : 'The browser may evict the cached model under storage pressure.';
+  note.textContent = 'The browser may report a lower quota for privacy. Models in a chosen folder are counted separately.' +
+    (info.persisted ? '' : ' The browser may remove cached files when space runs low.');
   els.storageDetail.replaceChildren(projectsLine, note);
 }
 
@@ -1085,30 +1125,8 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
 
   await requestPersistence().catch(() => false);
 
-  const cacheStatus = await getModelCacheStatus(model.id, variant.id, clean);
-  const needed = Math.max(0, variant.approxBytes - cacheStatus.bytes);
-
-  if (needed > 0) {
-    const storage = await getStorageInfo();
-    if (
-      storage.available &&
-      storage.quota > 0 &&
-      storage.quota - storage.usage < needed * 1.05
-    ) {
-      throw new AppError(
-        `There may not be enough browser storage for ${model.name}.`,
-        {
-          code: 'LOW_STORAGE',
-          hint:
-            `It needs about ${formatBytes(needed)} more. ` +
-            (variant.approxBytes > 500_000_000
-              ? 'Free up disk space or choose a smaller model, such as Parakeet Redux (208 MB).'
-              : 'Free up disk space, or clear a cached model you no longer need.'),
-        },
-      );
-    }
-  }
-
+  // Privacy protections can mask the real quota. Let the download handle
+  // actual write failures and keep uncached chunks available for this session.
   const engine = new AsrClient({
     modelId: model.id,
     variantId: variant.id,
@@ -1130,6 +1148,7 @@ export async function ensureEngine(signal: AbortSignal): Promise<AsrClient> {
     await Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
     return engine;
   } catch (error) {
+    invalidateCacheStatuses();
     await engine.dispose().catch(() => undefined);
     if (state.engine === engine) state.engine = null;
     if (batchDecoding && els.batchDecoding.value === 'auto' && !signal.aborted &&
@@ -1284,66 +1303,31 @@ export function handleModelSettingsChange(): void {
 }
 
 export async function clearCache(): Promise<void> {
-  if (state.busy !== 'idle') return;
+  await clearModelCacheForId(currentModel().id);
+}
 
-  const model = currentModel();
-  const confirmed = window.confirm(
-    `${model.name}\n\n${translateUi('Delete this model from this browser? You will need to download it again before using it.')}`,
-  );
-  if (!confirmed) return;
+export async function clearModelCacheForId(modelId: ModelId): Promise<void> {
+  if (state.busy !== 'idle') return;
+  const model = getModel(modelId);
+  const { parent, directory } = await modelFolder();
+  const message = directory && parent
+    ? `Delete all variants from this browser and ${parent.name} / ${directory.name}? Files in the folder will be removed from disk.`
+    : translateUi('Delete this model from this browser? You will need to download it again before using it.');
+  if (state.busy !== 'idle' || !window.confirm(`${model.name}\n\n${message}`)) return;
 
   clearError();
   setBusy('clearing');
-  els.progressPanel.classList.remove('hidden');
-  els.downloadProgress.classList.add('hidden');
-  els.inferenceProgress.classList.add('hidden');
-  els.progressStatus.textContent = `Deleting cached ${model.name} files…`;
-
   try {
-    const engine = state.engine;
-    if (engine && engine.modelId === model.id) {
-      state.engine = null;
-      setBackend(null);
-      await engine.dispose().catch(() => undefined);
-    }
-
-    await clearModelCacheFor(model.id);
-    invalidateCacheStatuses();
-    await Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
+    if (state.engine?.modelId === modelId) await dropEngine();
+    await clearModelCacheFor(modelId, directory);
     setStatus(`${model.name} was removed from the cache.`);
     showToast('Model cache cleared.');
   } catch (error) {
     showError(error);
   } finally {
     setBusy('idle');
-  }
-}
-
-export async function clearModelCacheForId(modelId: ModelId): Promise<void> {
-  if (state.busy !== 'idle') return;
-  const model = getModel(modelId);
-  const confirmed = window.confirm(
-    `${model.name}\n\n${translateUi('Delete this model from this browser? You will need to download it again before using it.')}`,
-  );
-  if (!confirmed) return;
-
-  clearError();
-
-  try {
-    const engine = state.engine;
-    if (engine && engine.modelId === modelId) {
-      state.engine = null;
-      setBackend(null);
-      await engine.dispose().catch(() => undefined);
-    }
-
-    await clearModelCacheFor(modelId);
     invalidateCacheStatuses();
     await Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
-    setStatus(`${model.name} was removed from the cache.`);
-    showToast('Model cache cleared.');
-  } catch (error) {
-    showError(error);
   }
 }
 
@@ -1355,7 +1339,7 @@ export async function clearAllCache(): Promise<void> {
   }
 
   const confirmed = window.confirm(
-    translateUi('Delete every cached speech, voice, and vision model from this browser? You will need to download them again before the next run.'),
+    translateUi('Delete cached models from this browser? Files in your model folder will stay on disk.'),
   );
   if (!confirmed) return;
 
@@ -1396,8 +1380,8 @@ export async function clearAllCache(): Promise<void> {
     runtime.woofEngine = null;
     invalidateCacheStatuses();
     await Promise.allSettled([refreshCacheStatus(), refreshStorageStatus()]);
-    setStatus('All cached models deleted.');
-    showToast('All model caches cleared.');
+    setStatus('Browser model cache cleared.');
+    showToast('Browser model cache cleared.');
   } catch (error) {
     showError(error);
   } finally {
@@ -1406,6 +1390,7 @@ export async function clearAllCache(): Promise<void> {
 }
 
 export function invalidateCacheStatuses(): void {
+  cacheRevision++;
   runtime.cacheStatusSnapshotAt = 0;
 }
 

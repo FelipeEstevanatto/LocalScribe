@@ -464,18 +464,44 @@
 
       <section id="engine-storage" hidden class="card mt-5 p-5 sm:p-6" aria-labelledby="engine-heading" tabindex="-1">
         <h2 id="engine-heading" class="mt-1 text-lg font-semibold tracking-tight">Space on this device</h2>
-        <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">Video editor projects, downloaded models, and the runtimes that stay on this browser.</p>
+        <p class="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">The browser estimates site storage. Privacy settings can make this estimate much lower than the available disk space.</p>
         <div id="engine-storage-summary" class="mt-4"></div>
+        <section class="model-folder storage-section-head" aria-labelledby="model-folder-heading">
+          <div>
+            <h3 id="model-folder-heading">Speech model folder</h3>
+            <p id="model-folder-location" data-no-i18n></p>
+            <p id="model-folder-note" role="status"></p>
+            <p id="model-folder-move-status" role="status" hidden></p>
+            <div id="brave-folder-help" hidden>
+              <ol>
+                <li>Open a new Brave tab and paste this address into the address bar.
+                  <div class="flex flex-wrap items-center gap-2">
+                    <code id="brave-folder-url" data-no-i18n>brave://flags/#file-system-access-api</code>
+                    <button id="brave-folder-copy" class="pref-link" type="button">Copy address</button>
+                  </div>
+                </li>
+                <li>Set File System Access API to Enabled. Save your work and relaunch Brave.</li>
+                <li>Return to Models &amp; storage, open Storage and choose or reconnect a folder. Allow access only to a folder you trust.</li>
+              </ol>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="model-folder-move" type="button" class="btn-primary" hidden>Move speech models to folder</button>
+            <button id="model-folder-reconnect" type="button" class="btn-secondary" hidden>Reconnect</button>
+            <button id="model-folder-choose" type="button" class="btn-secondary" hidden>Choose folder</button>
+            <button id="model-folder-disconnect" type="button" class="btn-ghost" hidden>Disconnect</button>
+          </div>
+        </section>
         <div class="models-storage-grid">
           <section class="storage-downloads" aria-labelledby="downloaded-heading">
             <div class="storage-section-head">
               <div>
                 <h3 id="downloaded-heading">Downloaded models</h3>
-                <p>Model files saved in this browser.</p>
+                <p>Includes partial downloads. Shared files count once in the total.</p>
               </div>
               <div class="flex items-center gap-2">
                 <span id="downloaded-total" class="storage-section-total"></span>
-                <button id="clear-all-cache-btn" type="button" class="btn-ghost">Clear all</button>
+                <button id="clear-all-cache-btn" type="button" class="btn-ghost">Clear browser cache</button>
               </div>
             </div>
             <div id="downloaded-models" class="downloaded-list"></div>

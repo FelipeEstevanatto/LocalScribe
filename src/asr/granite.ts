@@ -29,6 +29,7 @@ export interface GraniteLoadOptions {
   useWebGPU: boolean;
   /** Skip Transformers.js Cache Storage and keep model files in memory. */
   memoryOnly?: boolean;
+  customCache?: import('./model-folder.ts').SpeechCache | null;
   onProgress?: (event: GraniteProgressEvent) => void;
   onWarning?: (message: string) => void;
 }
@@ -95,7 +96,9 @@ export class GraniteEngine {
     };
 
     env.allowLocalModels = false;
-    env.useBrowserCache = !this.options.memoryOnly;
+    env.customCache = this.options.customCache ?? null;
+    env.useCustomCache = Boolean(env.customCache);
+    env.useBrowserCache = !this.options.memoryOnly && !env.useCustomCache;
     env.useWasmCache = !this.options.memoryOnly;
     env.cacheKey = 'transformers-cache';
 
