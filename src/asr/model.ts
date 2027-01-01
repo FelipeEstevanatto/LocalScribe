@@ -29,7 +29,7 @@ import {
 } from './qwen.ts';
 import { computeWhisperLogMel } from './whisper-mel.ts';
 import { cpuBatchSupported, tdtBatchSupported } from './batch-policy.ts';
-import type { TdtBatch } from './tdt-batch.ts';
+import type { BatchEncoder, TdtBatch } from './tdt-batch.ts';
 import { getOrt, type OrtModule } from '../app/ort-runtime.ts';
 import { clearPaddleOcrVlStorage, paddleOcrVlStorageBytes, PADDLEOCR_VL_BYTES, PADDLEOCR_VL_CACHE } from '../ocr/paddleocr-vl-storage.ts';
 import type { QwenWebGpu } from './qwen-webgpu.ts';
@@ -2264,6 +2264,7 @@ export class AsrEngine {
   private embedding: OrtSession | null = null;
   private nemotron: import('./nemotron.ts').Nemotron | null = null;
   private readonly batchDecoding: boolean;
+  private batchEncoder?: BatchEncoder;
   private cohere: import('./cohere-asr.ts').CohereAsr | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
@@ -2470,7 +2471,7 @@ export class AsrEngine {
     if (!this.ort || !this.decoder || !tdtBatchSupported(this.modelId, this.variantId) ||
         !samples.length || samples.length > 16) throw Error('Invalid TDT batch.');
     const { TdtBatch } = await import('./tdt-batch.ts');
-    const batch = new TdtBatch(this.ort, this.decoder, samples.length);
+    const batch = new TdtBatch(this.ort, this.decoder, samples.length, this.batchEncoder);
     return Promise.all(samples.map((clip, i) =>
       this.transcribeInternal(clip, i ? { signal: options.signal } : options, batch).finally(() => batch.finish())));
   }
@@ -2621,7 +2622,7 @@ export class AsrEngine {
       options.signal?.throwIfAborted();
       return encoder.run(encoderFeeds);
     };
-    const encoderOutputs = await (batch ? batch.encode(runEncoder) : runEncoder()).finally(() => {
+    const encoderOutputs = await (batch ? batch.encodeFrames(runEncoder, encoderFeeds) : runEncoder()).finally(() => {
       Object.values(encoderFeeds).forEach(disposeTensor);
     });
     profiler?.add('encoder', performance.now() - encoderStart);
@@ -3596,11 +3597,15 @@ export class AsrEngine {
     );
     const lengthTensor = this.makeLengthTensor(ort, validEncoderFrames);
     const encoderStart = profiler ? performance.now() : 0;
-    const runEncoder = () => encoder.run({
+    const encoderFeeds = {
       [names.encoderHidden]: encoderTensor,
       [names.encoderLength]: lengthTensor,
+    };
+    const runEncoder = () => encoder.run(encoderFeeds);
+    const encoderOutputs = await (batch ? batch.encodeFrames(runEncoder, encoderFeeds) : runEncoder()).finally(() => {
+      disposeTensor(encoderTensor);
+      disposeTensor(lengthTensor);
     });
-    const encoderOutputs = await (batch ? batch.encode(runEncoder) : runEncoder());
     profiler?.add('encoder', performance.now() - encoderStart);
     const encoderTensorOut = encoderOutputs[names.encoderOut];
 
@@ -4550,11 +4555,15 @@ export class AsrEngine {
   }
 
   private async loadTdtSession(
-    blob: ModelData, kind: 'mini' | 'joint' | 'phonon' | null, options: Omit<CreateSessionArgs, 'graph'>,
+    blob: ModelData, kind: 'mini' | 'joint' | 'phonon' | 'mini-encoder' | null, options: Omit<CreateSessionArgs, 'graph'>,
   ) {
     const graph = await modelDataToArrayBuffer(blob);
     if (!this.batchDecoding || !kind) return createSession({ ...options, graph });
     try {
+      if (kind === 'mini-encoder') {
+        const { miniEncoderGraph } = await import('./mini-encoder-graph.ts');
+        return await createSession({ ...options, graph: miniEncoderGraph(graph) });
+      }
       const { tdtBatchGraph } = await import('./tdt-graph.ts');
       return await createSession({ ...options, graph: tdtBatchGraph(graph, kind) });
     } catch (error) {
@@ -4696,9 +4705,8 @@ export class AsrEngine {
 
     this.emit({ phase: 'session', message: 'Loading the encoder into ONNX Runtime…' });
 
-    const encoderResult = await createSession({
+    const encoderResult = await this.loadTdtSession(encoderGraphBlob, 'mini-encoder', {
       ort,
-      graph: await modelDataToArrayBuffer(encoderGraphBlob),
       data: blobs.get('encoderData'),
       dataName: dataNameFor('encoderData'),
       label: `${this.model.name} encoder`,
@@ -4707,6 +4715,12 @@ export class AsrEngine {
     });
     this.encoder = encoderResult.session;
     this.backend = encoderResult.backend;
+    if (this.batchDecoding) {
+      const { encodeMiniRows } = await import('./mini-encoder.ts');
+      // More padding outweighed the savings above four on WebGPU and two on CPU.
+      const limit = this.backend === 'webgpu' ? 4 : 2;
+      this.batchEncoder = rows => encodeMiniRows(ort, encoderResult.session, rows, limit);
+    }
 
     if (signal?.aborted) throw abortError();
     if (this.disposed) throw abortError('Model loading was cancelled.');
@@ -4960,6 +4974,7 @@ export class AsrEngine {
     this.qwenPrompt = null;
     this.names = null;
     this.miniNames = null;
+    this.batchEncoder = undefined;
     this.backend = null;
 
     await granite?.dispose().catch(() => undefined);

@@ -46,6 +46,8 @@ try {
         const integrated = rewrite || (webgpu && variantId === 'fp32-decoder');
         const engine = new AsrEngine({ modelId, variantId, clean: false, useWebGPU: webgpu, batchDecoding: integrated });
         await engine.load();
+        // Isolate decoder speed. Use encoder-batch.mjs for encoder grouping.
+        engine.batchEncoder = undefined;
         const context = new OfflineAudioContext(1, 1, 16000);
         const audio = await Promise.all(clips.map(async c =>
           (await context.decodeAudioData(await (await fetch('/temp/perf/map/' + c.file)).arrayBuffer())).getChannelData(0)));

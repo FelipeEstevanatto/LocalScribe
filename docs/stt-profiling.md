@@ -63,7 +63,7 @@ bun tests/browser/browser-cohere-batch.mjs full
 
 ### Other decoders
 
-The [transducer benchmark](../bench/transducer-batch.mjs) uses the same map audio. It runs the app's batched implementation for Parakeet FP32 on WebGPU and for Fluid Mini and Phonon on both backends. For the other trials it groups requests at the ONNX session boundary in the benchmark only. Each segment keeps its own token history. Encoder calls stay serial. The [TDT implementation](../src/asr/tdt-batch.ts) packs recurrent state by layer and removes completed rows from subsequent decoder steps.
+The [transducer benchmark](../bench/transducer-batch.mjs) uses the same map audio. It runs the app's batched implementation for Parakeet FP32 on WebGPU and for Fluid Mini and Phonon on both backends. For the other trials it groups requests at the ONNX session boundary in the benchmark only. Each segment keeps its own token history. This decoder benchmark keeps encoder calls serial. The [TDT implementation](../src/asr/tdt-batch.ts) packs recurrent state by layer and removes completed rows from subsequent decoder steps.
 
 | Parakeet, WebGPU encoder and FP32 CPU decoder | Serial | 2 | 4 | 8 | Decoder calls, serial to 8 | WER |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -116,6 +116,33 @@ bun bench/transducer-batch.mjs redux 8 1
 bun bench/transducer-batch.mjs ultra 8 1
 bun tests/browser/browser-cohere-batch.mjs redux
 bun tests/browser/browser-cohere-batch.mjs ultra
+```
+
+### Encoder batching
+
+[The encoder benchmark](../bench/encoder-batch.mjs) keeps decoder groups at eight segments and varies the encoder independently. Size 1 uses the original fixed encoder. Larger sizes group similar lengths within those eight clips, pad to the longest in each group and restore input order before decoding. Times cover feature extraction through final text. The runner warms each graph and records encoder calls, frame counts, text and word timestamps in `temp/encoder-trial/`.
+
+| Model and device | Clips | Serial encoder | 2 | 4 | 8 | Word errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fluid Mini WebGPU | 12 | 28.81 s | 19.27 s | 16.92 s | 18.09 s | 6/203 |
+| Fluid Mini CPU | 12 | 12.17 s | 10.96 s | 11.63 s | 12.77 s | 6/203 |
+| Phonon WebGPU | 24 | 17.00 s | 17.34 s | 18.96 s | 23.08 s | 24/470 |
+| Phonon CPU | 8 | 17.78 s | 14.50 s | 15.54 s | 17.46 s | 5/124 |
+
+All transcripts, word timings, frame and token counts matched the original encoder. The 12-clip set is English FLEURS. Phonon used the first eight English clips on CPU and all 24 English and Brazilian Portuguese clips on WebGPU. These measurements are from Edge 159, NVIDIA Ampere and eight WASM threads. Mini WebGPU averages two passes in opposite order. Serial varied from 23.50 to 34.13 s, while batch 4 took 15.86 and 17.98 s. The other rows are single passes.
+
+In the app, Mini took 54.67 s on the 302.64 s recording with batching off and 43.66 s with Automatic on WebGPU (20.1% less time). That comparison includes both encoder and decoder batching. On CPU, the same Mini recording took 39.97 s with batching off and 39.46 s with manual decoder limit 8 and encoder limit 2. The complete transcript and all ten timestamped rows matched on both devices. The small CPU difference leaves the default unchanged.
+
+[Mini's graph](../src/asr/mini-encoder-graph.ts) uses the existing length mask and dynamic attention shapes. The app groups up to four encoder rows on WebGPU and two on CPU when batching is enabled. Its frontend still processes individual recordings. Phonon needs new masks after intermediate subsampling, before depthwise convolution and at attention scores. Padding added 43% more frames at batch 8 on WebGPU. Two follow-up CPU passes in opposite order put Phonon pairs at 16.84 and 14.62 s, versus 16.36 and 15.38 s serial. The average saving was under 1%, and the faster setting changed between passes. The [masked Phonon encoder](../bench/encoder-graphs.mjs) stays in the benchmark. The app retains serial Phonon encoding and batched decoding on both devices.
+
+```sh
+bun bench/encoder-batch.mjs mini 12 webgpu 2
+bun bench/encoder-batch.mjs mini 12 wasm
+bun bench/encoder-batch.mjs phonon 24 webgpu
+bun bench/encoder-batch.mjs phonon 8 wasm
+bun bench/encoder-batch.mjs phonon 8 wasm 2 1,2
+bun tests/browser/browser-cohere-batch.mjs mini
+bun tests/browser/browser-cohere-batch.mjs mini --cpu
 ```
 
 ### Segment planning

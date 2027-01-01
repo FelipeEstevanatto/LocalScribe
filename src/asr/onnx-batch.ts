@@ -8,17 +8,15 @@ export function rewrite(bytes: Uint8Array, field: number, change: (value: Uint8A
   let index = 0;
   while (reader.pos < reader.len) {
     const tag = reader.uint32();
-    writer.uint32(tag);
+    if ((tag & 7) !== 2) writer.uint32(tag);
     switch (tag & 7) {
       case 0: writer.uint64(reader.uint64()); break;
       case 1: writer.fixed64(reader.fixed64()); break;
       case 5: writer.fixed32(reader.fixed32()); break;
       case 2: {
         const value = reader.bytes();
-        if (tag >>> 3 !== field) { writer.bytes(value); break; }
-        const [first, ...rest] = change(value, index++);
-        writer.bytes(first);
-        for (const extra of rest) writer.uint32(tag).bytes(extra);
+        if (tag >>> 3 !== field) { writer.uint32(tag).bytes(value); break; }
+        for (const replacement of change(value, index++)) writer.uint32(tag).bytes(replacement);
         break;
       }
       default: throw Error('Unexpected ONNX field');
@@ -27,11 +25,11 @@ export function rewrite(bytes: Uint8Array, field: number, change: (value: Uint8A
   return writer.finish();
 }
 
-export function fieldText(bytes: Uint8Array, field: number) {
+export function fieldText(bytes: Uint8Array, field: number, index = 0) {
   const reader = Reader.create(bytes);
   while (reader.pos < reader.len) {
     const tag = reader.uint32();
-    if (tag === field * 8 + 2) return reader.string();
+    if (tag === field * 8 + 2 && index-- === 0) return reader.string();
     reader.skipType(tag & 7);
   }
   return '';

@@ -1,0 +1,153 @@
+// bun bench/encoder-batch.mjs mini|phonon [clips] [webgpu|wasm] [passes] [sizes]
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { referenceWords, wordErrorDetails } from '../src/app/benchmark.ts';
+import { phononEncoderGraph } from './encoder-graphs.mjs';
+
+const [, , key, countArg, backend = 'webgpu', repeats = '1', sizesArg = '1,2,4,8'] = Bun.argv;
+const [modelId, variantId, root, file] = {
+  mini: ['fluid-mini', 'default', 'perf/models/fluid-mini', 'encoder.onnx'],
+  phonon: ['phonon-2.5', 'exact2x2', 'asr-radar/models/phonon', 'encoder.exact2x2.onnx'],
+}[key];
+const webgpu = backend === 'webgpu';
+const langs = key === 'mini' ? ['english'] : ['english', 'pt-br'];
+const clips = (await Promise.all(langs.map(lang => Bun.file('temp/perf/map/' + lang + '.json').json())))
+  .flat().slice(0, Number(countArg || 8));
+const sizes = sizesArg.split(',').map(Number);
+if (sizes[0] !== 1 || !sizes.every(n => [1, 2, 4, 8].includes(n)) || clips.length < 2 ||
+    !['webgpu', 'wasm'].includes(backend) || !(Number(repeats) > 0)) throw Error('Invalid arguments');
+const dir = 'temp/encoder-trial/';
+const original = 'temp/' + root + '/' + file;
+const graphPath = key === 'mini' ? original : dir + 'phonon.onnx';
+const suffix = sizesArg === '1,2,4,8' ? '' : '-' + sizes.join('x');
+if (key === 'phonon') await Bun.write(graphPath, await phononEncoderGraph(original));
+const server = await createServer({ server: { host: '127.0.0.1', hmr: false, port: 5194 } });
+await server.listen();
+let browser;
+try {
+  browser = await chromium.launch({ channel: process.env.BENCH_CHANNEL ?? 'msedge' });
+  const page = await browser.newPage();
+  await page.goto(server.resolvedUrls.local[0] + 'robots.txt');
+  const info = await page.evaluate(async ({ modelId, variantId, root, clips, key, webgpu, graphPath }) => {
+    const { AsrEngine } = await import('/src/asr/model.ts');
+    const { getOrt } = await import('/src/app/ort-runtime.ts');
+    const { Tensor, env, InferenceSession } = await getOrt(webgpu ? 'webgpu' : 'wasm');
+    const request = fetch.bind(window);
+    window.fetch = (url, opts) => {
+      const [, path] = String(url).split('/resolve/');
+      if (path) return request('/temp/' + root + '/' + path.split('/').slice(1).join('/'), opts);
+      return request(url, opts);
+    };
+    const engine = new AsrEngine({ modelId, variantId, clean: false, useWebGPU: webgpu, batchDecoding: true });
+    await engine.load();
+    if (webgpu && engine.backend !== 'webgpu') throw Error('WebGPU unavailable');
+    const mini = key === 'mini';
+    const externalData = mini ? [{ path: 'encoder.onnx.data', data: await (await fetch('/temp/' + root + '/encoder.onnx.data')).blob() }] : [];
+    if (Boolean(engine.batchEncoder) !== mini) throw Error('Unexpected app encoder configuration');
+    const session = await InferenceSession.create(new Uint8Array(await (await fetch('/' + graphPath)).arrayBuffer()), {
+      executionProviders: webgpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all', externalData,
+    });
+    const context = new OfflineAudioContext(1, 1, 16000);
+    const audio = await Promise.all(clips.map(async c =>
+      (await context.decodeAudioData(await (await fetch('/temp/perf/map/' + c.file)).arrayBuffer())).getChannelData(0)));
+    const { encodeMiniRows } = await import('/src/asr/mini-encoder.ts');
+    // Mini loads the dynamic graph in the app. Phonon's rewrite is benchmark-only.
+    const [fixed, dynamic] = engine.batchEncoder ? [session, engine.encoder] : [engine.encoder, session];
+    const input = mini ? 'hidden_states' : 'features';
+    let encoderMs, calls, padded, valid;
+    for (const encoder of [fixed, dynamic]) {
+      const run = encoder.run.bind(encoder);
+      encoder.run = async feeds => {
+        calls++;
+        padded += feeds[input].dims[0] * feeds[input].dims[1];
+        const start = performance.now();
+        const output = await run(feeds);
+        encoderMs += performance.now() - start;
+        return output;
+      };
+    }
+    async function phononBatch(feeds, limit) {
+      const sorted = feeds.map((row, index) => ({ row, index, frames: row.features.dims[1] }))
+        .sort((a, b) => b.frames - a.frames);
+      const outputs = [];
+      for (let at = 0; at < sorted.length; at += limit) {
+        const rows = sorted.slice(at, at + limit);
+        const size = rows.length, max = rows[0].frames, steps = Math.ceil(max / 8);
+        const data = new Float32Array(size * max * 128);
+        rows.forEach(({ row }, i) => data.set(row.features.data, i * max * 128));
+        const inputs = { features: new Tensor('float32', data, [size, max, 128]) };
+        for (const [name, factor] of [['mask2', 2], ['mask4', 4], ['conv_mask', 8], ['attention_bias', 8]]) {
+          const t = Math.ceil(max / factor);
+          const bias = name === 'attention_bias';
+          const dims = factor < 8 ? [size, 1, t, 1] : bias ? [size, 1, 1, t] : [size, 1, t];
+          const values = new Float32Array(size * t);
+          rows.forEach((r, i) => {
+            const end = i * t + Math.ceil(r.frames / factor);
+            if (bias) values.fill(-1e9, end, (i + 1) * t);
+            else values.fill(1, i * t, end);
+          });
+          inputs[name] = new Tensor('float32', values, dims);
+        }
+        const { encoded } = await dynamic.run(inputs);
+        if (encoded.dims.join() !== [size, steps, 640].join()) throw Error('Unexpected shape ' + encoded.dims);
+        rows.forEach(({ index, frames }, i) => {
+          const length = Math.ceil(frames / 8);
+          const view = encoded.data.subarray(i * steps * 640, (i * steps + length) * 640);
+          outputs[index] = { encoded: new Tensor('float32', view, [1, length, 640]) };
+        });
+        for (const t of [...Object.values(inputs), encoded]) t.dispose();
+      }
+      return outputs;
+    }
+
+    // Keep eight-row decoder groups, token history and order identical.
+    window.run = async (size, count) => {
+      calls = encoderMs = valid = padded = 0;
+      engine.encoder = fixed;
+      engine.batchEncoder = size === 1 ? undefined : rows => {
+        for (const row of rows) valid += row[input].dims[1];
+        return mini ? encodeMiniRows({ Tensor }, dynamic, rows, size) : phononBatch(rows, size);
+      };
+      const start = performance.now(), out = [];
+      for (let i = 0; i < count; i += 8) {
+        const parts = audio.slice(i, Math.min(i + 8, count));
+        out.push(...await engine.transcribeBatch(parts, {}));
+      }
+      if (size === 1) valid = padded;
+      if (calls !== Math.ceil(count / size)) throw Error('Unexpected encoder call count ' + calls);
+      return { size, ms: performance.now() - start, encoderMs, calls, padded, valid, out };
+    };
+    return { backend: engine.backend, threads: env.wasm.numThreads, seconds: audio.reduce((n,x) => n + x.length, 0)/16000 };
+  }, { modelId, variantId, root, clips, key, webgpu, graphPath });
+  console.log(key, info);
+  const run = (size, count) => page.evaluate(([s, n]) => window.run(s, n), [size, count]);
+  await run(1, 2);
+  await run(2, 2);
+  const results = [];
+  const words = clips.reduce((n, c) => n + referenceWords(c.reference).length, 0);
+  for (let p = 0; p < Number(repeats); p++) {
+    for (const size of sizes) {
+      const result = await run(size, clips.length);
+      const serial = results[0] ?? result;
+      const changed = [], timings = [];
+      let errors = 0;
+      result.out.forEach(({ text, words }, i) => {
+        if (!words?.length && text) throw Error('Missing word timings for ' + clips[i].file);
+        if (text !== serial.out[i].text) changed.push(i);
+        if (JSON.stringify(words) !== JSON.stringify(serial.out[i].words)) timings.push(i);
+        errors += wordErrorDetails(clips[i].reference, text).errors;
+      });
+      const { ms, encoderMs, calls, valid, padded } = result;
+      console.log(key, size, Math.round(ms), Math.round(encoderMs), calls, padded, valid, errors, changed, timings);
+      results.push({ ...result, errors, changed, timings });
+      if (changed.length || timings.length) process.exitCode = 1;
+      await Bun.write(dir + key + '-' + backend + '-' + clips.length + suffix + '.json', JSON.stringify({
+        info, modelId, variantId, browser: browser.version(), clips, words, results,
+      }));
+    }
+    sizes.reverse();
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

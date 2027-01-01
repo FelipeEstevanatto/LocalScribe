@@ -2,8 +2,9 @@ import type { InferenceSession, Tensor } from 'onnxruntime-web';
 import type { OrtModule } from '../app/ort-runtime.ts';
 
 type Feeds = Record<string, Tensor>;
+export type BatchEncoder = (rows: Feeds[]) => Promise<Feeds[]>;
 interface Row {
-  session: InferenceSession;
+  session: InferenceSession | null;
   feeds: Feeds;
   resolve: (outputs: Feeds) => void;
   reject: (error: unknown) => void;
@@ -11,7 +12,7 @@ interface Row {
 
 /**
  * One independent greedy TDT loop per segment. Only combine calls when every
- * unfinished loop is waiting for its next decoder step. Blank tokens, duration
+ * unfinished loop is waiting for its next step. Blank tokens, duration
  * advances, word times and recurrent-state updates stay in the serial loop.
  * All supported TDT graphs use [layers, batch, hidden] states.
  */
@@ -19,7 +20,17 @@ export class TdtBatch {
   private waiting: Row[] = [];
   private encoderTail: Promise<void> = Promise.resolve();
 
-  constructor(private readonly ort: OrtModule, private readonly decoder: InferenceSession, private remaining: number) {}
+  constructor(
+    private readonly ort: OrtModule,
+    private readonly decoder: InferenceSession,
+    private remaining: number,
+    private readonly batchEncoder?: BatchEncoder,
+  ) {}
+
+  encodeFrames(run: () => Promise<Feeds>, feeds: Feeds): Promise<Feeds> {
+    // Even with a single remaining row, the encoder may require extra masks.
+    return this.batchEncoder ? this.enqueue(feeds, null) : this.encode(run);
+  }
 
   encode<T>(run: () => Promise<T>): Promise<T> {
     // Sharing a session does not permit overlapping ORT calls.
@@ -35,6 +46,10 @@ export class TdtBatch {
 
   decode(feeds: Feeds, session = this.decoder): Promise<Feeds> {
     if (this.remaining === 1) return session.run(feeds);
+    return this.enqueue(feeds, session);
+  }
+
+  private enqueue(feeds: Feeds, session: InferenceSession | null): Promise<Feeds> {
     return new Promise((resolve, reject) => {
       this.waiting.push({ session, feeds, resolve, reject });
       this.flush();
@@ -64,6 +79,7 @@ export class TdtBatch {
     const { Tensor } = this.ort;
     const size = rows.length;
     const { session, feeds: first } = rows[0];
+    if (!session) return this.batchEncoder!(rows.map(row => row.feeds));
     if (size === 1) return [await session.run(first)];
 
     const feeds: Feeds = {};
