@@ -2135,7 +2135,7 @@ export class AsrEngine {
   private embedding: OrtSession | null = null;
   private nemotron: import('./nemotron.ts').Nemotron | null = null;
   private readonly batchDecoding: boolean;
-  private batchEncoder?: BatchEncoder;
+  private batchEncoder?: (clips: Float32Array[]) => BatchEncoder | undefined;
   private cohere: import('./cohere-asr.ts').CohereAsr | null = null;
   private qwenWebGpu: QwenWebGpu | null = null;
   private frontend: OrtSession | null = null;
@@ -2342,7 +2342,7 @@ export class AsrEngine {
     if (!this.ort || !this.decoder || !tdtBatchSupported(this.modelId, this.variantId) ||
         !samples.length || samples.length > 16) throw Error('Invalid TDT batch.');
     const { TdtBatch } = await import('./tdt-batch.ts');
-    const batch = new TdtBatch(this.ort, this.decoder, samples.length, this.batchEncoder);
+    const batch = new TdtBatch(this.ort, this.decoder, samples.length, this.batchEncoder?.(samples));
     return Promise.all(samples.map((clip, i) =>
       this.transcribeInternal(clip, i ? { signal: options.signal } : options, batch).finally(() => batch.finish())));
   }
@@ -4527,9 +4527,11 @@ export class AsrEngine {
     const projected = this.model.pipeline === 'projected-tdt';
     if ((this.modelId === 'parakeet-redux' || this.modelId === 'parakeet-ultra') &&
         this.batchDecoding && this.backend === 'webgpu' && this.variantId === 'fp32-decoder') {
-      const { encodeParakeetRows } = await import('./parakeet-encoder.ts');
+      const { encodeParakeetRows, canGroupParakeet } = await import('./parakeet-encoder.ts');
       const limit = this.modelId === 'parakeet-ultra' ? 2 : 4;
-      this.batchEncoder = rows => encodeParakeetRows(ort, encoderResult.session, rows, limit);
+      this.batchEncoder = clips => canGroupParakeet(clips)
+        ? rows => encodeParakeetRows(ort, encoderResult.session, rows, limit)
+        : undefined;
     }
     const decoderResult = await this.loadTdtSession(decoderGraphBlob, projected ? 'phonon' : null, {
       ort,
@@ -4619,7 +4621,7 @@ export class AsrEngine {
       const { encodeMiniRows } = await import('./mini-encoder.ts');
       // More padding outweighed the savings above four on WebGPU and two on CPU.
       const limit = this.backend === 'webgpu' ? 4 : 2;
-      this.batchEncoder = rows => encodeMiniRows(ort, encoderResult.session, rows, limit);
+      this.batchEncoder = () => rows => encodeMiniRows(ort, encoderResult.session, rows, limit);
     }
 
     if (signal?.aborted) throw abortError();

@@ -13,9 +13,18 @@ export function attentionWidth(frames: number) {
 
 // On the five-minute fixture, batching 26-33 second segments slowed both
 // variants. Keep the app below that range (256 steps at 80 ms each).
+const MAX_STEPS = 256;
+
+// Keep the ordinary serial scheduling when there cannot be a short pair.
+// It overlaps GPU inference with CPU feature extraction for the next clip.
+export function canGroupParakeet(clips: Float32Array[]) {
+  const short = clips.filter(clip => Math.floor(clip.length / 160) <= MAX_STEPS * 8);
+  return short.length >= 2;
+}
+
 type GroupOptions = { maxSteps?: number; aligned?: boolean };
 
-export function parakeetGroups(feeds: Feeds[], limit: number, { maxSteps = 256, aligned = true }: GroupOptions = {}) {
+export function parakeetGroups(feeds: Feeds[], limit: number, { maxSteps = MAX_STEPS, aligned = true }: GroupOptions = {}) {
   if (!Number.isInteger(limit) || limit < 1) throw Error('Invalid Parakeet encoder limit.');
   const ordered = feeds.map((row, index) => ({ row, index, frames: row.audio_signal.dims[2] }));
   ordered.sort((a, b) => b.frames - a.frames);

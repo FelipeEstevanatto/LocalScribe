@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import * as ort from 'onnxruntime-web/wasm';
-import { attentionWidth, encodeParakeetRows, parakeetGroups } from '../src/asr/parakeet-encoder.ts';
+import { attentionWidth, canGroupParakeet, encodeParakeetRows, parakeetGroups } from '../src/asr/parakeet-encoder.ts';
 
 function input(frames: number, id: number) {
   const data = new Float32Array(128 * frames);
@@ -16,6 +16,13 @@ test('Parakeet keeps the WebGPU softmax width and bounds padding', () => {
   const feeds = [406, 407, 398, 396, 382, 378, 345, 73].map(n => input(n * 8 - 1, 1));
   expect(parakeetGroups(feeds, 3, { maxSteps: Infinity }).map(g => g.map(row => row.index))).toEqual([[1, 6], [0, 2, 4], [3], [5], [7]]);
   expect(() => parakeetGroups(feeds, 0)).toThrow('limit');
+});
+
+test('Parakeet bypasses grouping when at most one short clip remains', () => {
+  const long = new Float32Array(30 * 16000);
+  const short = new Float32Array(10 * 16000);
+  expect(canGroupParakeet([long, long, short])).toBe(false);
+  expect(canGroupParakeet([long, short, short])).toBe(true);
 });
 
 test('Parakeet keeps long clips serial even if attention widths match', () => {

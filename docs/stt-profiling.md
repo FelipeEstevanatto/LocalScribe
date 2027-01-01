@@ -8,7 +8,7 @@ This page covers the benchmark and profiling tools added alongside [Peel Listen 
 
 LocalScribe defaults to **Automatic** for batch decoding on WebGPU with Cohere 2, Nano and the FP32 decoder variants of Parakeet Redux and Ultra. Phonon supports Automatic on CPU and WebGPU. Fluid Mini uses Automatic batching on WebGPU and offers manual batching on CPU. The [selection policy](../src/asr/batch-policy.ts) uses reported RAM, CPU cores, mobile status, adapter limits and shader support. These hints cannot establish available GPU memory or guarantee the fastest size. Automatic starts conservatively when hints are missing, caps Cohere at 16 and TDT models at eight, and stays serial on fallback adapters or very low memory devices. A failed batch retries only unfinished rows in smaller groups, down to one. The reduced limit lasts for that model in the current session. Manual settings override this behavior.
 
-For Cohere, the [pinned Nano decoder](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx) and the full decoder assume one segment. We [adapt the graphs in memory](../src/asr/cohere-batch.ts) at load time. Each segment runs through the encoder alone. GPU copies pack up to 16 outputs into one buffer, with a cross-attention mask to exclude padding. Each row has its own end token and token limit. Segment boundaries, order and resume checkpoints stay the same.
+For Cohere, the [pinned Nano decoder](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/tree/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx) and the full decoder assume one segment. We [adapt the graphs in memory](../src/asr/cohere-batch.ts) at load time. The decoder comparisons below ran each encoder serially. The app now also [batches compatible encoder inputs](#cohere-and-parakeet-on-webgpu). GPU copies pack up to 16 outputs into one buffer, with a cross-attention mask to exclude padding. Each row has its own end token and token limit. Segment boundaries, order and resume checkpoints stay the same.
 
 | Input | Model | Serial | Batch 2 | Batch 4 | Batch 8 | Speedup at 8 | WER in every run |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -143,6 +143,46 @@ bun bench/encoder-batch.mjs phonon 8 wasm
 bun bench/encoder-batch.mjs phonon 8 wasm 2 1,2
 bun tests/browser/browser-cohere-batch.mjs mini
 bun tests/browser/browser-cohere-batch.mjs mini --cpu
+```
+
+#### Cohere and Parakeet on WebGPU
+
+These runs isolate encoder batching. The decoder already processes up to 16 segments for [Cohere](../bench/cohere-batch.mjs) and eight for [Parakeet](../bench/encoder-batch.mjs). Times cover warm feature extraction through final text in Edge 159 on NVIDIA Ampere. They exclude loading, audio decoding, segmentation and UI. The short set averages two passes in opposite order on 12 English and 12 Brazilian Portuguese FLEURS clips (226.94 s). The long set uses ten segments from the same 302.64 s English WAV in a single pass. The app only combines segments from one file.
+
+| Model | Input | Serial encoder | Up to 2 | Up to 4 | Up to 8 | Word errors at every size |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Cohere Nano Q4 | 24 clips | 4.368 s | 3.641 s | 3.396 s | 3.576 s | 18/470 |
+| Cohere Full Q4F16 | 24 clips | 7.943 s | 7.101 s | 6.998 s | | 10/470 |
+| Parakeet Redux FP32 decoder | 24 clips | 2.696 s | 2.418 s | 2.203 s | | 28/470 |
+| Parakeet Ultra FP32 decoder | 24 clips | 2.669 s | 2.283 s | 2.327 s | | 20/470 |
+| Cohere Nano Q4 | Long WAV | 4.892 s | 4.579 s | 4.228 s | 3.970 s | 42/651 |
+| Cohere Full Q4F16 | Long WAV | 8.142 s | 7.716 s | | | 27/651 |
+| Parakeet Redux FP32 decoder | Long WAV | 2.761 s | 2.836 s | 3.285 s | | 39/651 |
+| Parakeet Ultra FP32 decoder | Long WAV | 2.752 s | 2.818 s | 3.144 s | | 41/651 |
+
+All segment transcripts matched the serial encoder exactly. Parakeet word timestamps also matched. Cohere does not return word timestamps here. The checks cover these recordings and this device.
+
+[The Cohere encoder rewrite](../src/asr/cohere-encoder.ts) masks padding before subsampling and depthwise convolutions and excludes padded attention keys. It keeps valid frames on the GPU and restores the original order for decoding. The app caps Nano at four (22.2% less time on short clips and 13.6% less on the WAV) and Full at two (10.6% and 5.2%). The adapter's storage buffer limit can lower both. Nano at eight saved another 0.26 s on the WAV but raised peak tracked buffers from 2,972 to 4,416 MiB. Full at four saved 0.10 s on short clips with about 820 MiB more tracked buffers on the first pass. These figures include both benchmark sessions and pooled allocations.
+
+[Parakeet](../src/asr/parakeet-encoder.ts) already accepts a batch and valid lengths. Padding by length alone changed some transcripts and timestamps, even when the total error count stayed the same. The WebGPU softmax kernel chooses a vector width of one, two or four from the encoded length. Grouping only rows with the same width preserves the reduction order. The longest row can be at most 1.5 times the shortest. Redux used 14 encoder calls instead of 24 with a limit of four (18.3% less time). Ultra used 15 calls with a limit of two (14.5% less time).
+
+The 26-33 s Parakeet segments took longer in pairs or groups of four. A second experiment started the first long encode during feature extraction for the other rows. Across two passes in opposite order, pairs still took 2.2% longer on Redux and 5.5% longer on Ultra. With the streamed cuts, pairs took 0.8% longer on Redux and 4.0% less time on Ultra. There was no consistent gain, so the app keeps serial encoding above 256 encoded steps (about 20.5 s). It still batches decoding. This cutoff separates the two tested length ranges and is a heuristic. With the normal 30 s segment target, most files will only use decoder batching on Parakeet.
+
+Numeric Parakeet sizes bypass the duration cutoff for comparison. Use `app` to test the actual selection policy. Use `stream` for the app's streamed cuts, `--drift` to compare encoder outputs, or `--unaligned` to reproduce the unsafe padding experiment. A text or word timing difference fails the run.
+
+```sh
+bun bench/cohere-batch.mjs nano 24 2 encoder
+bun bench/cohere-batch.mjs full 24 2 encoder 1,2,4
+bun bench/cohere-batch.mjs nano long 1 encoder
+bun bench/cohere-batch.mjs full long 1 encoder 1,2
+bun bench/encoder-batch.mjs redux 24 webgpu 2 1,2,4
+bun bench/encoder-batch.mjs ultra 24 webgpu 2 1,2,4
+bun bench/encoder-batch.mjs redux long webgpu 1 1,2,4
+bun bench/encoder-batch.mjs ultra long webgpu 1 1,2,4
+bun bench/encoder-batch.mjs redux 24 webgpu 1 app
+bun bench/encoder-batch.mjs ultra 24 webgpu 1 app
+bun bench/encoder-batch.mjs redux stream webgpu 1 app
+bun bench/encoder-batch.mjs ultra stream webgpu 1 app
 ```
 
 ### Segment planning

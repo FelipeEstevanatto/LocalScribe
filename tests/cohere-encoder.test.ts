@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import * as ort from 'onnxruntime-web/wasm';
-import { Writer } from 'protobufjs/minimal';
+import { Reader, Writer } from 'protobufjs/minimal';
 import { cohereEncoderFeeds, cohereEncoderGraph, cohereEncoderLimit } from '../src/asr/cohere-encoder.ts';
 import { fieldText, rewrite } from '../src/asr/onnx-batch.ts';
 
@@ -62,8 +62,13 @@ for (const half of [false, true]) {
     rewrite(new Uint8Array(result), 7, body => {
       rewrite(body, 11, (info, i) => {
         inputs.push(fieldText(info, 1));
-        const port = fieldText(info, 2);
-        expect(port.charCodeAt(3)).toBe(i && half ? 10 : 1);
+        // ValueInfo.type -> TypeProto.tensor_type -> Tensor.elem_type
+        rewrite(info, 2, type => [rewrite(type, 1, tensor => {
+          const port = Reader.create(tensor);
+          expect(port.uint32()).toBe(8);
+          expect(port.uint32()).toBe(i && half ? 10 : 1);
+          return [tensor];
+        })]);
         return [info];
       });
       rewrite(body, 1, node => {
